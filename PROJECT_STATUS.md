@@ -1,6 +1,18 @@
 # Projektstatus – Echo Base: Schlacht von Hoth (Godot 4.8)
 
-Stand: 22.12.2026 – **Schritte 1–3 und Schritt 4 sind abgeschlossen: Teilschritte 4.1 (Sonne im Standardblick, Turmmodelle, Turmauswahl, Upgrade/Verkauf), 4.2 (Gegnermodelle und Gegneranimationen), 4.3 (vollständiges Kampfsystem und Originalwellen) und 4.4 (Belastungstest, Performance-Optimierung, Abschluss-QA) sind erledigt (233/233 Tests grün).** Offen: Schritt 5 (Feinschliff). Ausführlicher Bericht zu 4.4: `docs/ABSCHLUSSBERICHT_4_4.md`.
+Stand: 22.12.2026 – **Schritte 1–3 und Schritt 4 sind abgeschlossen: Teilschritte 4.1 (Sonne im Standardblick, Turmmodelle, Turmauswahl, Upgrade/Verkauf), 4.2 (Gegnermodelle und Gegneranimationen), 4.3 (vollständiges Kampfsystem und Originalwellen) und 4.4 (Belastungstest, Performance-Optimierung, Abschluss-QA) sind erledigt. In Schritt 5 sind der Feinschliff an 3D-Welt und Türmen sowie die vollständige GUI- und HUD-Überarbeitung abgeschlossen (243/243 Tests grün).** Offen: weiterer Vergleich mit dem Original. Ausführlicher Bericht zu 4.4: `docs/ABSCHLUSSBERICHT_4_4.md`.
+
+## Letzte Aktualisierung – Feinschliff und vollständige GUI-/HUD-Überarbeitung
+
+- **Feinschliff 3D:** Echo-Base-Schüssel mit Stab-/Strebenverbindungen und Speiseleitungen; Turm-Zielausrichtung rechnet im gedrehten Stammraum (Kopf zielt exakt); Weg überarbeitet (dunkle Fahrbahn, Mittelstreifen, Spurrillen, Randlinien, Leitpfosten mit Lichtpunkten, Pfadfelsen).
+- **GUI (einheitlich, Hoth-Stil, nur native Godot-Controls):** gemeinsames Theme (`UIStyle.build_theme()`) für Tooltips, Popup-Menüs, Scrollbars und Standardschrift auf allen UI-Wurzeln; `GlassStyleBox` mit Glas-Sheen und oberem Akzentbalken; dezente Hover-/Klick-Skalierung (`UIStyle.attach_motion`, max. 8 %, 0,12–0,14 s, achsenparallel).
+- **Menüs:** Hauptmenü mit Merkmal-Chips, Icon-Plaketten, neuem Knopf „Hilfe & Anleitung“ (öffnet das Handbuch über der Menüszene); Einstellungen mit Kopfplakette, Eyebrow und Kontext; Bestätigungsdialog mit Warnplakette; neu **Pausenmenü** (Weiter, Einstellungen, Hilfe & Anleitung, Neue Schlacht, Zum Hauptmenü; Esc setzt fort) und neu **Handbuch** (Ziel, Türme, Gegner, aktuelle Tastenbelegung, Kamera, Tipps; scrollbar, Esc/„Schließen“, aus Haupt- und Pausenmenü).
+- **HUD:** Status-Dock mit fünf Kennzahl-Kacheln (Credits, Leben, Welle, Gegner, Türme; Glyph, Beschriftung 11 px, Wert 20 px mit kurzem Puls bzw. rotem Impuls bei Schaden) und fünf Werkzeugknöpfen (Ton, Ansicht zurücksetzen, Pause „Ⅱ“, Hilfe, Einstellungen). Rechte Spalte mit Wellen-Dock (Status-Chip, Startknopf, Fortschrittsbalken, Info, Tempo 1×–4×, Autostart) über dem Turm-Dock. Bau-Dock mit drei Karten 204×104 (Name, Preis, Beschreibung, Tastenkappe, Werte), Kamera-Hinweis unten rechts, Toast oberhalb des Bau-Docks, Hilfe-Panel, Boss-Leiste mit „⚠ BOSS-KAMPF“ und Prozent, Phasen-Badge (bei Boss nach unten gerückt), Pausen-Badge in der freien Lücke zwischen Status-Dock und rechter Spalte. Sieg-/Niederlage-Overlay mit Emblem, Eyebrow, Kennzahlen-Chips.
+- **Klick-Schutz:** `HUD.is_pointer_over_ui` über die STOP-Flächen der Docks, des Hilfe-Panels und des End-Overlays; `Game` prüft in `_unhandled_input`, `_input` (Loslassen über dem HUD bricht ein Ziehen ab) und `_handle_world_click`. Klicks auf das HUD platzieren nie einen Turm, starten kein Kameraziehen und kosten keine Credits; die freie Platzierung bleibt unverändert.
+- **Steuerung:** Esc-Verhalten unverändert (Bauauswahl → Hilfe → Einstellungen); Pausenmenü über HUD-Knopf „Ⅱ“. Handbuch pausiert die Schlacht und kehrt danach in Pausenmenü bzw. Menü zurück. Einstellungen aus der Pause führen nach Abbrechen/Übernehmen zurück ins Spiel.
+- **Responsiv:** `canvas_items`/`expand`, logisches Layout 1280×720; 16:9-Auflösungen skalieren automatisch. Geprüft bei 1280×720, 1920×1080 und 2560×1440: keine abgeschnittenen oder überlappenden Elemente.
+- **Tests:** neue Suite `tests/test_ui_overhaul.gd` (9 Tests: Theme, Hover-/Klickbewegung, Handbuch aus dem Hauptmenü, Pausenmenü inkl. Einstellungen/Handbuch/Neue Schlacht/Hauptmenü, Klick-Schutz, Layout/Überlappungsfreiheit, HUD-Zustände und Rückmeldungen, Bestätigungsdialog). Angepasst: `tests/test_hud.gd` (Kartenmaß 204×104, Schriftgrößen Caption 11 / Wert 20 / Wellenknopf 15 / Kartenfuß 11). Gesamt **243/243 grün** (24 Suiten).
+- **Screenshots (39 Bilder, `docs/screenshots/gui_*`):** `hauptmenue`, `hilfe_anleitung`, `einstellungen_grafik`, `einstellungen_tasten`, `einstellungen_sound`, `hud_spiel`, `hud_hilfe`, `hud_kampf`, `bestaetigung`, `pausenmenue`, `handbuch_pause`, `niederlage`, `sieg` – je in 1280×720, 1920×1080 und 2560×1440; gesichtet und auf Überlappung, Clipping und Lesbarkeit geprüft.
 
 ## Ziel
 
@@ -30,7 +42,8 @@ Das Godot-4.8-Projekt in `C:\GameDev\TowerDefense` bekommt das ursprüngliche vi
 | 4.2 | Gegnermodelle und Gegneranimationen: 3 detaillierte Modelle, Idle/Bewegung/Treffer/Tod, Integration in PathFollow3D und NodePool, Boss-Leiste | **Erledigt** – 199/199 Tests grün |
 | 4.3 | Vollständiges Kampfsystem und Originalwellen: Schaden/Panzerung/Ionenbonus, Verlangsamung, Flächenschaden, typspezifische Projektile, Todeseffekte, alle zehn Originalwellen, Boni, Autostart | **Erledigt** – 224/224 Tests grün |
 | 4.4 | Belastungstests A/B/C, Performance-Messungen (720p/1440p), gezielte Optimierung (Schnee-MultiMesh), Funktionstest, 22 Abschluss-Screenshots, Doku | **Erledigt** – 233/233 Tests grün, Fenster-QA 45/45 |
-| 5 | Feinschliff, Vergleich mit dem Original, Performance-Prüfung | Offen |
+| 5 | Feinschliff (3D: Schüssel, Turmzielausrichtung, Weg) und vollständige GUI-/HUD-Überarbeitung | **Weitgehend erledigt** – 243/243 Tests grün, 39 GUI-Screenshots |
+| 5 | Vergleich mit dem Original, weitere Performance-Prüfung | Offen |
 
 ### Schritt 1 – Ergebnis
 
@@ -249,6 +262,35 @@ Das Godot-4.8-Projekt in `C:\GameDev\TowerDefense` bekommt das ursprüngliche vi
 
 **Screenshots (2560×1440 und 1280×720, echter Fensterlauf):** `phase4_4_hauptmenue`, `_einstellungen`, `_normales_gameplay`, `_alle_turmtypen`, `_alle_gegner`, `_artillerieexplosion`, `_ionenangriff`, `_atat_bosskampf`, `_hoth_welt`, `_sieg`, `_niederlage` – je als `_2560x1440.png` und `_1280x720.png` in `docs/screenshots/` (22 Bilder). Geprüft auf Überlappungen, Clipping, Skalierung, Ausrichtung, Beleuchtung und Texturen; keine Fehler gefunden.
 
+### Feinschliff und GUI-/HUD-Überarbeitung (Schritt 5, Dezember 2026)
+
+**Feinschliff 3D**
+- `scripts/world/echo_base.gd`: Schüsselhalter, Stab- und Speiseleitungen zwischen Schüssel, Mast und Generatorhaus, Streben an der großen und der kleinen Schüssel; Test in `test_tower_models.gd` (`test_tower_head_aims_correctly_with_rotated_root`) und `test_hoth_world.gd` erweitert.
+- `scripts/entities/tower.gd`: `_aim_at` rechnet den Zielvektor mit `global_transform.basis.inverse()` in den gedrehten Stammraum; Turmköpfe zielen dadurch auch auf gedrehten Bauplätzen exakt.
+- `scripts/world/hoth_world.gd` + `hoth_geometry.gd`: Straße neu aufgebaut. `round_polyline` ersetzt jede 90°-Ecke durch einen Kreisbogen (Tangentenabstand 2,0 m, 10 Schritte); Gegnerpfad (`Path3D`) folgt derselben gerundeten Mittellinie. `build_road_strip` erzeugt ein durchgehendes Straßenband mit UVs (keine Lücken an Kurven), `build_banks` durchgehende Schneewälle mit weichen Normalen entlang der Kurven. Neues Straßen-Shader `shaders/hoth_road.gdshader` (festgefahrener, schneebedeckter Packeis-Asphalt in kühlen Blaugrautönen, zwei blank gefahrene Radspuren mit Glatteis und Eiskratzern, Schneerücken zwischen den Spuren, Windverwehungen, Schneekanten) und `shaders/hoth_road_drift.gdshader` (dünner Schneeschleier). Feine Eisränder, dezente Mittellinien-Markierung (0,50/0,57/0,66), Leitpfosten (Abstand 3,2 m, Versatz 1,26 m) und Pfadfelsen als MultiMesh; Leuchtfeuer stehen mit 2,65 m Abstand außerhalb von Rundung und Schneewall. Screenshots: `docs/screenshots/phase5_strasse_1280x720.png`, `phase5_strasse_nah_1280x720.png`. Tests: `test_hoth_world.gd` prüft Shader, UVs, runde Ecken (Mittellinie und Gegnerpfad meiden die scharfen Wegpunkte), lückenlose Wälle; `test_combat_system.gd` bestimmt die Gegnerpositionen für die Flächenschaden-Tests jetzt aus der Kartenpfadlänge statt aus festen Zahlen.
+
+**GUI-Bausteine**
+- `scripts/ui/ui_style.gd`: neue Tokens (Kacheln, Chips, Guide, Tooltip, Toast, End-Overlay, Erfolg/Gefahr hell), `stat_tile_box`, `icon_badge_box`, `chip_box`, `end_overlay_box`, `sheet_box`, `toast_box`, `build_theme()` (Tooltips, PopupMenu, Scrollbars, Standardschrift) und `attach_motion()` (Hover-/Klick-Skalierung mit Tween, achsenparallel, `ignore_time_scale`).
+- `scripts/ui/glass_stylebox.gd`: Glas-Sheen-Band, kräftigere Oberkante und optionaler oberer Akzentbalken.
+- `scripts/ui/pause_menu.gd` (neu, `PauseMenu`): Layer 55, Signale `resume`, `settings`, `guide`, `new_game`, `main_menu_pressed`; Esc setzt fort.
+- `scripts/ui/guide_panel.gd` (neu, `GuidePanel`): Layer 65, Handbuch mit ScrollContainer, max. 880×664, aktueller Tastenbelegung aus `GameSettings.ACTIONS`, Esc/„Schließen“.
+- `scripts/ui/main_menu.gd`: Merkmal-Chips, Icon-Plaketten, Knopf „Hilfe & Anleitung“ (Signal `help_pressed`), Motion, Theme.
+- `scripts/ui/settings_panel.gd`, `scripts/ui/confirm_dialog.gd`: Theme, Kopf mit Icon-Plakette und Eyebrow, Kontextanzeige, Motion.
+- `scripts/ui/hud.gd`: neu aufgebaut (Status-Dock, rechte Spalte, Bau-Dock, Kamera-Hinweis, Hilfe, Phasen-/Pausen-Badge, Boss-Leiste, Toast, End-Overlay); öffentliche API und Textformate erhalten, neu `pause_pressed`, `is_pointer_over_ui`, `get_blocker_rects`, Icon „pause“; Wert-Puls und Schadensimpuls.
+- `scripts/game/game.gd`: erzeugt und verdrahtet Pausenmenü und Handbuch, Flags `_paused_for_menu`/`_paused_for_guide`, Methoden `open_pause_menu`, `close_pause_menu`, `is_pause_menu_open`, `_on_pause_settings`, `open_guide_from_menu`, `open_guide`, `is_guide_open`, `_on_guide_closed`; erweitertes `is_game_paused()`; Klick-Schutz über `HUD.is_pointer_over_ui`; Pause-Badge versteckt bei offenem Pausenmenü/Handbuch.
+- Hinweis: Neue `class_name`-Skripte werden in `game.gd` über `preload` geladen, damit der Headless-Testlauf ohne vorherigen Editor-Import funktioniert.
+
+**Layout (logisch 1280×720)**
+- Status-Dock oben links (12 px Rand, 600 px breit), Wellen-Dock 304 px oben rechts, Turm-Dock 304 px darunter, Bau-Dock 652 px unten links, Kamera-Hinweis unten rechts, Toast bei y = 544 (über dem Bau-Dock), Hilfe-Panel 360 px breit ab y = 86, Phasen-Badge mittig y = 82 (mit Boss y = 174), Boss-Leiste 520 px mittig ab y = 82, Pausen-Badge in der Lücke zwischen Status-Dock und rechter Spalte.
+
+**Tests (`tests/test_ui_overhaul.gd`, 9 Tests)**
+- Gemeinsames Theme (Tooltip, PopupMenu, Scrollbars, alle Wurzeln), Hover-/Klickbewegung der Buttons, Handbuch aus dem Hauptmenü, Pausenmenü (öffnen, Esc, Tempo bleibt erhalten, Einstellungen, Handbuch, Neue Schlacht, Hauptmenü), Klick-Schutz über dem HUD (Baukarte, Drücken im Feld + Loslassen über dem HUD, direkter Welt-Klick), Layout und Überlappungsfreiheit (Docks, Karteninhalt, Hinweis, Toast, Boss-Leiste, Badges, Hilfe, Turm-Dock), HUD-Zustände und Rückmeldungen, Bestätigungsdialog.
+- Bestehende Tests: `test_hud.gd` an das neue Design angepasst (Kartenmaß 204×104; Schriftgrößen der Karte 14/12/11, Stat-Kachel 11/20, Wellenknopf 15); alle Funktions-Asserts blieben erhalten.
+
+**Qualitätssicherung im echten Fenster**
+- 39 Screenshots (13 Motive × 3 Auflösungen: 1280×720, 1920×1080, 2560×1440) mit temporärem Aufnahmeskript erstellt; bei 2560×1440 und 1920×1080 volle 16:9-Skalierung ohne Beschnitt. Beim Sichten behoben: Preisüberlauf in der Ionenkanone-Karte (Preis jetzt unter dem Namen), Pausen-Badge überlappte das Status-Dock (jetzt in der freien Lücke), Phasen-Badge überlappte bei aktivem Boss die Boss-Leiste (jetzt y = 174).
+- Aufgeräumt: temporäre Skripte (`tests/_gui_capture.gd`, `_dbg.gd`, `_crop.ps1`, `_resize.ps1`), Prüfbilder und Test-Einstellungsdateien entfernt; `user://settings.cfg` unberührt.
+
 ## Architektur (Ist-Stand)
 
 | Datei / Bereich | Aufgabe |
@@ -257,11 +299,12 @@ Das Godot-4.8-Projekt in `C:\GameDev\TowerDefense` bekommt das ursprüngliche vi
 | `scripts/settings.gd` | `GameSettings`: Laden/Speichern, Prüfen der Werte, Anwenden auf Fenster/Audio/InputMap, Tastenkonflikte |
 | `scripts/game/game.gd` | Ablaufsteuerung: Menü, Schlacht, Pause, Tempo, Einstellungen, Bauauswahl, Tastatur |
 | `scripts/game/camera_rig.gd` | Freie Orbitkamera (Drehen, Kippen, Zoom auf Mauszeiger, Verschieben, Trägheit, Tastatur, Reset, Menü-/Spielübergänge, Geländehöhen-Schutz) |
-| `scripts/ui/ui_style.gd` | Designtokens (Farben, Größen), Schriften, Icons, StyleBox-Bauer, Label-/Button-Helfer |
-| `scripts/ui/glass_stylebox.gd` | Eigene StyleBox: Glas-Verlauf, Ecken, Rand, Schatten, Glow, Akzentbalken |
-| `scripts/ui/main_menu.gd`, `gradient_label.gd` | Hauptmenü und Farbverlaufs-Titel |
+| `scripts/ui/ui_style.gd` | Designtokens (Farben, Größen), Schriften, Icons, StyleBox-Bauer, Label-/Button-Helfer, gemeinsames Theme (`build_theme`), Hover-/Klickbewegung (`attach_motion`) |
+| `scripts/ui/glass_stylebox.gd` | Eigene StyleBox: Glas-Verlauf, Sheen, Ecken, Rand, Schatten, Glow, Akzentbalken |
+| `scripts/ui/main_menu.gd`, `gradient_label.gd` | Hauptmenü (mit Hilfe-Knopf), Farbverlaufs-Titel |
 | `scripts/ui/settings_panel.gd`, `confirm_dialog.gd`, `switch_button.gd` | Einstellungsfenster, Bestätigungsdialog, Schalter |
-| `scripts/ui/hud.gd`, `hud_progress_bar.gd` | HUD mit allen Docks, Overlays, Badges und Fortschrittsbalken |
+| `scripts/ui/pause_menu.gd`, `guide_panel.gd` | Pausenmenü und Handbuch „Hilfe & Anleitung“ (nativ, über Haupt- und Pausenmenü) |
+| `scripts/ui/hud.gd`, `hud_progress_bar.gd` | HUD mit Status-Dock, rechter Spalte, Bau-Dock, Hinweis, Hilfe, Badges, Boss-Leiste, Toast, End-Overlay und Fortschrittsbalken |
 | `scripts/ui/snow_overlay.gd` | Schneefall-Overlay vor der Szene (hinter dem HUD); seit 4.4 ein MultiMesh mit Gradient-Textur (1 Draw Call) |
 | `scripts/world/hoth_world.gd`, `hoth_terrain.gd`, `hoth_environment.gd`, `echo_base.gd`, `star_destroyer.gd`, `sky_speeder.gd`, `hoth_weather.gd`, `hoth_geometry.gd` | Hoth-Welt: Pfad, Leuchtfeuer, Gelände, Eisberge, Echo Base, Sternenzerstörer, Snowspeeder, Partikel, Beleuchtung, prozedurale Mesh-Helfer |
 | `shaders/hoth_sky.gdshader`, `hoth_snow.gdshader`, `hoth_ice.gdshader`, `hoth_flag.gdshader` | Himmel, Schnee, Eis, Fahne |
@@ -271,7 +314,7 @@ Das Godot-4.8-Projekt in `C:\GameDev\TowerDefense` bekommt das ursprüngliche vi
 | `scripts/entities/enemy.gd`, `enemy_visual.gd`, `enemy_models.gd`, `enemy_geo.gd`, `enemy_model_trooper.gd`, `enemy_model_atst.gd`, `enemy_model_atat.gd` | Gegner: Originalwerte, konfigurierbare Typen/Varianten, prozedurale 3D-Modelle (SurfaceTool, gecacht), prozedurale Animationen (Idle, Bewegung, Treffer, Tod), Verlangsamung (Faktor/Dauer, Auffrischen statt Stapeln, Eisring + eisiger Überzug), Schneestaub, Lebensbalken (zur Kamera ausgerichtet), Pooling |
 | `scripts/entities/projectile.gd`, `scripts/core/projectile_pool.gd` | Projektile: Blaster (gelber Bolzen), Ion (cyanfarbene Energiekugel, Verlangsamung), Artillerie (Bogenflug auf vorhergesagten Zielpunkt, Zielmarkierung, Flächenschaden); Pooling und Signale |
 | `scripts/entities/combat_fx.gd`, `fx_explosion.gd`, `fx_hit.gd`, `fx_scorch.gd`, `fx_util.gd` | Gepoolte Kampfeffekte (24 Explosionen, 28 Treffer, 10 Brandflecken, 12 Belohnungstexte): Originalfarben/-radien, Trefferblitze, Todeseffekte je Gegnertyp inkl. Boss-Kette, Brandflecken, aufsteigende Belohnungstexte, `_process` nur bei aktiven Effekten |
-| `tests/` | Eigener Headless-Test-Runner mit 23 Suiten (233 Tests) |
+| `tests/` | Eigener Headless-Test-Runner mit 24 Suiten (243 Tests) |
 
 ## Technische Entscheidungen
 
@@ -297,6 +340,13 @@ Godot: C:\Users\FynnKubat\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stabl
 "$GODOT" --headless --path . --script res://tests/test_runner.gd
 "$GODOT" --headless --path . --quit-after 180
 ```
+
+Ergebnis nach der GUI- und HUD-Überarbeitung:
+
+- **243 Tests, 243 bestanden, 0 fehlgeschlagen** (24 Suiten, Exit 0, keine Fehler in der Ausgabe).
+  - Neu: `test_ui_overhaul.gd` (9 Tests, siehe oben). Angepasst: `test_hud.gd` (Kartenmaß und Schriftgrößen des neuen Designs).
+- Fensterlauf: 39 GUI-Screenshots (13 Motive × 1280×720, 1920×1080, 2560×1440) erstellt und gesichtet; dabei drei Layoutfehler behoben (Preisüberlauf, Pausen-Badge, Phasen-Badge bei Boss).
+- Headless-Start und Testlauf ohne Editor-Import lauffähig (Pausenmenü und Handbuch per `preload` geladen); `user://settings.cfg` unberührt.
 
 Ergebnis nach Teilschritt 4.4:
 
@@ -352,6 +402,12 @@ Ergebnis nach Schritt 2:
 1. **Schritt 5:** Feinschliff, Vergleich mit dem Original, gezielte Performance bei sehr großen Gegnerzahlen (ab ca. 150 Gegnern CPU-/Draw-Call-gebunden; Modelle bündeln wäre ein größerer Render-Umbau).
 2. **Offen / nicht implementiert:** Spielsound (es gibt nur Audio-Busse, Lautstärkeregler, Mute und den HUD-Ton-Knopf; keine Klänge), Speichern/Laden eines Spielstands („Fortsetzen“ bleibt deaktiviert; gespeichert werden nur Einstellungen in `user://settings.cfg`).
 3. **Vorhanden:** Freie Tastenbelegung mit 15 Aktionen (im Einstellungsdialog; Konfliktprüfung, Esc-Abbruch, Zurücksetzen getestet).
+
+## Geänderte / neue Dateien (Feinschliff und GUI-Überarbeitung)
+
+- Neu: `scripts/ui/pause_menu.gd`, `scripts/ui/guide_panel.gd`, `shaders/hoth_road.gdshader`, `shaders/hoth_road_drift.gdshader`, `tests/test_ui_overhaul.gd`, 39 Screenshots `docs/screenshots/gui_<motiv>_<auflösung>.png`, 2 Straßen-Screenshots `docs/screenshots/phase5_strasse*.png`
+- Geändert: `scripts/ui/hud.gd` (neu aufgebaut, Klick-Schutz, Pause-Knopf, Wert-Rückmeldungen), `scripts/ui/ui_style.gd` (Theme, StyleBoxen, Motion), `scripts/ui/glass_stylebox.gd` (Sheen, Akzentbalken), `scripts/ui/main_menu.gd`, `scripts/ui/settings_panel.gd`, `scripts/ui/confirm_dialog.gd` (überarbeitet), `scripts/game/game.gd` (Pausenmenü, Handbuch, Klick-Schutz, Pause-Badge), `scripts/entities/tower.gd` (Zielausrichtung im Stammraum), `scripts/world/echo_base.gd` (Schüsselverbindungen), `scripts/world/hoth_world.gd` + `scripts/world/hoth_geometry.gd` (Straße mit runden Ecken und neuem Shader), `tests/test_hud.gd`, `tests/test_tower_models.gd`, `tests/test_hoth_world.gd`, `tests/test_combat_system.gd`, `PROJECT_STATUS.md`
+- Temporär erstellt und wieder entfernt: `tests/_gui_capture.gd`, `tests/_dbg.gd`, `tests/_crop.ps1`, `tests/_resize.ps1`, Prüfbilder, Test-Einstellungsdateien
 
 ## Geänderte / neue Dateien (Teilschritt 4.4)
 

@@ -292,44 +292,157 @@ static func build_ribbon(points: Array[Vector2], half_width: float, lateral: flo
 	return commit(st)
 
 
-## Aufgeworfene Schneewälle links und rechts des Pfads (Dreiecksprofil).
+## Rundet die Ecken einer Punktfolge (XZ): jede Innenecke wird durch einen Kreisbogen
+## mit dem Tangentenabstand radius ersetzt. Liefert eine dichte, stetige Punktfolge.
+static func round_polyline(points: Array[Vector2], radius: float, arc_steps: int = 10) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if points.is_empty():
+		return out
+	out.append(points[0])
+	if points.size() < 3:
+		for i in range(1, points.size()):
+			out.append(points[i])
+		return out
+	for i in range(1, points.size() - 1):
+		var prev := points[i - 1]
+		var corner := points[i]
+		var next := points[i + 1]
+		var len_in := (corner - prev).length()
+		var len_out := (next - corner).length()
+		if len_in < 0.001 or len_out < 0.001:
+			out.append(corner)
+			continue
+		var d_in := (corner - prev) / len_in
+		var d_out := (next - corner) / len_out
+		var cross := d_in.x * d_out.y - d_in.y * d_out.x
+		var dot := clampf(d_in.dot(d_out), -1.0, 1.0)
+		var theta := acos(dot)
+		if theta < 0.02:
+			out.append(corner)
+			continue
+		var half_tan := tan(theta * 0.5)
+		var tangent := minf(radius * half_tan, 0.45 * minf(len_in, len_out))
+		var arc_r := tangent / half_tan
+		var start := corner - d_in * tangent
+		var end := corner + d_out * tangent
+		# Kreismittelpunkt liegt auf der Winkelhalbierenden auf der Innenseite der Kurve.
+		var bisector := (Vector2(d_out.x - d_in.x, d_out.y - d_in.y)).normalized()
+		var center := corner + bisector * (arc_r / sin(theta * 0.5))
+		var a0 := atan2(start.y - center.y, start.x - center.x)
+		var sweep := theta * (1.0 if cross >= 0.0 else -1.0)
+		if cross == 0.0:
+			out.append(corner)
+			continue
+		out.append(start)
+		for k in range(1, arc_steps):
+			var a := a0 + sweep * float(k) / float(arc_steps)
+			out.append(center + Vector2(cos(a), sin(a)) * arc_r)
+		out.append(end)
+	out.append(points[points.size() - 1])
+	return out
+
+
+## Durchgehender Straßenstreifen entlang einer Punktfolge (XZ): keine Lücken oder
+## Überlappungen an Kurven. UV.x = 0..1 über die Breite, UV.y = Meter entlang der Strecke.
+static func build_road_strip(points: Array[Vector2], half_width: float, lateral: float, y: float, color: Color = Color.WHITE) -> ArrayMesh:
+	var st := begin()
+	if points.size() < 2:
+		return commit(st)
+	var lefts: Array[Vector2] = []
+	var rights: Array[Vector2] = []
+	for i in points.size():
+		var tangent: Vector2
+		if i == 0:
+			tangent = (points[1] - points[0]).normalized()
+		elif i == points.size() - 1:
+			tangent = (points[i] - points[i - 1]).normalized()
+		else:
+			tangent = (points[i + 1] - points[i - 1]).normalized()
+		var n := Vector2(-tangent.y, tangent.x)
+		var center := points[i] + n * lateral
+		lefts.append(center - n * half_width)
+		rights.append(center + n * half_width)
+	var dist := 0.0
+	for i in points.size() - 1:
+		var seg := (points[i + 1] - points[i]).length()
+		var v0 := dist
+		var v1 := dist + seg
+		var a_l := lefts[i]
+		var a_r := rights[i]
+		var b_l := lefts[i + 1]
+		var b_r := rights[i + 1]
+		var p_la := Vector3(a_l.x, y, a_l.y)
+		var p_ra := Vector3(a_r.x, y, a_r.y)
+		var p_lb := Vector3(b_l.x, y, b_l.y)
+		var p_rb := Vector3(b_r.x, y, b_r.y)
+		add_tri(st, p_la, p_ra, p_rb, color, UP, Vector2(0.0, v0), Vector2(1.0, v0), Vector2(1.0, v1))
+		add_tri(st, p_la, p_rb, p_lb, color, UP, Vector2(0.0, v0), Vector2(1.0, v1), Vector2(0.0, v1))
+		dist = v1
+	return commit(st)
+
+
+## Aufgeworfene Schneewälle links und rechts des Pfads: durchgehende Bänder mit
+## weichen Normalen, die der gerundeten Straße lücken- und zackenfrei folgen.
 static func build_banks(points: Array[Vector2], half_width: float, side: float, color_inner: Color, color_outer: Color) -> ArrayMesh:
 	var st := begin()
+	if points.size() < 2:
+		return commit(st)
 	var foot_off := half_width + 0.02
-	var crest_off := half_width + 0.24
-	var outer_off := half_width + 0.66
-	var crest_h := 0.22
-	for i in points.size() - 1:
-		var a := points[i]
-		var b := points[i + 1]
-		var dir := (b - a).normalized()
-		if dir.length_squared() < 0.001:
-			continue
-		var n := Vector2(-dir.y, dir.x) * side
-		var shift := 0.06
-		var a0 := a + dir * shift
-		var b0 := b - dir * shift
-		# Querschnitt: Fuß (Straßenrand) -> Kamm -> Außenfuß
-		var afoot := a0 + n * foot_off
-		var bfoot := b0 + n * foot_off
-		var acrest := a0 + n * crest_off
-		var bcrest := b0 + n * crest_off
-		var aout := a0 + n * outer_off
-		var bout := b0 + n * outer_off
-		var n_out := Vector3(n.x, 0.0, n.y)
-		var n_top := (n_out * 0.45 + UP).normalized()
-		var p_afoot := Vector3(afoot.x, 0.03, afoot.y)
-		var p_bfoot := Vector3(bfoot.x, 0.03, bfoot.y)
-		var p_acrest := Vector3(acrest.x, crest_h, acrest.y)
-		var p_bcrest := Vector3(bcrest.x, crest_h + 0.015 * sin(float(i) * 1.7), bcrest.y)
-		var p_aout := Vector3(aout.x, 0.01, aout.y)
-		var p_bout := Vector3(bout.x, 0.01, bout.y)
+	var crest_off := half_width + 0.27
+	var outer_off := half_width + 0.74
+	var count := points.size()
+	var feet: Array[Vector3] = []
+	var crests: Array[Vector3] = []
+	var outers: Array[Vector3] = []
+	var outs: Array[Vector3] = []
+	var dist := 0.0
+	for i in count:
+		if i > 0:
+			dist += (points[i] - points[i - 1]).length()
+		var tangent: Vector2
+		if i == 0:
+			tangent = (points[1] - points[0]).normalized()
+		elif i == count - 1:
+			tangent = (points[i] - points[i - 1]).normalized()
+		else:
+			tangent = (points[i + 1] - points[i - 1]).normalized()
+		var n := Vector2(-tangent.y, tangent.x) * side
+		var p := points[i]
+		var f := p + n * foot_off
+		var c := p + n * crest_off
+		var o := p + n * outer_off
+		var crest_h := 0.20 + 0.02 * sin(dist * 0.9 + 0.7) + 0.012 * sin(dist * 2.3)
+		feet.append(Vector3(f.x, 0.015, f.y))
+		crests.append(Vector3(c.x, crest_h, c.y))
+		outers.append(Vector3(o.x, -0.01, o.y))
+		outs.append(Vector3(n.x, 0.0, n.y))
+	for i in count - 1:
+		var n_out := (outs[i] + outs[i + 1]).normalized()
+		var n_inner := (UP + n_out * 0.40).normalized()
+		var n_outer := (UP * 0.62 + n_out * 0.78).normalized()
+		var outward := (UP + n_out * 0.35).normalized()
 		# Innenflanke (Straße -> Kamm)
-		var want_a := (n_top + n_out * 0.25).normalized()
-		add_quad(st, p_afoot, p_bfoot, p_bcrest, p_acrest, color_inner, want_a)
+		add_tri_verts(st, [
+			[feet[i], n_inner, color_inner, Vector2(0.0, 0.0)],
+			[feet[i + 1], n_inner, color_inner, Vector2(0.0, 0.0)],
+			[crests[i + 1], n_inner, color_inner, Vector2(0.0, 0.0)],
+		], outward)
+		add_tri_verts(st, [
+			[feet[i], n_inner, color_inner, Vector2(0.0, 0.0)],
+			[crests[i + 1], n_inner, color_inner, Vector2(0.0, 0.0)],
+			[crests[i], n_inner, color_inner, Vector2(0.0, 0.0)],
+		], outward)
 		# Außenflanke (Kamm -> Außenfuß)
-		var want_b := (n_top * 0.5 + n_out).normalized()
-		add_quad(st, p_acrest, p_bcrest, p_bout, p_aout, color_outer, want_b)
+		add_tri_verts(st, [
+			[crests[i], n_outer, color_outer, Vector2(0.0, 0.0)],
+			[crests[i + 1], n_outer, color_outer, Vector2(0.0, 0.0)],
+			[outers[i + 1], n_outer, color_outer, Vector2(0.0, 0.0)],
+		], outward)
+		add_tri_verts(st, [
+			[crests[i], n_outer, color_outer, Vector2(0.0, 0.0)],
+			[outers[i + 1], n_outer, color_outer, Vector2(0.0, 0.0)],
+			[outers[i], n_outer, color_outer, Vector2(0.0, 0.0)],
+		], outward)
 	return commit(st)
 
 

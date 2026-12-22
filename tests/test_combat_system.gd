@@ -97,6 +97,23 @@ func _finish_all_enemies() -> void:
 			enemy.advance(2.0)
 
 
+## Bogenlänge (Fortschritt) auf dem Kartenpfad, die dem Punkt (x, z) am nächsten liegt.
+## So bleiben die Tests unabhängig von der genauen Kurvenlänge der Karte.
+func _map_progress_at(x: float, z: float) -> float:
+	var curve := _game.map.path.curve
+	var length := curve.get_baked_length()
+	var best := 0.0
+	var best_dist := INF
+	for i in 401:
+		var t := length * float(i) / 400.0
+		var p := curve.sample_baked(t, true)
+		var d := Vector2(p.x - x, p.z - z).length()
+		if d < best_dist:
+			best_dist = d
+			best = t
+	return best
+
+
 func _visible_reward_texts() -> Array[String]:
 	var texts: Array[String] = []
 	var fx := _game.get_combat_fx()
@@ -339,7 +356,8 @@ func test_artillery_splash_hits_all_living_enemies_in_radius_once() -> void:
 	var outside := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	for enemy in [near_a, near_b, near_c, outside]:
 		enemy.set_physics_process(false)
-	var positions := [[near_a, 30.0], [near_b, 31.0], [near_c, 32.0], [outside, 34.5]]
+	var center_p := _map_progress_at(1.5, -3.5)
+	var positions := [[near_a, center_p - 1.0], [near_b, center_p], [near_c, center_p + 1.0], [outside, center_p + 3.5]]
 	for entry in positions:
 		var enemy: Enemy = entry[0]
 		enemy.progress = float(entry[1])
@@ -395,9 +413,10 @@ func test_artillery_splash_kills_respect_armor_and_reward_once() -> void:
 	var boss := _game.spawn_enemy("atAt", 1, 1.0, 1.0, 0)
 	for enemy in [trooper, walker, boss]:
 		enemy.set_physics_process(false)
-	trooper.progress = 30.0
-	walker.progress = 31.2
-	boss.progress = 32.0
+	var center_p := _map_progress_at(1.5, -3.5)
+	trooper.progress = center_p - 1.0
+	walker.progress = center_p + 0.2
+	boss.progress = center_p + 1.0
 	# AT-AT-Bossleiste ist aktiv; AT-ST hat 150 LP, Boss 3600 LP.
 	walker.max_health = 150.0
 	walker.health = 150.0
@@ -441,8 +460,9 @@ func test_artillery_upgraded_splash_radius_and_damage_in_game() -> void:
 	var borderline := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	inner.set_physics_process(false)
 	borderline.set_physics_process(false)
-	inner.progress = 31.5          # 0 m vom Zentrum
-	borderline.progress = 33.75    # 2,75 m vom Zentrum: Stufe 1 (2,25 m) verfehlt, Stufe 3 (2,976 m) trifft
+	var center_p := _map_progress_at(1.5, -3.5)
+	inner.progress = center_p + 0.5          # 0,5 m vom Zentrum
+	borderline.progress = center_p + 2.75    # 2,75 m vom Zentrum: Stufe 1 (2,25 m) verfehlt, Stufe 3 (2,976 m) trifft
 	inner.max_health = 200.0
 	inner.health = 200.0
 	borderline.max_health = 200.0

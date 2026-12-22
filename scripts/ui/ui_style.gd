@@ -177,11 +177,27 @@ const CONFIRM_TOP := Color(21.0 / 255.0, 35.0 / 255.0, 52.0 / 255.0, 0.99)
 const CONFIRM_BOTTOM := Color(10.0 / 255.0, 18.0 / 255.0, 30.0 / 255.0, 0.99)
 const CONFIRM_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.36)
 
+# --- Farben: Feinschliff (Oberflächen, Chips, Guide) --------------------------
+const TILE_BG := Color(1.0, 1.0, 1.0, 0.045)
+const TILE_BORDER := Color(1.0, 1.0, 1.0, 0.065)
+const CHIP_NEUTRAL_BG := Color(1.0, 1.0, 1.0, 0.06)
+const CHIP_NEUTRAL_BORDER := Color(1.0, 1.0, 1.0, 0.12)
+const SUCCESS_BRIGHT := Color("#7fe3a1")
+const DANGER_BRIGHT := Color("#ff7b6b")
+const SECTION_RULE := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.22)
+const TOAST_BORDER := Color(124.0 / 255.0, 190.0 / 255.0, 240.0 / 255.0, 0.45)
+const TOOLTIP_BG := Color(8.0 / 255.0, 14.0 / 255.0, 24.0 / 255.0, 0.97)
+const TOOLTIP_BORDER := Color(124.0 / 255.0, 190.0 / 255.0, 240.0 / 255.0, 0.42)
+const GUIDE_PANEL_TOP := Color(17.0 / 255.0, 30.0 / 255.0, 46.0 / 255.0, 0.99)
+const GUIDE_PANEL_BOTTOM := Color(8.0 / 255.0, 15.0 / 255.0, 26.0 / 255.0, 0.99)
+const KEYCAP_ACCENT_TEXT := Color("#ffe08a")
+
 static var _body_fonts: Dictionary = {}
 static var _display_fonts: Dictionary = {}
 static var _icon_fonts: Dictionary = {}
 static var _spaced_fonts: Dictionary = {}
 static var _circle_textures: Dictionary = {}
+static var _theme: Theme = null
 
 
 # --- Schriften ----------------------------------------------------------------
@@ -433,10 +449,15 @@ static func keycap_box() -> GlassStyleBox:
 	return box
 
 
-## Toast-Meldung (unten mittig).
+## Toast-Meldung (unten mittig, mit blauem Akzentbalken links).
 static func toast_box() -> GlassStyleBox:
-	var box := make_box(TOAST_BG, TOAST_BG, OVERLAY_BORDER, 9.0)
-	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	var box := make_box(TOAST_BG, TOAST_BG, TOAST_BORDER, 11.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.06)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	box.shadow_size = 14.0
+	box.shadow_offset = Vector2(0.0, 6.0)
+	box.accent_left_color = FOCUS_RING
+	box.accent_left_width = 3.0
 	return box
 
 
@@ -537,6 +558,8 @@ static func tab_button_box(active: bool = false, hover: bool = false) -> GlassSt
 	if active:
 		box = make_box(TAB_ACTIVE_TOP, TAB_ACTIVE_BOTTOM, TAB_ACTIVE_BORDER, 9.0)
 		box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+		box.accent_left_color = ACCENT
+		box.accent_left_width = 3.0
 	elif hover:
 		box = make_box(TAB_HOVER_BG, TAB_HOVER_BG, Color(0.0, 0.0, 0.0, 0.0), 9.0)
 		box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -605,6 +628,57 @@ static func confirm_box() -> GlassStyleBox:
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
 	box.shadow_size = 28.0
 	box.shadow_offset = Vector2(0.0, 14.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	return box
+
+
+## Kachel für Kennzahlen im Status-Dock.
+static func stat_tile_box() -> GlassStyleBox:
+	var box := make_box(TILE_BG, TILE_BG, TILE_BORDER, 10.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Farbige Icon-Plakette (runde Ecke, getönte Füllung, passender Rand).
+static func icon_badge_box(color: Color, radius: float = 9.0) -> GlassStyleBox:
+	var fill := Color(color.r, color.g, color.b, 0.16)
+	var box := make_box(fill, fill, Color(color.r, color.g, color.b, 0.40), radius)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Kleine Pille für Kosten, Zähler und Status-Chips.
+static func chip_box(color: Color = CHIP_NEUTRAL_BORDER, radius: float = 8.0) -> GlassStyleBox:
+	var fill := Color(color.r, color.g, color.b, 0.14) if color != CHIP_NEUTRAL_BORDER else CHIP_NEUTRAL_BG
+	var border := Color(color.r, color.g, color.b, 0.38) if color != CHIP_NEUTRAL_BORDER else CHIP_NEUTRAL_BORDER
+	var box := make_box(fill, fill, border, radius)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Karte für das Sieg-/Niederlage-Overlay mit farbigem Oberbalken und Schein.
+static func end_overlay_box(victory: bool) -> GlassStyleBox:
+	var accent := SUCCESS_BRIGHT if victory else DANGER_BRIGHT
+	var top := Color(15.0 / 255.0, 28.0 / 255.0, 44.0 / 255.0, 0.98)
+	var bottom := Color(7.0 / 255.0, 13.0 / 255.0, 23.0 / 255.0, 0.985)
+	var box := make_box(top, bottom, Color(accent.r, accent.g, accent.b, 0.45), 18.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.60)
+	box.shadow_size = 32.0
+	box.shadow_offset = Vector2(0.0, 16.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	box.accent_top_color = accent
+	box.accent_top_width = 3.0
+	box.glow_color = Color(accent.r, accent.g, accent.b, 0.12)
+	box.glow_size = 16.0
+	return box
+
+
+## Pausenmenü und Handbuch: fast deckende Glasfläche mit kräftigem Schatten.
+static func sheet_box() -> GlassStyleBox:
+	var box := make_box(GUIDE_PANEL_TOP, GUIDE_PANEL_BOTTOM, Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.38), 18.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	box.shadow_size = 32.0
+	box.shadow_offset = Vector2(0.0, 16.0)
 	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
 	return box
 
@@ -680,3 +754,95 @@ static func rich_label(text: String, size: int = 12, color: Color = TEXT_SOFT, l
 static func rich_label_sizes(node: RichTextLabel, normal_size: int, bold_size: int) -> void:
 	node.add_theme_font_size_override("normal_font_size", normal_size)
 	node.add_theme_font_size_override("bold_font_size", bold_size)
+
+
+# --- Einheitliches Theme (Tooltips, Scrollbars, Standardschrift) ---------------
+
+## Baut einmalig das gemeinsame Theme für HUD, Menüs und Dialoge.
+## Enthält Standard-Schrift, gestylte Tooltips, Scrollbars und Popup-Menüs.
+static func build_theme() -> Theme:
+	if _theme != null:
+		return _theme
+	var theme := Theme.new()
+	theme.default_font = body_font(400)
+	theme.default_font_size = 13
+
+	# Tooltips: dunkle Glasfläche mit hellem Rand, gut lesbar.
+	var tip_box := padded(make_box(TOOLTIP_BG, TOOLTIP_BG, TOOLTIP_BORDER, 9.0), 11, 7, 11, 8)
+	tip_box.shadow_color = Color(0.0, 0.0, 0.0, 0.5)
+	tip_box.shadow_size = 12.0
+	tip_box.shadow_offset = Vector2(0.0, 5.0)
+	theme.set_stylebox("panel", "TooltipPanel", tip_box)
+	theme.set_color("font_color", "TooltipLabel", TEXT)
+	theme.set_color("font_outline_color", "TooltipLabel", Color(0.0, 0.0, 0.0, 0.0))
+	theme.set_font("font", "TooltipLabel", body_font(400))
+	theme.set_font_size("font_size", "TooltipLabel", 12)
+	theme.set_constant("outline_size", "TooltipLabel", 0)
+	theme.set_constant("line_spacing", "TooltipLabel", 2)
+
+	# Popup-Menüs (z. B. Auswahlfelder in den Einstellungen).
+	var popup_panel := padded(make_box(SELECT_BG, SELECT_BG, Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.45), 9.0), 6, 6, 6, 6)
+	popup_panel.shadow_color = Color(0.0, 0.0, 0.0, 0.5)
+	popup_panel.shadow_size = 16.0
+	popup_panel.shadow_offset = Vector2(0.0, 7.0)
+	theme.set_stylebox("panel", "PopupMenu", popup_panel)
+	theme.set_stylebox("hover", "PopupMenu", padded(flat_box(BTN_HOVER_BG, 6.0), 8, 6, 8, 6))
+	theme.set_font("font", "PopupMenu", body_font(400))
+	theme.set_font_size("font_size", "PopupMenu", 13)
+	theme.set_color("font_color", "PopupMenu", TEXT)
+	theme.set_color("font_hover_color", "PopupMenu", Color.WHITE)
+	theme.set_color("font_disabled_color", "PopupMenu", MENU_DISABLED_TEXT)
+	theme.set_constant("v_separation", "PopupMenu", 6)
+
+	# Schlanke Scrollbars für lange Listen (Einstellungen, Handbuch).
+	var track := padded(flat_box(Color(1.0, 1.0, 1.0, 0.05), 4.0), 4, 0, 4, 0)
+	var grab := padded(make_box(Color(0.56, 0.70, 0.84, 0.42), Color(0.56, 0.70, 0.84, 0.42), Color(0.0, 0.0, 0.0, 0.0), 4.0), 4, 14, 4, 14)
+	var grab_hi := padded(make_box(Color(0.62, 0.80, 0.96, 0.72), Color(0.62, 0.80, 0.96, 0.72), Color(0.0, 0.0, 0.0, 0.0), 4.0), 4, 14, 4, 14)
+	for bar_type in ["VScrollBar", "HScrollBar"]:
+		theme.set_stylebox("scroll", bar_type, track)
+		theme.set_stylebox("scroll_focus", bar_type, track)
+		theme.set_stylebox("grabber", bar_type, grab)
+		theme.set_stylebox("grabber_highlight", bar_type, grab_hi)
+		theme.set_stylebox("grabber_pressed", bar_type, grab_hi)
+	_theme = theme
+	return _theme
+
+
+# --- Dezente Hover-/Klick-Animation für Buttons -------------------------------
+
+## Gibt einem nativen Button ein kurzes, weiches Skalieren bei Hover und Klick.
+## Nur beim Überfahren aktiv, daher keine laufenden Kosten im Spiel.
+static func attach_motion(button: BaseButton, hover_scale: float = 1.02, press_scale: float = 0.975) -> void:
+	if button == null or button.has_meta("eb_motion"):
+		return
+	button.set_meta("eb_motion", true)
+	button.resized.connect(func() -> void: button.pivot_offset = button.size * 0.5)
+	button.mouse_entered.connect(func() -> void:
+		if not button.disabled:
+			_motion_scale(button, hover_scale, 0.09)
+	)
+	button.mouse_exited.connect(func() -> void:
+		_motion_scale(button, 1.0, 0.11)
+	)
+	button.button_down.connect(func() -> void:
+		if not button.disabled:
+			_motion_scale(button, press_scale, 0.05)
+	)
+	button.button_up.connect(func() -> void:
+		var target := hover_scale if (button.is_hovered() and not button.disabled) else 1.0
+		_motion_scale(button, target, 0.09)
+	)
+
+
+static func _motion_scale(button: BaseButton, target: float, duration: float) -> void:
+	if not button.is_inside_tree():
+		return
+	button.pivot_offset = button.size * 0.5
+	var old: Variant = button.get_meta("eb_motion_tween") if button.has_meta("eb_motion_tween") else null
+	if old is Tween and (old as Tween).is_valid():
+		(old as Tween).kill()
+	var tween := button.create_tween()
+	tween.set_ignore_time_scale(true)
+	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_property(button, "scale", Vector2.ONE * target, duration)
+	button.set_meta("eb_motion_tween", tween)

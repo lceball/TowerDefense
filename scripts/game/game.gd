@@ -18,6 +18,8 @@ const MSG_NO_SPACE := "Dort ist kein Platz zum Bauen."
 
 const TOWER_SCENE := preload("res://scenes/towers/tower_basic.tscn")
 const ENEMY_SCENE := preload("res://scenes/enemies/enemy_basic.tscn")
+const PAUSE_MENU_SCRIPT := preload("res://scripts/ui/pause_menu.gd")
+const GUIDE_PANEL_SCRIPT := preload("res://scripts/ui/guide_panel.gd")
 
 @onready var map: HothWorld = $HothWorld
 @onready var camera: CameraRig = $Camera
@@ -33,6 +35,8 @@ const ENEMY_SCENE := preload("res://scenes/enemies/enemy_basic.tscn")
 var economy: Economy = Economy.new(STARTING_RESOURCES, STARTING_LIVES)
 var settings: GameSettings = GameSettings.new()
 var mode: int = Mode.MENU
+var pause_menu: CanvasLayer = null
+var guide_panel: CanvasLayer = null
 
 var _enemy_pool: NodePool
 var _combat_fx: CombatFX = null
@@ -49,6 +53,8 @@ var _autostart: bool = false
 var _auto_timer: float = 0.0
 var _auto_paused: bool = false
 var _paused_for_settings: bool = false
+var _paused_for_menu: bool = false
+var _paused_for_guide: bool = false
 var _left_down: bool = false
 var _right_down: bool = false
 var _middle_down: bool = false
@@ -87,6 +93,7 @@ func _ready() -> void:
 	hud.sound_pressed.connect(_on_sound_pressed)
 	hud.reset_view_pressed.connect(_on_reset_view_pressed)
 	hud.settings_pressed.connect(func() -> void: open_settings())
+	hud.pause_pressed.connect(open_pause_menu)
 	hud.upgrade_pressed.connect(_on_upgrade_pressed)
 	hud.sell_pressed.connect(_on_sell_pressed)
 	hud.new_game_pressed.connect(start_new_game)
@@ -94,7 +101,22 @@ func _ready() -> void:
 
 	main_menu.start_pressed.connect(start_new_game)
 	main_menu.settings_pressed.connect(func() -> void: open_settings())
+	main_menu.help_pressed.connect(func() -> void: open_guide_from_menu())
 	main_menu.quit_pressed.connect(_on_quit_pressed)
+
+	pause_menu = PAUSE_MENU_SCRIPT.new()
+	pause_menu.name = "PauseMenu"
+	add_child(pause_menu)
+	pause_menu.resume_pressed.connect(close_pause_menu)
+	pause_menu.settings_pressed.connect(_on_pause_settings)
+	pause_menu.guide_pressed.connect(func() -> void: open_guide(false, true))
+	pause_menu.new_game_pressed.connect(func() -> void: start_new_game())
+	pause_menu.main_menu_pressed.connect(_return_to_menu)
+
+	guide_panel = GUIDE_PANEL_SCRIPT.new()
+	guide_panel.name = "GuidePanel"
+	add_child(guide_panel)
+	guide_panel.closed.connect(_on_guide_closed)
 
 	settings_panel.applied.connect(_on_settings_applied)
 	settings_panel.cancelled.connect(_on_settings_cancelled)
@@ -167,9 +189,15 @@ func _on_quit_pressed() -> void:
 func _clear_transient_state() -> void:
 	_auto_paused = false
 	_paused_for_settings = false
+	_paused_for_menu = false
+	_paused_for_guide = false
 	_reset_pointer_state()
 	if settings_panel != null:
 		settings_panel.close()
+	if pause_menu != null:
+		pause_menu.close()
+	if guide_panel != null:
+		guide_panel.close()
 
 
 func _reset_pointer_state() -> void:
@@ -294,7 +322,76 @@ func is_auto_paused() -> bool:
 
 
 func is_game_paused() -> bool:
-	return _paused_for_settings or _auto_paused
+	return _paused_for_settings or _auto_paused or _paused_for_menu or _paused_for_guide
+
+
+# --- Pausenmenü und Handbuch --------------------------------------------------
+
+## Öffnet das Pausenmenü (Button „Ⅱ“ im Status-Dock) und hält die Schlacht an.
+func open_pause_menu() -> void:
+	if mode != Mode.PLAYING or _game_over or pause_menu == null:
+		return
+	if pause_menu.is_open() or settings_panel.is_open() or guide_panel.is_open():
+		return
+	_paused_for_menu = true
+	hud.set_help_visible(false)
+	pause_menu.open()
+	_update_time_scale()
+
+
+func close_pause_menu() -> void:
+	if pause_menu == null:
+		return
+	if not _paused_for_menu and not pause_menu.is_open():
+		return
+	_paused_for_menu = false
+	pause_menu.close()
+	_update_time_scale()
+
+
+func is_pause_menu_open() -> bool:
+	return pause_menu != null and pause_menu.is_open()
+
+
+func _on_pause_settings() -> void:
+	if pause_menu != null:
+		pause_menu.close()
+	_paused_for_menu = false
+	open_settings()
+
+
+## Öffnet das Handbuch aus dem Hauptmenü.
+func open_guide_from_menu() -> void:
+	if mode != Mode.MENU or guide_panel == null:
+		return
+	if settings_panel.is_open() or guide_panel.is_open():
+		return
+	guide_panel.open("Hauptmenü", settings.data["keys"])
+
+
+## Öffnet das Handbuch aus der laufenden Schlacht (optional aus dem Pausenmenü).
+func open_guide(_from_menu: bool = false, from_pause: bool = false) -> void:
+	if guide_panel == null or guide_panel.is_open():
+		return
+	if mode != Mode.PLAYING or _game_over:
+		return
+	if not from_pause:
+		_paused_for_guide = true
+		if pause_menu != null and pause_menu.is_open():
+			pause_menu.close()
+	hud.set_help_visible(false)
+	guide_panel.open("Pausenmenü" if from_pause else "Laufende Schlacht · pausiert", settings.data["keys"])
+	_update_time_scale()
+
+
+func is_guide_open() -> bool:
+	return guide_panel != null and guide_panel.is_open()
+
+
+func _on_guide_closed() -> void:
+	if _paused_for_guide:
+		_paused_for_guide = false
+		_update_time_scale()
 
 
 # --- Pause, Tempo und Fokus ---------------------------------------------------
@@ -310,7 +407,8 @@ func _update_time_scale() -> void:
 
 
 func _update_pause_badge() -> void:
-	var show := mode == Mode.PLAYING and not _game_over and is_game_paused()
+	var overlay_open := is_pause_menu_open() or is_guide_open()
+	var show := mode == Mode.PLAYING and not _game_over and is_game_paused() and not overlay_open
 	hud.set_pause_badge(show)
 	if show:
 		var confirm_open := settings_panel.is_open() and settings_panel.get_confirm().is_open()
@@ -406,7 +504,7 @@ func _process(delta: float) -> void:
 # --- Player input ----------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
-	if mode != Mode.PLAYING or settings_panel.is_open():
+	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open():
 		return
 	if event is InputEventKey:
 		var key := event as InputEventKey
@@ -423,7 +521,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 	elif event is InputEventMouseButton and event.pressed:
-		_handle_mouse_press(event as InputEventMouseButton)
+		var mouse := event as InputEventMouseButton
+		# Klicks auf HUD-Flächen dürfen nie die Kamera starten oder Türme platzieren.
+		if hud.is_pointer_over_ui(mouse.position):
+			return
+		_handle_mouse_press(mouse)
 
 
 # --- Maus: Bauen und freie Orbitkamera ---------------------------------------
@@ -458,13 +560,21 @@ func _handle_mouse_press(mouse: InputEventMouseButton) -> void:
 
 ## Bewegungen und Loslassen laufen über _input, damit ein Ziehen auch über dem HUD endet.
 func _input(event: InputEvent) -> void:
-	if mode != Mode.PLAYING or settings_panel.is_open():
+	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open():
 		return
 	if event is InputEventMouseMotion:
 		_handle_mouse_motion(event as InputEventMouseMotion)
 	elif event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if not button.pressed:
+			# Loslassen über dem HUD: Ziehen beenden, aber keinen Welt-Klick auslösen.
+			if button.button_index == MOUSE_BUTTON_LEFT and _left_down and hud.is_pointer_over_ui(button.position):
+				_left_down = false
+				_left_dragged = false
+				_drag_pan_mode = false
+				Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+				camera.end_drag()
+				return
 			_handle_mouse_release(button)
 
 
@@ -532,6 +642,8 @@ func _handle_mouse_release(button: InputEventMouseButton) -> void:
 
 
 func _handle_escape() -> void:
+	if is_guide_open() or is_pause_menu_open():
+		return
 	if _game_over:
 		return
 	if _build_type != "":
@@ -576,6 +688,8 @@ func _handle_action(id: String) -> void:
 
 func _handle_world_click(screen_position: Vector2) -> void:
 	if mode != Mode.PLAYING or _game_over or camera == null:
+		return
+	if hud.is_pointer_over_ui(screen_position):
 		return
 	var origin := camera.project_ray_origin(screen_position)
 	var direction := camera.project_ray_normal(screen_position)

@@ -1,10 +1,10 @@
 class_name HUD
 extends CanvasLayer
-## Native Control-HUD im Design des alten Spiels "Echo Base – Schlacht von Hoth".
-## Aufbau wie in der alten index.html: Status-Dock oben links, Wellen-Dock oben rechts,
-## Bau-Dock unten links, Turm-Dock rechts, Hinweis-Pille, Hilfe, Phasen-Badge, Pause-Badge,
-## Boss-Leiste, Toast und End-Overlay. Das HUD ändert keinen Spielzustand; es meldet
-## Bedienung über Signale an Game.
+## Native Control-HUD im überarbeiteten „Echo Base“-Design.
+## Aufbau: Status-Dock oben links (Kennzahlen + Werkzeuge), rechte Spalte mit Wellen-Dock
+## und Turm-Dock, Bau-Dock unten links, Hinweis-Pille unten rechts, Hilfe, Phasen- und
+## Pause-Badge, Boss-Leiste, Toast und End-Overlay. Das HUD ändert keinen Spielzustand;
+## es meldet Bedienung über Signale an Game und schützt die Spielfläche mit STOP-Flächen.
 
 signal start_wave_pressed
 signal build_type_selected(type: String)
@@ -12,6 +12,7 @@ signal speed_selected(speed: int)
 signal autostart_toggled(enabled: bool)
 signal sound_pressed
 signal reset_view_pressed
+signal pause_pressed
 signal settings_pressed
 signal upgrade_pressed
 signal sell_pressed
@@ -19,16 +20,20 @@ signal new_game_pressed
 signal main_menu_pressed
 
 const DOCK_MARGIN := 12.0
-const WAVE_DOCK_WIDTH := 300.0
-const TOWER_DOCK_WIDTH := 232.0
-const CARD_WIDTH := 188.0
-const CARD_HEIGHT := 93.0
-const HELP_WIDTH := 340.0
+const WAVE_DOCK_WIDTH := 304.0
+const TOWER_DOCK_WIDTH := 304.0
+const CARD_WIDTH := 204.0
+const CARD_HEIGHT := 104.0
+const HELP_WIDTH := 360.0
+const TOP_BADGE_Y := 82.0
+const BOSS_TOP_Y := 82.0
+const PHASE_WITH_BOSS_Y := 174.0
 const TOWER_IDLE_TEXT := "Kein Turm ausgewählt. Baue einen Turm auf eine freie Schneefläche."
 const VIEW_HINT_BOLD := ["Ziehen:", "Rechts ziehen:", "Rad:", "0:"]
 const VIEW_HINT_TEXT := [" drehen & kippen · ", " verschieben · ", " zoomen · ", " zurücksetzen"]
-const HELP_TEXT := "[p][b]Türme bauen:[/b] Turm in der Leiste unten links wählen und auf eine freie Schneefläche klicken.[/p][p][b]Turm:[/b] Turm anklicken, um ihn rechts zu verbessern oder zu verkaufen.[/p][p][b]Ansicht:[/b] Mit der linken Maustaste auf das Spielfeld ziehen zum Drehen und Kippen, mit der rechten Maustaste (oder Shift + Ziehen) verschieben, mit dem Mausrad zoomen. Die Größe der Welt bleibt beim Drehen fest. Doppelklick oder [b]0[/b] setzt die Ansicht zurück. [b]Q[/b]/[b]E[/b] drehen, [b]R[/b]/[b]F[/b] kippen (auch gedrückt halten).[/p][p][b]Tasten:[/b] [b]1[/b] Blaster, [b]2[/b] Ionenkanone, [b]3[/b] Artillerie, [b]U[/b] Upgrade, [b]Leertaste[/b] Welle starten, [b]A[/b] Autostart, [b]+[/b] / [b]-[/b] Tempo, [b]M[/b] Ton, [b]P[/b] Einstellungen, [b]Esc[/b] Auswahl aufheben (bei leerer Auswahl Einstellungen öffnen). Alle Tasten lassen sich in den Einstellungen ändern.[/p]"
+const HELP_TEXT := "[color=#9fc2e6][b]TÜRME BAUEN[/b][/color]\n[b]Türme bauen:[/b] Turm in der Leiste unten links wählen und auf eine freie Schneefläche klicken.\n[b]Turm:[/b] Turm anklicken, um ihn rechts zu verbessern oder zu verkaufen.\n\n[color=#9fc2e6][b]ANSICHT[/b][/color]\n[b]Ansicht:[/b] Mit der linken Maustaste auf das Spielfeld ziehen zum Drehen und Kippen, mit der rechten Maustaste (oder Shift + Ziehen) verschieben, mit dem Mausrad zoomen. Die Größe der Welt bleibt beim Drehen fest. Doppelklick oder [b]0[/b] setzt die Ansicht zurück. [b]Q[/b]/[b]E[/b] drehen, [b]R[/b]/[b]F[/b] kippen (auch gedrückt halten).\n\n[color=#9fc2e6][b]TASTEN[/b][/color]\n[b]1[/b] Blaster, [b]2[/b] Ionenkanone, [b]3[/b] Artillerie, [b]U[/b] Upgrade, [b]Leertaste[/b] Welle starten, [b]A[/b] Autostart, [b]+[/b] / [b]-[/b] Tempo, [b]M[/b] Ton, [b]P[/b] Einstellungen, [b]Esc[/b] Auswahl aufheben (bei leerer Auswahl Einstellungen öffnen). Alle Tasten lassen sich in den Einstellungen ändern."
 const TOAST_DURATION := 1.7
+const ROLE_GLYPHS := {"blaster": "✦", "ion": "❄", "artillery": "◎"}
 
 var _root: Control
 
@@ -42,11 +47,19 @@ var _icon_buttons: Dictionary = {}
 var _sound_button: Button
 var _help_button: Button
 var _sound_muted := false
+var _last_credits := ""
+var _last_lives := ""
+var _last_enemies := ""
+var _last_towers := ""
+var _last_wave := ""
 
-# Wellen-Dock
+# Rechte Spalte / Wellen-Dock
+var _wave_dock: PanelContainer
 var _wave_button: Button
 var _wave_bar: HudProgressBar
 var _wave_info: Label
+var _wave_state_chip: PanelContainer
+var _wave_state_label: Label
 var _speed_buttons: Dictionary = {}
 var _autostart_button: Button
 var _auto_box: PanelContainer
@@ -56,22 +69,26 @@ var _speed := 1
 var _autostart := false
 var _wave_running := false
 
+# Turm-Dock
+var _tower_dock: PanelContainer
+var _tower_hint: Label
+var _tower_info: RichTextLabel
+var _upgrade_button: Button
+var _sell_button: Button
+
 # Bau-Dock
+var _build_dock: PanelContainer
 var _cards: Dictionary = {}
 var _keycaps: Dictionary = {}
 var _build_credits := 0
 var _selected_build := ""
 var _available_types: Array[String] = []
 
-# Turm-Dock
-var _tower_info: RichTextLabel
-var _upgrade_button: Button
-var _sell_button: Button
-
 # Hinweis, Hilfe, Badges, Boss, Toast
 var _view_hint: PanelContainer
 var _help_panel: PanelContainer
 var _help_label: RichTextLabel
+var _stats_dock: PanelContainer
 var _phase_badge: PanelContainer
 var _phase_badge_label: Label
 var _pause_badge: PanelContainer
@@ -79,6 +96,7 @@ var _pause_label: Label
 var _pause_text := "Pausiert"
 var _boss_bar: PanelContainer
 var _boss_title: Label
+var _boss_percent: Label
 var _boss_progress: HudProgressBar
 var _boss_visible := false
 var _toast: PanelContainer
@@ -87,39 +105,66 @@ var _toast_tween: Tween = null
 
 # End-Overlay
 var _end_overlay: Control
+var _end_panel: PanelContainer
+var _end_emblem: PanelContainer
+var _end_emblem_glyph: Label
+var _end_eyebrow: Label
 var _end_title: Label
 var _end_text: Label
+var _end_stats_row: HBoxContainer
 var _end_primary_button: Button
 var _end_menu_button: Button
+
+# Flächen, die Mausklicks abfangen (für Game: keine versehentliche Turmplatzierung).
+var _blockers: Array[Control] = []
+var _value_tweens: Dictionary = {}
 
 
 func _ready() -> void:
 	layer = 10
 	_build_interface()
+	_root.resized.connect(_layout_pause_badge)
+	_layout_pause_badge.call_deferred()
 	set_build_state(0, "", GameData.tower_types())
 
 
 # --- Öffentliche Schnittstelle: Status --------------------------------------
 
 func set_resources(value: int) -> void:
-	_credits_value.text = str(value)
+	_set_value(_credits_value, str(value), _last_credits == "" or _text_to_int(str(value)) > _text_to_int(_last_credits))
+	_last_credits = str(value)
 
 
 func set_lives(value: int) -> void:
-	_lives_value.text = str(value)
+	var previous := _text_to_int(_last_lives)
+	var text := str(value)
+	var changed := _lives_value.text != text
+	_lives_value.text = text
+	if _last_lives != "" and changed:
+		if value < previous:
+			_flash_damage(_lives_value)
+		else:
+			_pulse_label(_lives_value)
+	_last_lives = text
 
 
 func set_wave(wave: int, total: int = -1) -> void:
 	var max_waves := total if total > 0 else GameData.total_waves()
-	_wave_value.text = "%d / %d" % [maxi(0, wave), max_waves]
+	var text := "%d / %d" % [maxi(0, wave), max_waves]
+	_set_value(_wave_value, text, _last_wave != "" and text != _last_wave)
+	_last_wave = text
 
 
 func set_enemies_remaining(count: int) -> void:
-	_enemies_value.text = str(maxi(0, count))
+	var text := str(maxi(0, count))
+	_set_value(_enemies_value, text, _last_enemies != "" and text != _last_enemies)
+	_last_enemies = text
 
 
 func set_towers(count: int) -> void:
-	_towers_value.text = str(maxi(0, count))
+	var text := str(maxi(0, count))
+	_set_value(_towers_value, text, _last_towers != "" and text != _last_towers)
+	_last_towers = text
 
 
 func set_sound_muted(muted: bool) -> void:
@@ -133,6 +178,63 @@ func is_sound_muted() -> bool:
 	return _sound_muted
 
 
+# --- Wert-Animationen --------------------------------------------------------
+
+func _text_to_int(text: String) -> int:
+	if text.is_empty():
+		return 0
+	var first := text.split(" ")[0]
+	return int(first) if first.is_valid_int() else 0
+
+
+func _set_value(label: Label, text: String, animate: bool) -> void:
+	var changed := label.text != text
+	label.text = text
+	if not changed or not animate:
+		return
+	_pulse_label(label)
+
+
+func _pulse_label(label: Label) -> void:
+	if not is_inside_tree():
+		return
+	_kill_value_tween(label)
+	label.pivot_offset = label.size * 0.5
+	label.modulate = Color(1.25, 1.25, 1.25, 1.0)
+	label.scale = Vector2(1.16, 1.16)
+	var tween := create_tween()
+	tween.set_ignore_time_scale(true)
+	tween.set_parallel(true)
+	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "scale", Vector2.ONE, 0.20)
+	tween.tween_property(label, "modulate", Color.WHITE, 0.24)
+	_value_tweens[label] = tween
+
+
+## Kurzer roter Impuls, wenn Leben verloren gehen.
+func _flash_damage(label: Label) -> void:
+	if not is_inside_tree():
+		return
+	_kill_value_tween(label)
+	label.pivot_offset = label.size * 0.5
+	label.modulate = Color(1.9, 0.55, 0.55, 1.0)
+	label.scale = Vector2(1.20, 1.20)
+	var tween := create_tween()
+	tween.set_ignore_time_scale(true)
+	tween.set_parallel(true)
+	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "scale", Vector2.ONE, 0.26)
+	tween.tween_property(label, "modulate", Color.WHITE, 0.42)
+	_value_tweens[label] = tween
+
+
+func _kill_value_tween(label: Label) -> void:
+	var old: Tween = _value_tweens.get(label, null)
+	if old != null and old.is_valid():
+		old.kill()
+	_value_tweens.erase(label)
+
+
 # --- Wellen-Dock --------------------------------------------------------------
 
 func set_wave_ready(next_wave: int, enemy_count: int, label: String = "", start_bonus: int = -1) -> void:
@@ -140,6 +242,7 @@ func set_wave_ready(next_wave: int, enemy_count: int, label: String = "", start_
 	_wave_button.disabled = false
 	_wave_button.text = "Welle %d starten" % next_wave
 	_wave_bar.progress = 0.0
+	_set_wave_state("Bereit", UIStyle.SUCCESS_BRIGHT)
 	if label.is_empty():
 		_wave_info.text = "Nächste Welle: %d Gegner" % enemy_count
 	elif start_bonus >= 0:
@@ -167,6 +270,7 @@ func set_wave_running(wave: int) -> void:
 	_wave_button.disabled = true
 	_wave_button.text = "Welle %d läuft" % wave
 	_wave_bar.progress = 0.0
+	_set_wave_state("Läuft", UIStyle.WAVE)
 
 
 func update_wave_progress(spawned: int, total: int, progress: float, label: String = "") -> void:
@@ -185,6 +289,7 @@ func show_wave_stopped() -> void:
 	_wave_button.text = "Spiel beendet"
 	_wave_info.text = "Keine aktive Welle"
 	_wave_bar.progress = 0.0
+	_set_wave_state("Beendet", UIStyle.MUTED)
 
 
 func show_all_waves_done() -> void:
@@ -193,6 +298,13 @@ func show_all_waves_done() -> void:
 	_wave_button.text = "Alle Wellen beendet"
 	_wave_info.text = ""
 	_wave_bar.progress = 1.0
+	_set_wave_state("Abgeschlossen", UIStyle.SUCCESS_BRIGHT)
+
+
+func _set_wave_state(text: String, color: Color) -> void:
+	_wave_state_label.text = text
+	_wave_state_label.add_theme_color_override("font_color", color)
+	_wave_state_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(color), 8, 2, 8, 3))
 
 
 func set_speed(speed: int) -> void:
@@ -281,15 +393,19 @@ func is_toast_visible() -> bool:
 
 func show_tower_idle() -> void:
 	_tower_info.text = TOWER_IDLE_TEXT
+	_tower_info.add_theme_color_override("default_color", UIStyle.MUTED)
+	_tower_hint.visible = true
 	_upgrade_button.text = "Upgrade"
 	_sell_button.text = "Verkaufen"
 	_set_tower_button_enabled(_upgrade_button, false)
 	_set_tower_button_enabled(_sell_button, false)
 
 
-## Zeigt Turmdaten; Werte werden von Game geliefert (Schritt 4 füllt sie).
+## Zeigt Turmdaten; Werte werden von Game geliefert.
 func show_tower_info(html: String, upgrade_text: String, upgrade_enabled: bool, sell_text: String, sell_enabled: bool) -> void:
 	_tower_info.text = html
+	_tower_info.add_theme_color_override("default_color", UIStyle.TEXT_SOFT)
+	_tower_hint.visible = false
 	_upgrade_button.text = upgrade_text
 	_set_tower_button_enabled(_upgrade_button, upgrade_enabled)
 	_sell_button.text = sell_text
@@ -308,11 +424,32 @@ func set_phase_badge(text: String) -> void:
 
 func set_pause_badge(visible_now: bool) -> void:
 	_pause_badge.visible = visible_now
+	if visible_now:
+		_layout_pause_badge.call_deferred()
+
+
+## Hält das Pausen-Badge in der freien Lücke zwischen Status-Dock und rechter Spalte,
+## damit es bei keiner Auflösung ein Dock überdeckt.
+func _layout_pause_badge() -> void:
+	if _pause_badge == null or _stats_dock == null or _wave_dock == null:
+		return
+	var root_rect := _root.get_global_rect()
+	var stats_rect := _stats_dock.get_global_rect()
+	var wave_rect := _wave_dock.get_global_rect()
+	var left := stats_rect.end.x
+	var right := wave_rect.position.x
+	var root_center := root_rect.position.x + root_rect.size.x * 0.5
+	var center := root_center
+	if right - left > _pause_badge.size.x + 24.0:
+		center = (left + right) * 0.5
+	var delta := center - root_center
+	_pause_badge.offset_left = delta
+	_pause_badge.offset_right = delta
 
 
 func set_help_visible(show_help: bool) -> void:
 	_help_panel.visible = show_help
-	_apply_icon_button_style(_help_button, "?", 14, false, show_help)
+	_apply_icon_button_style(_help_button, "?", 14, true, show_help)
 
 
 func toggle_help() -> void:
@@ -327,6 +464,7 @@ func show_boss_bar(title_text: String, ratio: float) -> void:
 	_boss_visible = true
 	_boss_title.text = title_text
 	_boss_progress.progress = ratio
+	_boss_percent.text = "%d %%" % int(round(clampf(ratio, 0.0, 1.0) * 100.0))
 	_boss_bar.visible = true
 	_layout_phase_badge()
 
@@ -334,6 +472,7 @@ func show_boss_bar(title_text: String, ratio: float) -> void:
 func update_boss_bar(title_text: String, ratio: float) -> void:
 	_boss_title.text = title_text
 	_boss_progress.progress = ratio
+	_boss_percent.text = "%d %%" % int(round(clampf(ratio, 0.0, 1.0) * 100.0))
 
 
 func hide_boss_bar() -> void:
@@ -355,14 +494,24 @@ func get_boss_ratio() -> float:
 
 
 func show_end_overlay(victory: bool, wave: int, lives: int) -> void:
+	var total := GameData.total_waves()
+	var accent := UIStyle.SUCCESS_BRIGHT if victory else UIStyle.DANGER_BRIGHT
+	_end_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.end_overlay_box(victory), 28, 26, 28, 24))
+	_end_emblem.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(accent, 26.0))
+	_end_emblem_glyph.text = "★" if victory else "✕"
+	_end_emblem_glyph.add_theme_color_override("font_color", accent)
+	_end_eyebrow.text = "SCHLACHT GEWONNEN" if victory else "SCHLACHT VERLOREN"
+	_end_eyebrow.add_theme_color_override("font_color", accent)
 	if victory:
 		_end_title.text = "Echo Base hält!"
 		_end_title.add_theme_color_override("font_color", UIStyle.TEXT_BRIGHT)
-		_end_text.text = "Der AT-AT liegt im Schnee. Die Schlacht von Hoth ist gewonnen – %d von %d Wellen abgewehrt, %d Leben übrig." % [GameData.total_waves(), GameData.total_waves(), lives]
+		_end_text.text = "Der AT-AT liegt im Schnee. Die Schlacht von Hoth ist gewonnen – %d von %d Wellen abgewehrt, %d Leben übrig." % [total, total, lives]
+		_set_end_chips(["Wellen %d / %d" % [total, total], "Leben übrig %d" % lives], accent)
 	else:
 		_end_title.text = "Echo Base gefallen"
 		_end_title.add_theme_color_override("font_color", UIStyle.DANGER_TEXT)
-		_end_text.text = "Die imperiale Armee hat den Eingang gestürmt. Du hast Welle %d von %d erreicht." % [maxi(1, wave), GameData.total_waves()]
+		_end_text.text = "Die imperiale Armee hat den Eingang gestürmt. Du hast Welle %d von %d erreicht." % [maxi(1, wave), total]
+		_set_end_chips(["Erreichte Welle %d / %d" % [maxi(1, wave), total]], accent)
 	_end_primary_button.text = "Neue Schlacht"
 	set_help_visible(false)
 	_phase_badge.visible = false
@@ -374,6 +523,18 @@ func show_end_overlay(victory: bool, wave: int, lives: int) -> void:
 	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tween.tween_property(_end_overlay, "modulate:a", 1.0, 0.24)
 	_end_primary_button.grab_focus()
+
+
+func _set_end_chips(texts: Array, accent: Color) -> void:
+	for child in _end_stats_row.get_children():
+		_end_stats_row.remove_child(child)
+		child.free()
+	for text in texts:
+		var chip := PanelContainer.new()
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(accent), 12, 4, 12, 5))
+		chip.add_child(UIStyle.label(str(text), 12, UIStyle.TEXT, 600))
+		_end_stats_row.add_child(chip)
 
 
 func hide_end_overlay() -> void:
@@ -414,6 +575,24 @@ func hide_immediately() -> void:
 	hide_boss_bar()
 	hide_end_overlay()
 	_toast.visible = false
+
+
+## Prüft, ob ein Punkt (Viewport-Koordinaten) über einer bedienbaren HUD-Fläche liegt.
+## Game nutzt das, damit Klicks auf das HUD nie einen Turm platzieren.
+func is_pointer_over_ui(point: Vector2) -> bool:
+	for blocker in _blockers:
+		if blocker != null and blocker.visible and blocker.get_global_rect().has_point(point):
+			return true
+	return _end_overlay.visible
+
+
+## Liefert die Rechtecke der HUD-Docks (für Layout-Tests).
+func get_blocker_rects() -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for blocker in _blockers:
+		if blocker != null and blocker.visible:
+			rects.append(blocker.get_global_rect())
+	return rects
 
 
 # --- Getter für Tests ---------------------------------------------------------
@@ -520,11 +699,11 @@ func _build_interface() -> void:
 	_root.name = "Root"
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.theme = UIStyle.build_theme()
 	add_child(_root)
 	_build_stats_dock()
-	_build_wave_dock()
+	_build_right_rail()
 	_build_build_dock()
-	_build_tower_dock()
 	_build_view_hint()
 	_build_help()
 	_build_phase_badge()
@@ -539,74 +718,87 @@ func _build_interface() -> void:
 
 
 func _build_stats_dock() -> void:
-	var dock := PanelContainer.new()
-	dock.name = "StatsDock"
-	dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 6, 6, 7, 6))
-	dock.mouse_filter = Control.MOUSE_FILTER_STOP
-	dock.anchor_left = 0.0
-	dock.anchor_top = 0.0
-	dock.anchor_right = 0.0
-	dock.anchor_bottom = 0.0
-	dock.offset_left = DOCK_MARGIN
-	dock.offset_top = DOCK_MARGIN
-	dock.offset_right = DOCK_MARGIN
-	dock.offset_bottom = DOCK_MARGIN
-	dock.grow_horizontal = Control.GROW_DIRECTION_END
-	dock.grow_vertical = Control.GROW_DIRECTION_END
-	_root.add_child(dock)
+	_stats_dock = PanelContainer.new()
+	_stats_dock.name = "StatsDock"
+	_stats_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 8, 7, 8, 7))
+	_stats_dock.mouse_filter = Control.MOUSE_FILTER_STOP
+	_stats_dock.anchor_left = 0.0
+	_stats_dock.anchor_top = 0.0
+	_stats_dock.anchor_right = 0.0
+	_stats_dock.anchor_bottom = 0.0
+	_stats_dock.offset_left = DOCK_MARGIN
+	_stats_dock.offset_top = DOCK_MARGIN
+	_stats_dock.offset_right = DOCK_MARGIN
+	_stats_dock.offset_bottom = DOCK_MARGIN
+	_stats_dock.grow_horizontal = Control.GROW_DIRECTION_END
+	_stats_dock.grow_vertical = Control.GROW_DIRECTION_END
+	_root.add_child(_stats_dock)
+	_blockers.append(_stats_dock)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 0)
+	row.add_theme_constant_override("separation", 5)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock.add_child(row)
+	_stats_dock.add_child(row)
 
-	_credits_value = _add_stat_cell(row, "Credits", UIStyle.CREDITS)
-	_lives_value = _add_stat_cell(row, "Leben", UIStyle.LIVES)
-	_wave_value = _add_stat_cell(row, "Welle", UIStyle.WAVE)
-	_enemies_value = _add_stat_cell(row, "Gegner", UIStyle.TEXT)
-	_towers_value = _add_stat_cell(row, "Türme", UIStyle.TEXT)
+	_credits_value = _add_stat_tile(row, "Credits", "◆", UIStyle.CREDITS)
+	_lives_value = _add_stat_tile(row, "Leben", "♥", UIStyle.LIVES)
+	_wave_value = _add_stat_tile(row, "Welle", "⚑", UIStyle.WAVE)
+	_enemies_value = _add_stat_tile(row, "Gegner", "⌖", UIStyle.TEXT_SOFT)
+	_towers_value = _add_stat_tile(row, "Türme", "▲", UIStyle.SUCCESS_BRIGHT)
 	_credits_value.text = "0"
 	_lives_value.text = str(GameData.START_LIVES)
 	_wave_value.text = "0 / %d" % GameData.total_waves()
 	_enemies_value.text = "0"
 	_towers_value.text = "0"
 
-	_sound_button = _add_icon_button(row, "sound", "♪", "Ton an/aus (M)", 16, false)
+	var tools_margin := MarginContainer.new()
+	tools_margin.add_theme_constant_override("margin_left", 4)
+	tools_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(tools_margin)
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 4)
+	tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tools_margin.add_child(tools)
+
+	_sound_button = _add_icon_button(tools, "sound", "♪", "Ton an/aus (M)", 16, false)
 	_sound_button.pressed.connect(func() -> void: sound_pressed.emit())
-	var reset_button := _add_icon_button(row, "reset_view", "↺", "Ansicht zurücksetzen (0)", 16, false)
+	var reset_button := _add_icon_button(tools, "reset_view", "↺", "Ansicht zurücksetzen (0)", 16, false)
 	reset_button.pressed.connect(func() -> void: reset_view_pressed.emit())
-	_help_button = _add_icon_button(row, "help", "?", "Steuerung anzeigen", 14, true)
+	var pause_button := _add_icon_button(tools, "pause", "Ⅱ", "Pausenmenü", 13, true)
+	pause_button.pressed.connect(func() -> void: pause_pressed.emit())
+	_help_button = _add_icon_button(tools, "help", "?", "Steuerung & Hilfe", 14, true)
 	_help_button.pressed.connect(toggle_help)
-	var gear_button := _add_icon_button(row, "settings", "⚙", "Einstellungen (P)", 16, false)
+	var gear_button := _add_icon_button(tools, "settings", "⚙", "Einstellungen (P)", 16, false)
 	gear_button.pressed.connect(func() -> void: settings_pressed.emit())
 
 
-func _add_stat_cell(row: HBoxContainer, caption: String, value_color: Color) -> Label:
+func _add_stat_tile(row: HBoxContainer, caption: String, glyph: String, value_color: Color) -> Label:
 	if row.get_child_count() > 0:
 		row.add_child(_make_v_divider(UIStyle.DIVIDER))
-	var pad := MarginContainer.new()
-	pad.custom_minimum_size = Vector2(80, 0)
-	pad.add_theme_constant_override("margin_left", 14)
-	pad.add_theme_constant_override("margin_right", 14)
-	pad.add_theme_constant_override("margin_top", 3)
-	pad.add_theme_constant_override("margin_bottom", 4)
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(pad)
+	var tile := PanelContainer.new()
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.stat_tile_box(), 8, 4, 9, 5))
+	row.add_child(tile)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 2)
+	box.add_theme_constant_override("separation", 1)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pad.add_child(box)
-	var caption_label := UIStyle.label(caption, 10, UIStyle.MUTED, 600, false, true, 0.9)
-	box.add_child(caption_label)
-	var value_label := UIStyle.label("0", 19, value_color, 700)
+	tile.add_child(box)
+	var caption_row := HBoxContainer.new()
+	caption_row.add_theme_constant_override("separation", 4)
+	caption_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(caption_row)
+	var glyph_label := UIStyle.label(glyph, 10, value_color, 700)
+	glyph_label.add_theme_font_override("font", UIStyle.icon_font(700))
+	glyph_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	caption_row.add_child(glyph_label)
+	caption_row.add_child(UIStyle.label(caption, 11, UIStyle.MUTED, 700, false, true, 0.8))
+	var value_label := UIStyle.label("0", 20, value_color, 700, true)
+	value_label.add_theme_constant_override("line_spacing", -2)
 	box.add_child(value_label)
 	return value_label
 
 
 func _add_icon_button(row: HBoxContainer, id: String, glyph: String, tooltip: String, font_size: int, body_font: bool) -> Button:
-	var wrap := MarginContainer.new()
-	wrap.add_theme_constant_override("margin_left", 4)
-	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var button := Button.new()
 	button.name = "Icon_" + id
 	button.text = glyph
@@ -614,10 +806,10 @@ func _add_icon_button(row: HBoxContainer, id: String, glyph: String, tooltip: St
 	button.custom_minimum_size = Vector2(30, 30)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.focus_mode = Control.FOCUS_ALL
-	wrap.add_child(button)
-	row.add_child(wrap)
+	row.add_child(button)
 	_icon_buttons[id] = button
 	_apply_icon_button_style(button, glyph, font_size, body_font, false)
+	UIStyle.attach_motion(button, 1.08, 0.94)
 	return button
 
 
@@ -633,133 +825,179 @@ func _apply_icon_button_style(button: Button, glyph: String, font_size: int, bod
 	button.add_theme_color_override("font_color", Color.WHITE if active else UIStyle.ICON_TEXT)
 	button.add_theme_color_override("font_hover_color", Color.WHITE)
 	button.add_theme_color_override("font_pressed_color", Color.WHITE)
-	button.add_theme_color_override("font_focus_color", UIStyle.ICON_TEXT)
+	button.add_theme_color_override("font_focus_color", Color.WHITE if active else UIStyle.ICON_TEXT)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	if button == _sound_button:
 		set_sound_muted(_sound_muted)
 
 
-func _build_wave_dock() -> void:
-	var dock := PanelContainer.new()
-	dock.name = "WaveDock"
-	dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 12, 12, 12, 12))
-	dock.mouse_filter = Control.MOUSE_FILTER_STOP
-	dock.anchor_left = 1.0
-	dock.anchor_right = 1.0
-	dock.anchor_top = 0.0
-	dock.anchor_bottom = 0.0
-	dock.offset_left = -(DOCK_MARGIN + WAVE_DOCK_WIDTH)
-	dock.offset_right = -DOCK_MARGIN
-	dock.offset_top = DOCK_MARGIN
-	dock.offset_bottom = DOCK_MARGIN
-	dock.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	dock.grow_vertical = Control.GROW_DIRECTION_END
-	_root.add_child(dock)
+func _build_right_rail() -> void:
+	var rail := VBoxContainer.new()
+	rail.name = "RightRail"
+	rail.anchor_left = 1.0
+	rail.anchor_right = 1.0
+	rail.anchor_top = 0.0
+	rail.anchor_bottom = 0.0
+	rail.offset_left = -(DOCK_MARGIN + WAVE_DOCK_WIDTH)
+	rail.offset_right = -DOCK_MARGIN
+	rail.offset_top = DOCK_MARGIN
+	rail.offset_bottom = DOCK_MARGIN
+	rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	rail.grow_vertical = Control.GROW_DIRECTION_END
+	rail.add_theme_constant_override("separation", 10)
+	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(rail)
+
+	_build_wave_dock(rail)
+	_build_tower_dock(rail)
+
+
+func _build_wave_dock(parent: VBoxContainer) -> void:
+	_wave_dock = PanelContainer.new()
+	_wave_dock.name = "WaveDock"
+	_wave_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 14, 12, 14, 13))
+	_wave_dock.mouse_filter = Control.MOUSE_FILTER_STOP
+	_wave_dock.custom_minimum_size = Vector2(WAVE_DOCK_WIDTH, 0)
+	parent.add_child(_wave_dock)
+	_blockers.append(_wave_dock)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 0)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock.add_child(col)
+	_wave_dock.add_child(col)
+
+	# Kopf: Überschrift + Status-Chip
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head)
+	var eyebrow := UIStyle.eyebrow("Wellenlage")
+	eyebrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(eyebrow)
+	var head_spacer := Control.new()
+	head_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(head_spacer)
+	_wave_state_chip = PanelContainer.new()
+	_wave_state_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wave_state_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_wave_state_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(UIStyle.SUCCESS_BRIGHT), 8, 2, 8, 3))
+	head.add_child(_wave_state_chip)
+	_wave_state_label = UIStyle.label("Bereit", 11, UIStyle.SUCCESS_BRIGHT, 600)
+	_wave_state_chip.add_child(_wave_state_label)
+
+	var head_gap := Control.new()
+	head_gap.custom_minimum_size = Vector2(0, 9)
+	head_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head_gap)
 
 	_wave_button = Button.new()
 	_wave_button.name = "WaveButton"
 	_wave_button.text = "Welle 1 starten"
-	_wave_button.custom_minimum_size = Vector2(0, 40)
+	_wave_button.custom_minimum_size = Vector2(0, 44)
 	_wave_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wave_button.focus_mode = Control.FOCUS_ALL
 	UIStyle.apply_button(_wave_button,
-		UIStyle.padded(UIStyle.wave_button_box(), 12, 10, 12, 10),
-		UIStyle.padded(UIStyle.wave_button_box(true), 12, 10, 12, 10),
-		UIStyle.padded(UIStyle.wave_button_box(true), 12, 10, 12, 10),
-		UIStyle.padded(UIStyle.wave_button_box(false, true), 12, 10, 12, 10),
-		UIStyle.WAVE_BTN_TEXT, 14, 600, false, null, null, Color(0.894, 1.0, 0.894, 0.72), 9.0)
+		UIStyle.padded(UIStyle.wave_button_box(), 12, 11, 12, 11),
+		UIStyle.padded(UIStyle.wave_button_box(true), 12, 11, 12, 11),
+		UIStyle.padded(UIStyle.wave_button_box(true), 12, 11, 12, 11),
+		UIStyle.padded(UIStyle.wave_button_box(false, true), 12, 11, 12, 11),
+		UIStyle.WAVE_BTN_TEXT, 15, 700, true, null, null, Color(0.894, 1.0, 0.894, 0.72), 9.0)
+	UIStyle.attach_motion(_wave_button, 1.02, 0.98)
 	_wave_button.pressed.connect(func() -> void: start_wave_pressed.emit())
 	col.add_child(_wave_button)
 
 	var bar_margin := MarginContainer.new()
-	bar_margin.add_theme_constant_override("margin_top", 7)
+	bar_margin.add_theme_constant_override("margin_top", 9)
 	bar_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(bar_margin)
 	_wave_bar = HudProgressBar.new()
-	_wave_bar.custom_minimum_size = Vector2(0, 5)
+	_wave_bar.custom_minimum_size = Vector2(0, 6)
+	_wave_bar.corner_radius = 3.0
 	bar_margin.add_child(_wave_bar)
 
 	_wave_info = UIStyle.label("", 12, UIStyle.TEXT_SOFT)
 	_wave_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_wave_info.custom_minimum_size = Vector2(0, 32)
-	_wave_info.add_theme_constant_override("line_spacing", 1)
+	_wave_info.add_theme_constant_override("line_spacing", 2)
 	var info_margin := MarginContainer.new()
-	info_margin.add_theme_constant_override("margin_top", 6)
+	info_margin.add_theme_constant_override("margin_top", 7)
 	info_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_margin.add_child(_wave_info)
 	col.add_child(info_margin)
 
-	var controls_margin := MarginContainer.new()
-	controls_margin.add_theme_constant_override("margin_top", 8)
-	controls_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(controls_margin)
-	var controls := HBoxContainer.new()
-	controls.add_theme_constant_override("separation", 8)
-	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	controls_margin.add_child(controls)
+	var divider_margin := MarginContainer.new()
+	divider_margin.add_theme_constant_override("margin_top", 8)
+	divider_margin.add_theme_constant_override("margin_bottom", 9)
+	divider_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	divider_margin.add_child(_make_h_divider(UIStyle.DIVIDER))
+	col.add_child(divider_margin)
 
-	var speed_box := HBoxContainer.new()
-	speed_box.add_theme_constant_override("separation", 3)
-	speed_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	speed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	controls.add_child(speed_box)
-	var tempo_label := UIStyle.label("Tempo", 11, UIStyle.MUTED, 400, false, false, 0.3)
+	# Tempo: Beschriftung + Segmentschalter 1×–4×
+	var speed_row := HBoxContainer.new()
+	speed_row.add_theme_constant_override("separation", 5)
+	speed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(speed_row)
+	var tempo_label := UIStyle.label("Tempo", 11, UIStyle.MUTED, 700, false, false, 0.3)
 	tempo_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	speed_box.add_child(tempo_label)
+	speed_row.add_child(tempo_label)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	speed_box.add_child(spacer)
+	speed_row.add_child(spacer)
 	for speed in GameData.SPEEDS:
 		var button := Button.new()
 		button.name = "Speed%d" % speed
 		button.text = "%d×" % speed
-		button.custom_minimum_size = Vector2(27, 25)
+		button.custom_minimum_size = Vector2(34, 27)
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.focus_mode = Control.FOCUS_ALL
 		button.tooltip_text = "Normale Geschwindigkeit" if speed == 1 else "%d-fache Geschwindigkeit" % speed
 		button.pressed.connect(func() -> void: speed_selected.emit(speed))
-		speed_box.add_child(button)
+		speed_row.add_child(button)
 		_speed_buttons[speed] = button
+		UIStyle.attach_motion(button, 1.06, 0.95)
 
+	# Autostart: volle Breite mit Checkbox und Zustand
+	var auto_margin := MarginContainer.new()
+	auto_margin.add_theme_constant_override("margin_top", 8)
+	auto_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(auto_margin)
 	_autostart_button = Button.new()
 	_autostart_button.name = "AutostartButton"
-	_autostart_button.custom_minimum_size = Vector2(108, 27)
-	_autostart_button.tooltip_text = "Nächste Welle nach kurzer Pause automatisch starten"
+	_autostart_button.custom_minimum_size = Vector2(0, 32)
+	_autostart_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_autostart_button.tooltip_text = "Nächste Welle nach kurzer Pause automatisch starten (A)"
 	_autostart_button.focus_mode = Control.FOCUS_ALL
 	_autostart_button.pressed.connect(func() -> void: autostart_toggled.emit(not _autostart))
-	controls.add_child(_autostart_button)
-	var auto_margin := MarginContainer.new()
-	auto_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	auto_margin.add_theme_constant_override("margin_left", 6)
-	auto_margin.add_theme_constant_override("margin_right", 6)
-	auto_margin.add_theme_constant_override("margin_top", 5)
-	auto_margin.add_theme_constant_override("margin_bottom", 5)
-	auto_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_autostart_button.add_child(auto_margin)
+	auto_margin.add_child(_autostart_button)
+	UIStyle.attach_motion(_autostart_button, 1.015, 0.98)
+	var auto_content := MarginContainer.new()
+	auto_content.set_anchors_preset(Control.PRESET_FULL_RECT)
+	auto_content.add_theme_constant_override("margin_left", 9)
+	auto_content.add_theme_constant_override("margin_right", 9)
+	auto_content.add_theme_constant_override("margin_top", 6)
+	auto_content.add_theme_constant_override("margin_bottom", 6)
+	auto_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_autostart_button.add_child(auto_content)
 	var auto_row := HBoxContainer.new()
-	auto_row.add_theme_constant_override("separation", 5)
+	auto_row.add_theme_constant_override("separation", 7)
 	auto_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	auto_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	auto_margin.add_child(auto_row)
+	auto_content.add_child(auto_row)
 	_auto_box = PanelContainer.new()
-	_auto_box.custom_minimum_size = Vector2(13, 13)
+	_auto_box.custom_minimum_size = Vector2(15, 15)
 	_auto_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_auto_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	auto_row.add_child(_auto_box)
-	_auto_check_label = UIStyle.label("✓", 9, UIStyle.AUTO_CHECK_MARK, 700)
+	_auto_check_label = UIStyle.label("✓", 10, UIStyle.AUTO_CHECK_MARK, 700)
 	_auto_check_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_auto_check_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_auto_box.add_child(_auto_check_label)
-	var auto_text := UIStyle.label("Autostart", 12, UIStyle.TEXT)
+	var auto_text := UIStyle.label("Autostart", 12, UIStyle.TEXT, 600)
 	auto_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	auto_row.add_child(auto_text)
-	_auto_state_label = UIStyle.label("Aus", 12, UIStyle.AUTO_STATE_OFF)
+	_auto_state_label = UIStyle.label("Aus", 12, UIStyle.AUTO_STATE_OFF, 700)
 	_auto_state_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_auto_state_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_auto_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -772,7 +1010,7 @@ func _style_speed_button(button: Button, active: bool) -> void:
 		UIStyle.speed_button_box(active, true),
 		UIStyle.speed_button_box(active, true),
 		UIStyle.speed_button_box(active),
-		Color.WHITE if active else UIStyle.SPEED_TEXT, 12, 600 if active else 400, false,
+		Color.WHITE if active else UIStyle.SPEED_TEXT, 12, 700 if active else 400, true,
 		Color.WHITE, Color.WHITE, null, 7.0)
 
 
@@ -791,27 +1029,81 @@ func _style_autostart() -> void:
 	_auto_check_label.visible = on
 
 
-func _build_build_dock() -> void:
-	var dock := PanelContainer.new()
-	dock.name = "BuildDock"
-	dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 10, 10, 10, 11))
-	dock.mouse_filter = Control.MOUSE_FILTER_STOP
-	dock.anchor_left = 0.0
-	dock.anchor_top = 1.0
-	dock.anchor_right = 0.0
-	dock.anchor_bottom = 1.0
-	dock.offset_left = DOCK_MARGIN
-	dock.offset_right = DOCK_MARGIN
-	dock.offset_top = -DOCK_MARGIN
-	dock.offset_bottom = -DOCK_MARGIN
-	dock.grow_horizontal = Control.GROW_DIRECTION_END
-	dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_root.add_child(dock)
+func _build_tower_dock(parent: VBoxContainer) -> void:
+	_tower_dock = PanelContainer.new()
+	_tower_dock.name = "TowerDock"
+	_tower_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 14, 12, 14, 13))
+	_tower_dock.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tower_dock.custom_minimum_size = Vector2(TOWER_DOCK_WIDTH, 0)
+	parent.add_child(_tower_dock)
+	_blockers.append(_tower_dock)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 0)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock.add_child(col)
+	_tower_dock.add_child(col)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head)
+	head.add_child(UIStyle.eyebrow("Turm"))
+	var head_spacer := Control.new()
+	head_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(head_spacer)
+	_tower_hint = UIStyle.label("Turm anklicken", 11, UIStyle.HINT_DIM)
+	_tower_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_tower_hint)
+
+	var info_margin := MarginContainer.new()
+	info_margin.add_theme_constant_override("margin_top", 8)
+	info_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(info_margin)
+	_tower_info = UIStyle.rich_label(TOWER_IDLE_TEXT, 12, UIStyle.TEXT_SOFT, 2)
+	UIStyle.rich_label_sizes(_tower_info, 12, 13)
+	info_margin.add_child(_tower_info)
+
+	var buttons_margin := MarginContainer.new()
+	buttons_margin.add_theme_constant_override("margin_top", 10)
+	buttons_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(buttons_margin)
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	buttons_margin.add_child(buttons)
+	_upgrade_button = _make_big_button("Upgrade", "upgrade", 13, 9.0)
+	_upgrade_button.pressed.connect(func() -> void: upgrade_pressed.emit())
+	UIStyle.attach_motion(_upgrade_button, 1.015, 0.98)
+	buttons.add_child(_upgrade_button)
+	_sell_button = _make_big_button("Verkaufen", "danger", 13, 9.0)
+	_sell_button.pressed.connect(func() -> void: sell_pressed.emit())
+	UIStyle.attach_motion(_sell_button, 1.015, 0.98)
+	buttons.add_child(_sell_button)
+
+
+func _build_build_dock() -> void:
+	_build_dock = PanelContainer.new()
+	_build_dock.name = "BuildDock"
+	_build_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 12, 10, 12, 12))
+	_build_dock.mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_dock.anchor_left = 0.0
+	_build_dock.anchor_top = 1.0
+	_build_dock.anchor_right = 0.0
+	_build_dock.anchor_bottom = 1.0
+	_build_dock.offset_left = DOCK_MARGIN
+	_build_dock.offset_right = DOCK_MARGIN
+	_build_dock.offset_top = -DOCK_MARGIN
+	_build_dock.offset_bottom = -DOCK_MARGIN
+	_build_dock.grow_horizontal = Control.GROW_DIRECTION_END
+	_build_dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_root.add_child(_build_dock)
+	_blockers.append(_build_dock)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_dock.add_child(col)
 
 	var head_margin := MarginContainer.new()
 	head_margin.add_theme_constant_override("margin_left", 2)
@@ -820,7 +1112,7 @@ func _build_build_dock() -> void:
 	head_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head_margin)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 12)
+	head.add_theme_constant_override("separation", 8)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head_margin.add_child(head)
 	head.add_child(UIStyle.eyebrow("Türme bauen"))
@@ -829,7 +1121,7 @@ func _build_build_dock() -> void:
 	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(head_spacer)
 	var dock_hint := UIStyle.label("Klick auf freie Schneefläche", 11, UIStyle.HINT_DIM)
-	dock_hint.size_flags_vertical = Control.SIZE_SHRINK_END
+	dock_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(dock_hint)
 
 	var card_row := HBoxContainer.new()
@@ -842,12 +1134,15 @@ func _build_build_dock() -> void:
 
 func _make_build_card(type: String) -> Button:
 	var def: Dictionary = GameData.tower(type)
+	var tint := GameData.tower_color(type)
 	var card := Button.new()
 	card.name = "Card_" + type
 	card.custom_minimum_size = Vector2(CARD_WIDTH, CARD_HEIGHT)
 	card.focus_mode = Control.FOCUS_ALL
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.clip_contents = true
 	UIStyle.apply_button(card, UIStyle.card_box(), UIStyle.card_hover_box(), UIStyle.card_hover_box(), UIStyle.card_box(), UIStyle.TEXT, 13, 400, false, null, null, null, 10.0)
+	UIStyle.attach_motion(card, 1.015, 0.98)
 	card.pressed.connect(func() -> void: build_type_selected.emit(type))
 	_cards[type] = card
 
@@ -855,7 +1150,7 @@ func _make_build_card(type: String) -> Button:
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 10)
 	margin.add_theme_constant_override("margin_right", 10)
-	margin.add_theme_constant_override("margin_top", 9)
+	margin.add_theme_constant_override("margin_top", 8)
 	margin.add_theme_constant_override("margin_bottom", 8)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(margin)
@@ -868,47 +1163,52 @@ func _make_build_card(type: String) -> Button:
 	row.add_theme_constant_override("separation", 8)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(row)
-	var name_box := HBoxContainer.new()
-	name_box.add_theme_constant_override("separation", 6)
+	var badge := PanelContainer.new()
+	badge.custom_minimum_size = Vector2(28, 28)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(tint, 8.0))
+	var role_glyph := UIStyle.label(str(ROLE_GLYPHS.get(type, "✦")), 13, tint, 700)
+	role_glyph.add_theme_font_override("font", UIStyle.icon_font(700))
+	role_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	role_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_child(role_glyph)
+	row.add_child(badge)
+	var name_box := VBoxContainer.new()
+	name_box.add_theme_constant_override("separation", -1)
 	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	name_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(name_box)
-	var swatch := PanelContainer.new()
-	swatch.custom_minimum_size = Vector2(10, 10)
-	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	swatch.add_theme_stylebox_override("panel", UIStyle.flat_box(GameData.tower_color(type), 3.0))
-	name_box.add_child(swatch)
 	name_box.add_child(UIStyle.label(str(def["name"]), 14, UIStyle.TEXT, 700))
-	var price := UIStyle.label("%d Credits" % int(def["cost"]), 12, UIStyle.CREDITS, 600)
-	price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(price)
+	name_box.add_child(UIStyle.label("%d Credits" % int(def["cost"]), 11, UIStyle.CREDITS, 700, false, false, 0.2))
 
 	var desc_margin := MarginContainer.new()
-	desc_margin.add_theme_constant_override("margin_top", 4)
+	desc_margin.add_theme_constant_override("margin_top", 3)
 	desc_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(desc_margin)
-	var desc := UIStyle.label(str(def["desc"]), 11, UIStyle.HINT)
+	var desc := UIStyle.label(str(def["desc"]), 12, UIStyle.HINT)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	desc.custom_minimum_size = Vector2(0, 29)
-	desc.add_theme_constant_override("line_spacing", 0)
+	desc.custom_minimum_size = Vector2(0, 28)
+	desc.add_theme_constant_override("line_spacing", -1)
 	desc_margin.add_child(desc)
 
 	var foot_margin := MarginContainer.new()
-	foot_margin.add_theme_constant_override("margin_top", 6)
+	foot_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	foot_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(foot_margin)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 6)
+	foot.alignment = BoxContainer.ALIGNMENT_BEGIN
 	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	foot_margin.add_child(foot)
 	var keycap := PanelContainer.new()
-	keycap.custom_minimum_size = Vector2(18, 18)
+	keycap.custom_minimum_size = Vector2(20, 19)
 	keycap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	keycap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	keycap.add_theme_stylebox_override("panel", UIStyle.keycap_box())
-	var key_label := UIStyle.label("", 10, UIStyle.KEYCAP_TEXT, 700)
+	var key_label := UIStyle.label("", 11, UIStyle.KEYCAP_TEXT, 700)
 	key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	key_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	keycap.add_child(key_label)
@@ -922,78 +1222,29 @@ func _make_build_card(type: String) -> Button:
 	return card
 
 
-func _build_tower_dock() -> void:
-	var dock := PanelContainer.new()
-	dock.name = "TowerDock"
-	dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 12, 11, 12, 12))
-	dock.mouse_filter = Control.MOUSE_FILTER_STOP
-	dock.anchor_left = 1.0
-	dock.anchor_right = 1.0
-	dock.anchor_top = 0.0
-	dock.anchor_bottom = 0.0
-	dock.offset_left = -(DOCK_MARGIN + TOWER_DOCK_WIDTH)
-	dock.offset_right = -DOCK_MARGIN
-	dock.offset_top = 172.0
-	dock.offset_bottom = 172.0
-	dock.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	dock.grow_vertical = Control.GROW_DIRECTION_END
-	dock.custom_minimum_size = Vector2(TOWER_DOCK_WIDTH, 0)
-	_root.add_child(dock)
-
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 0)
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dock.add_child(col)
-
-	var head_margin := MarginContainer.new()
-	head_margin.add_theme_constant_override("margin_left", 2)
-	head_margin.add_theme_constant_override("margin_right", 2)
-	head_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(head_margin)
-	head_margin.add_child(UIStyle.eyebrow("Turm"))
-
-	var info_margin := MarginContainer.new()
-	info_margin.add_theme_constant_override("margin_top", 7)
-	info_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(info_margin)
-	_tower_info = UIStyle.rich_label(TOWER_IDLE_TEXT, 12, UIStyle.TEXT_SOFT, 2)
-	UIStyle.rich_label_sizes(_tower_info, 12, 14)
-	info_margin.add_child(_tower_info)
-
-	var buttons_margin := MarginContainer.new()
-	buttons_margin.add_theme_constant_override("margin_top", 10)
-	buttons_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(buttons_margin)
-	var buttons := VBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 6)
-	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	buttons_margin.add_child(buttons)
-	_upgrade_button = _make_big_button("Upgrade", "upgrade")
-	_upgrade_button.pressed.connect(func() -> void: upgrade_pressed.emit())
-	buttons.add_child(_upgrade_button)
-	_sell_button = _make_big_button("Verkaufen", "danger")
-	_sell_button.pressed.connect(func() -> void: sell_pressed.emit())
-	buttons.add_child(_sell_button)
-
-
 func _make_big_button(text: String, kind: String, font_size: int = 13, vertical_padding: float = 8.0) -> Button:
 	var color := UIStyle.TEXT
 	match kind:
-		"green": color = UIStyle.BIG_GREEN_TEXT
-		"upgrade": color = UIStyle.BIG_UPGRADE_TEXT
-		"danger": color = UIStyle.BIG_DANGER_TEXT
-		"ghost": color = UIStyle.BIG_UPGRADE_TEXT
+		"green":
+			color = UIStyle.BIG_GREEN_TEXT
+		"upgrade":
+			color = UIStyle.BIG_UPGRADE_TEXT
+		"danger":
+			color = UIStyle.BIG_DANGER_TEXT
+		"ghost":
+			color = UIStyle.BIG_UPGRADE_TEXT
 	var button := Button.new()
 	button.text = text
 	button.custom_minimum_size = Vector2(0, 0)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
+	var top_pad := int(vertical_padding)
 	UIStyle.apply_button(button,
-		UIStyle.padded(UIStyle.big_button_box(kind), 10, vertical_padding, 10, vertical_padding),
-		UIStyle.padded(UIStyle.big_button_box(kind, true), 10, vertical_padding, 10, vertical_padding),
-		UIStyle.padded(UIStyle.big_button_box(kind, true), 10, vertical_padding, 10, vertical_padding),
-		UIStyle.padded(UIStyle.big_button_box(kind), 10, vertical_padding, 10, vertical_padding),
-		color, font_size, 600, false, null, null, color, 8.0)
+		UIStyle.padded(UIStyle.big_button_box(kind), 10, top_pad, 10, top_pad),
+		UIStyle.padded(UIStyle.big_button_box(kind, true), 10, top_pad, 10, top_pad),
+		UIStyle.padded(UIStyle.big_button_box(kind, true), 10, top_pad, 10, top_pad),
+		UIStyle.padded(UIStyle.big_button_box(kind), 10, top_pad, 10, top_pad),
+		color, font_size, 600, false, null, null, color, 9.0)
 	return button
 
 
@@ -1005,17 +1256,17 @@ func _set_tower_button_enabled(button: Button, enabled: bool) -> void:
 func _build_view_hint() -> void:
 	_view_hint = PanelContainer.new()
 	_view_hint.name = "ViewHint"
-	_view_hint.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hint_pill_box(), 13, 5, 13, 5))
+	_view_hint.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hint_pill_box(), 13, 6, 13, 6))
 	_view_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_view_hint.anchor_left = 0.5
-	_view_hint.anchor_right = 0.5
+	_view_hint.anchor_left = 1.0
+	_view_hint.anchor_right = 1.0
 	_view_hint.anchor_top = 1.0
 	_view_hint.anchor_bottom = 1.0
-	_view_hint.offset_left = 0.0
-	_view_hint.offset_right = 0.0
-	_view_hint.offset_top = -162.0
-	_view_hint.offset_bottom = -162.0
-	_view_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_view_hint.offset_left = -DOCK_MARGIN
+	_view_hint.offset_right = -DOCK_MARGIN
+	_view_hint.offset_top = -DOCK_MARGIN
+	_view_hint.offset_bottom = -DOCK_MARGIN
+	_view_hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_view_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_root.add_child(_view_hint)
 	var row := HBoxContainer.new()
@@ -1030,31 +1281,50 @@ func _build_view_hint() -> void:
 func _build_help() -> void:
 	_help_panel = PanelContainer.new()
 	_help_panel.name = "Help"
-	_help_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 14, 12, 14, 12))
+	_help_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 16, 13, 16, 14))
 	_help_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_help_panel.anchor_left = 0.0
 	_help_panel.anchor_top = 0.0
 	_help_panel.anchor_right = 0.0
 	_help_panel.anchor_bottom = 0.0
 	_help_panel.offset_left = DOCK_MARGIN
-	_help_panel.offset_top = 84.0
+	_help_panel.offset_top = 86.0
 	_help_panel.offset_right = DOCK_MARGIN + HELP_WIDTH
-	_help_panel.offset_bottom = 84.0
+	_help_panel.offset_bottom = 86.0
 	_help_panel.grow_horizontal = Control.GROW_DIRECTION_END
 	_help_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_help_panel.visible = false
 	_root.add_child(_help_panel)
-	_help_label = UIStyle.rich_label(HELP_TEXT, 12, UIStyle.TEXT_SOFT, 2)
-	_help_label.custom_minimum_size = Vector2(HELP_WIDTH - 28.0, 0)
+	_blockers.append(_help_panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help_panel.add_child(col)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head)
+	var title := UIStyle.eyebrow("Steuerung & Hilfe")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close_hint := UIStyle.label("Esc schließt", 11, UIStyle.HINT_DIM)
+	close_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(close_hint)
+	var head_gap := Control.new()
+	head_gap.custom_minimum_size = Vector2(0, 8)
+	head_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head_gap)
+	_help_label = UIStyle.rich_label(HELP_TEXT, 12, UIStyle.TEXT_SOFT, 3)
+	_help_label.custom_minimum_size = Vector2(HELP_WIDTH - 32.0, 0)
 	_help_label.add_theme_font_size_override("bold_font_size", 12)
 	_help_label.add_theme_color_override("default_color", UIStyle.TEXT_SOFT)
-	_help_panel.add_child(_help_label)
+	col.add_child(_help_label)
 
 
 func _build_phase_badge() -> void:
 	_phase_badge = PanelContainer.new()
 	_phase_badge.name = "PhaseBadge"
-	_phase_badge.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.badge_box(), 16, 5, 16, 5))
+	_phase_badge.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.badge_box(), 18, 6, 18, 6))
 	_phase_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_badge.anchor_left = 0.5
 	_phase_badge.anchor_right = 0.5
@@ -1062,18 +1332,18 @@ func _build_phase_badge() -> void:
 	_phase_badge.anchor_bottom = 0.0
 	_phase_badge.offset_left = 0.0
 	_phase_badge.offset_right = 0.0
-	_phase_badge.offset_top = 66.0
-	_phase_badge.offset_bottom = 66.0
+	_phase_badge.offset_top = TOP_BADGE_Y
+	_phase_badge.offset_bottom = TOP_BADGE_Y
 	_phase_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_phase_badge.grow_vertical = Control.GROW_DIRECTION_END
 	_phase_badge.visible = false
 	_root.add_child(_phase_badge)
-	_phase_badge_label = UIStyle.label("", 14, UIStyle.TEXT, 700)
+	_phase_badge_label = UIStyle.label("", 13, UIStyle.TEXT, 600)
 	_phase_badge.add_child(_phase_badge_label)
 
 
 func _layout_phase_badge() -> void:
-	var top := 110.0 if _boss_visible else 66.0
+	var top := PHASE_WITH_BOSS_Y if _boss_visible else TOP_BADGE_Y
 	_phase_badge.offset_top = top
 	_phase_badge.offset_bottom = top
 
@@ -1102,7 +1372,7 @@ func _build_pause_badge() -> void:
 func _build_boss_bar() -> void:
 	_boss_bar = PanelContainer.new()
 	_boss_bar.name = "BossBar"
-	_boss_bar.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.boss_box(), 16, 10, 16, 12))
+	_boss_bar.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.boss_box(), 18, 10, 18, 13))
 	_boss_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_bar.anchor_left = 0.5
 	_boss_bar.anchor_right = 0.5
@@ -1110,24 +1380,37 @@ func _build_boss_bar() -> void:
 	_boss_bar.anchor_bottom = 0.0
 	_boss_bar.offset_left = 0.0
 	_boss_bar.offset_right = 0.0
-	_boss_bar.offset_top = 64.0
-	_boss_bar.offset_bottom = 64.0
+	_boss_bar.offset_top = BOSS_TOP_Y
+	_boss_bar.offset_bottom = BOSS_TOP_Y
 	_boss_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_boss_bar.grow_vertical = Control.GROW_DIRECTION_END
 	_boss_bar.custom_minimum_size = Vector2(520, 0)
 	_boss_bar.visible = false
 	_root.add_child(_boss_bar)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 6)
+	col.add_theme_constant_override("separation", 5)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_bar.add_child(col)
-	_boss_title = UIStyle.label("", 14, UIStyle.TEXT, 700)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head)
+	var boss_tag := UIStyle.label("⚠  BOSS-KAMPF", 11, UIStyle.WARNING, 700, false, true, 1.1)
+	boss_tag.add_theme_font_override("font", UIStyle.spaced(UIStyle.body_font(700), 1.1))
+	head.add_child(boss_tag)
+	var head_spacer := Control.new()
+	head_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(head_spacer)
+	_boss_percent = UIStyle.label("100 %", 12, UIStyle.WARNING, 700)
+	head.add_child(_boss_percent)
+	_boss_title = UIStyle.label("", 14, UIStyle.TEXT_BRIGHT, 600)
 	_boss_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_boss_title)
 	_boss_progress = HudProgressBar.new()
-	_boss_progress.custom_minimum_size = Vector2(0, 10)
+	_boss_progress.custom_minimum_size = Vector2(0, 12)
 	_boss_progress.bg_color = UIStyle.BOSS_BAR_BG
-	_boss_progress.corner_radius = 5.0
+	_boss_progress.corner_radius = 6.0
 	_boss_progress.gradient_colors = UIStyle.BOSS_BAR_COLORS.duplicate()
 	col.add_child(_boss_progress)
 
@@ -1135,7 +1418,7 @@ func _build_boss_bar() -> void:
 func _build_toast() -> void:
 	_toast = PanelContainer.new()
 	_toast.name = "Toast"
-	_toast.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.toast_box(), 14, 8, 14, 8))
+	_toast.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.toast_box(), 16, 9, 16, 9))
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.anchor_left = 0.5
 	_toast.anchor_right = 0.5
@@ -1143,13 +1426,13 @@ func _build_toast() -> void:
 	_toast.anchor_bottom = 1.0
 	_toast.offset_left = 0.0
 	_toast.offset_right = 0.0
-	_toast.offset_top = -200.0
-	_toast.offset_bottom = -200.0
+	_toast.offset_top = -176.0
+	_toast.offset_bottom = -176.0
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toast.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_toast.visible = false
 	_root.add_child(_toast)
-	_toast_label = UIStyle.label("", 13, UIStyle.TEXT)
+	_toast_label = UIStyle.label("", 13, UIStyle.TEXT, 600)
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_child(_toast_label)
 
@@ -1165,7 +1448,7 @@ func _build_end_overlay() -> void:
 	var texture := GradientTexture2D.new()
 	var gradient := Gradient.new()
 	gradient.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
-	gradient.colors = PackedColorArray([Color(4.0 / 255.0, 9.0 / 255.0, 16.0 / 255.0, 0.55), Color(3.0 / 255.0, 7.0 / 255.0, 13.0 / 255.0, 0.7), Color(3.0 / 255.0, 7.0 / 255.0, 13.0 / 255.0, 0.86)])
+	gradient.colors = PackedColorArray([Color(4.0 / 255.0, 9.0 / 255.0, 16.0 / 255.0, 0.55), Color(3.0 / 255.0, 7.0 / 255.0, 13.0 / 255.0, 0.72), Color(3.0 / 255.0, 7.0 / 255.0, 13.0 / 255.0, 0.88)])
 	texture.gradient = gradient
 	texture.width = 256
 	texture.height = 256
@@ -1185,39 +1468,84 @@ func _build_end_overlay() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_end_overlay.add_child(center)
 
-	var box := PanelContainer.new()
-	box.custom_minimum_size = Vector2(450, 0)
-	box.mouse_filter = Control.MOUSE_FILTER_STOP
-	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.overlay_box(), 26, 24, 26, 24))
-	center.add_child(box)
+	_end_panel = PanelContainer.new()
+	_end_panel.custom_minimum_size = Vector2(480, 0)
+	_end_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_end_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.end_overlay_box(true), 28, 26, 28, 24))
+	center.add_child(_end_panel)
 
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
-	box.add_child(col)
+	col.add_theme_constant_override("separation", 0)
+	_end_panel.add_child(col)
 
-	_end_title = UIStyle.label("", 23, UIStyle.TEXT_BRIGHT, 700)
+	_end_emblem = PanelContainer.new()
+	_end_emblem.custom_minimum_size = Vector2(56, 56)
+	_end_emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_end_emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_end_emblem.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.SUCCESS_BRIGHT, 26.0))
+	col.add_child(_end_emblem)
+	_end_emblem_glyph = UIStyle.label("★", 24, UIStyle.SUCCESS_BRIGHT, 700)
+	_end_emblem_glyph.add_theme_font_override("font", UIStyle.icon_font(700))
+	_end_emblem_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_emblem_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_end_emblem.add_child(_end_emblem_glyph)
+
+	_end_eyebrow = UIStyle.eyebrow("Schlacht gewonnen", UIStyle.SUCCESS_BRIGHT)
+	_end_eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var eyebrow_margin := MarginContainer.new()
+	eyebrow_margin.add_theme_constant_override("margin_top", 12)
+	eyebrow_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	eyebrow_margin.add_child(_end_eyebrow)
+	col.add_child(eyebrow_margin)
+
+	_end_title = UIStyle.label("", 28, UIStyle.TEXT_BRIGHT, 700, true)
 	_end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(_end_title)
+	_end_title.add_theme_constant_override("line_spacing", -4)
+	var title_margin := MarginContainer.new()
+	title_margin.add_theme_constant_override("margin_top", 4)
+	title_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_margin.add_child(_end_title)
+	col.add_child(title_margin)
 
 	_end_text = UIStyle.label("", 14, UIStyle.TEXT_SOFT)
 	_end_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_end_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_end_text.add_theme_constant_override("line_spacing", 3)
-	col.add_child(_end_text)
+	var text_margin := MarginContainer.new()
+	text_margin.add_theme_constant_override("margin_top", 8)
+	text_margin.add_theme_constant_override("margin_left", 10)
+	text_margin.add_theme_constant_override("margin_right", 10)
+	text_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_margin.add_child(_end_text)
+	col.add_child(text_margin)
+
+	_end_stats_row = HBoxContainer.new()
+	_end_stats_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_end_stats_row.add_theme_constant_override("separation", 8)
+	_end_stats_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stats_margin := MarginContainer.new()
+	stats_margin.add_theme_constant_override("margin_top", 12)
+	stats_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stats_margin.add_child(_end_stats_row)
+	col.add_child(stats_margin)
 
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 8)
+	gap.custom_minimum_size = Vector2(0, 16)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
 
 	var actions := VBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	col.add_child(actions)
-	_end_primary_button = _make_big_button("Neue Schlacht", "green", 14, 11.0)
+	_end_primary_button = _make_big_button("Neue Schlacht", "green", 15, 12.0)
+	_end_primary_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_end_primary_button.pressed.connect(func() -> void: new_game_pressed.emit())
+	UIStyle.attach_motion(_end_primary_button, 1.015, 0.98)
 	actions.add_child(_end_primary_button)
 	_end_menu_button = _make_big_button("Hauptmenü", "ghost", 14, 11.0)
+	_end_menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_end_menu_button.pressed.connect(func() -> void: main_menu_pressed.emit())
+	UIStyle.attach_motion(_end_menu_button, 1.015, 0.98)
 	actions.add_child(_end_menu_button)
 
 
@@ -1226,5 +1554,14 @@ func _make_v_divider(color: Color) -> ColorRect:
 	divider.color = color
 	divider.custom_minimum_size = Vector2(1, 0)
 	divider.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return divider
+
+
+func _make_h_divider(color: Color) -> ColorRect:
+	var divider := ColorRect.new()
+	divider.color = color
+	divider.custom_minimum_size = Vector2(0, 1)
+	divider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return divider

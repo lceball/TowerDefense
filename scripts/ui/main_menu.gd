@@ -6,6 +6,7 @@ extends CanvasLayer
 
 signal start_pressed
 signal settings_pressed
+signal help_pressed
 signal quit_pressed
 
 const LEAD_TEXT := "Die imperiale Armee rückt mit Sturmtruppen, AT-ST und dem AT-AT auf die geheime Basis der Rebellion vor. Errichte Verteidigungslinien, halte zehn Wellen stand und schütze den Schildgenerator."
@@ -118,6 +119,7 @@ func _build() -> void:
 	_root.name = "Root"
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.theme = UIStyle.build_theme()
 	add_child(_root)
 	_root.resized.connect(_apply_layout)
 
@@ -235,6 +237,23 @@ func _build() -> void:
 	_sub_label = UIStyle.label("SCHLACHT VON HOTH", 20, UIStyle.ACCENT, 500, true, true, 7.0)
 	_sub_margin.add_child(_sub_label)
 
+	# Drei kompakte Merkmale unter dem Untertitel.
+	var chips_margin := MarginContainer.new()
+	chips_margin.name = "TitleChips"
+	chips_margin.add_theme_constant_override("margin_top", 12)
+	chips_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brand.add_child(chips_margin)
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 6)
+	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chips_margin.add_child(chips)
+	for chip_text in ["ZEHN WELLEN", "DREI TURMTYPEN", "AT-AT-BOSS"]:
+		var chip := PanelContainer.new()
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(UIStyle.CHIP_NEUTRAL_BORDER), 9, 3, 9, 4))
+		chip.add_child(UIStyle.label(chip_text, 10, UIStyle.TEXT_SOFT, 700, false, false, 0.9))
+		chips.add_child(chip)
+
 	var lead_margin := MarginContainer.new()
 	lead_margin.add_theme_constant_override("margin_top", 22)
 	lead_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -261,10 +280,11 @@ func _build() -> void:
 	_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_content_row.add_child(_actions)
 
-	_add_action_button("start", "Spiel starten", "Neue Schlacht beginnen", "primary")
-	_add_action_button("continue", "Fortsetzen", "Kein Spielstand vorhanden", "disabled")
-	_add_action_button("settings", "Einstellungen", "Grafik, Sound, Steuerung und Spiel", "normal")
-	_add_action_button("quit", "Spiel beenden", "", "quiet")
+	_add_action_button("start", "Spiel starten", "Neue Schlacht beginnen", "primary", "▶")
+	_add_action_button("continue", "Fortsetzen", "Kein Spielstand vorhanden", "disabled", "↻")
+	_add_action_button("settings", "Einstellungen", "Grafik, Sound, Steuerung und Spiel", "normal", "⚙")
+	_add_action_button("help", "Hilfe & Anleitung", "Türme, Gegner, Steuerung und Tipps", "normal", "?")
+	_add_action_button("quit", "Spiel beenden", "", "quiet", "✕")
 
 	# Fußzeile.
 	_foot_margin = MarginContainer.new()
@@ -288,7 +308,7 @@ func _build() -> void:
 	foot_row.add_child(_foot_right)
 
 
-func _add_action_button(id: String, label_text: String, sub_text: String, kind: String) -> void:
+func _add_action_button(id: String, label_text: String, sub_text: String, kind: String, glyph: String = "") -> void:
 	var primary := kind == "primary"
 	var disabled := kind == "disabled"
 	var quiet := kind == "quiet"
@@ -296,13 +316,13 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 	var button := Button.new()
 	button.name = "Button_" + id
 	button.focus_mode = Control.FOCUS_ALL
-	button.custom_minimum_size = Vector2(0, 39 if quiet else 66)
+	button.custom_minimum_size = Vector2(0, 39 if quiet else 64)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_contents = true
 	button.disabled = disabled
-	var normal := UIStyle.padded(UIStyle.menu_button_box(primary, false, disabled, quiet), 20, top_pad, 17, top_pad)
-	var hover := UIStyle.padded(UIStyle.menu_button_box(primary, true, false, quiet), 20, top_pad, 17, top_pad)
-	var disabled_box := UIStyle.padded(UIStyle.menu_button_box(primary, false, true, quiet), 20, top_pad, 17, top_pad)
+	var normal := UIStyle.padded(UIStyle.menu_button_box(primary, false, disabled, quiet), 16, top_pad, 17, top_pad)
+	var hover := UIStyle.padded(UIStyle.menu_button_box(primary, true, false, quiet), 16, top_pad, 17, top_pad)
+	var disabled_box := UIStyle.padded(UIStyle.menu_button_box(primary, false, true, quiet), 16, top_pad, 17, top_pad)
 	var title_color := UIStyle.TEXT
 	var sub_color := UIStyle.PRIMARY_TEXT_SUB if primary else UIStyle.MUTED
 	if disabled:
@@ -311,21 +331,49 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 	elif quiet:
 		title_color = UIStyle.QUIET_TEXT
 	UIStyle.apply_button(button, normal, hover, hover, disabled_box, title_color, 16, 600, false, null, null, UIStyle.MENU_DISABLED_TEXT, 12.0)
+	if not disabled:
+		UIStyle.attach_motion(button, 0.985, 0.97)
 	_actions.add_child(button)
 
 	var content := MarginContainer.new()
 	content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	content.add_theme_constant_override("margin_left", 20)
+	content.add_theme_constant_override("margin_left", 16)
 	content.add_theme_constant_override("margin_right", 17)
 	content.add_theme_constant_override("margin_top", int(top_pad))
 	content.add_theme_constant_override("margin_bottom", int(top_pad))
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(content)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(row)
+
+	# Icon links: primärer Button mit gefüllter Plakette, sonst dezentes Symbol.
+	var glyph_color := title_color
+	if primary:
+		glyph_color = Color(1.0, 1.0, 1.0, 0.95)
+	var icon_holder := PanelContainer.new()
+	icon_holder.custom_minimum_size = Vector2(30, 30)
+	icon_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if primary:
+		icon_holder.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(Color.WHITE, 9.0))
+	else:
+		icon_holder.add_theme_stylebox_override("panel", UIStyle.flat_box(Color(1.0, 1.0, 1.0, 0.035), 9.0, Color(1.0, 1.0, 1.0, 0.08), 1.0))
+	var glyph_label := UIStyle.label(glyph, 13, glyph_color, 600)
+	glyph_label.add_theme_font_override("font", UIStyle.icon_font(600))
+	glyph_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	icon_holder.add_child(glyph_label)
+	row.add_child(icon_holder)
+
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(col)
+	row.add_child(col)
 
 	var title_size := 14 if quiet else 16
 	var title_weight := 500 if (quiet or disabled) else 600
@@ -344,6 +392,8 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 			button.pressed.connect(func() -> void: start_pressed.emit())
 		"settings":
 			button.pressed.connect(func() -> void: settings_pressed.emit())
+		"help":
+			button.pressed.connect(func() -> void: help_pressed.emit())
 		"quit":
 			button.pressed.connect(func() -> void: quit_pressed.emit())
 

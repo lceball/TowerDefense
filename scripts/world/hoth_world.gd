@@ -7,6 +7,11 @@ extends Node3D
 
 const PATH_Y := 0.08
 const PATH_WIDTH := 1.8
+## Tangentenabstand der runden Straßenecken (Meter).
+const ROAD_CORNER_RADIUS := 2.0
+const ROAD_ARC_STEPS := 10
+const ROAD_SHADER := preload("res://shaders/hoth_road.gdshader")
+const ROAD_DRIFT_SHADER := preload("res://shaders/hoth_road_drift.gdshader")
 const WAYPOINTS: Array[Vector3] = [
 	Vector3(-15.5, PATH_Y, -3.5),
 	Vector3(-7.0, PATH_Y, -3.5),
@@ -113,10 +118,18 @@ func _collect_build_spots() -> void:
 			build_spots.append(spot)
 
 
+## Mittellinie der Straße mit runden Ecken (XZ). Gegner folgen derselben Linie.
+func road_centerline_2d() -> Array[Vector2]:
+	var corners: Array[Vector2] = []
+	for point in WAYPOINTS:
+		corners.append(Vector2(point.x, point.z))
+	return HothGeometry.round_polyline(corners, ROAD_CORNER_RADIUS, ROAD_ARC_STEPS)
+
+
 func _build_path_curve() -> void:
 	var curve := Curve3D.new()
-	for point in WAYPOINTS:
-		curve.add_point(point)
+	for point in road_centerline_2d():
+		curve.add_point(Vector3(point.x, PATH_Y, point.y))
 	path.curve = curve
 
 
@@ -153,26 +166,133 @@ func _add_path_mesh(parent: Node3D, node_name: String, mesh: ArrayMesh, material
 
 
 func _build_path_visual() -> void:
-	var pts := path_points_2d()
+	# Dichte, stetige Mittellinie mit runden 90°-Ecken: Straße, Wälle, Markierungen,
+	# Pfosten und Felsen folgen alle derselben Linie.
+	var pts := road_centerline_2d()
 	var root := Node3D.new()
 	root.name = "PathVisual"
 	add_child(root)
 
-	# Packeisfahrbahn (deutlich bläulicher als der Schnee, glänzend)
-	var road_mat := _path_material(Color(0.36, 0.52, 0.74), 0.42, 0.14, 0.25)
-	_add_path_mesh(root, "IceRoad", HothGeometry.build_ribbon(pts, 0.98, 0.0, 0.040, 0.96, Color(0.36, 0.52, 0.74)), road_mat)
-	# Heller Eisschimmer in der Mitte
-	var sheen_mat := _path_material(Color(0.72, 0.84, 0.95), 0.22, 0.15)
-	_add_path_mesh(root, "IceSheen", HothGeometry.build_ribbon(pts, 0.20, 0.0, 0.058, 0.96, Color(0.72, 0.84, 0.95)), sheen_mat)
-	# Zwei feste Spurrillen
-	var rut_mat := _path_material(Color(0.22, 0.36, 0.58), 0.62, 0.08)
+	# Neue Fahrbahn: durchgehendes Band mit prozeduralem Straßen-Shader
+	# (Packeis-Asphalt, Risse, Radspuren, Glatteis, Schneeverwehungen).
+	var road_mat := ShaderMaterial.new()
+	road_mat.shader = ROAD_SHADER
+	_add_path_mesh(root, "IceRoad", HothGeometry.build_road_strip(pts, 0.98, 0.0, 0.040), road_mat)
+	# Dünner, windverwehter Schneeschleier über der Fahrbahn.
+	var drift_mat := ShaderMaterial.new()
+	drift_mat.shader = ROAD_DRIFT_SHADER
+	drift_mat.render_priority = 1
+	_add_path_mesh(root, "IceSheen", HothGeometry.build_road_strip(pts, 0.96, 0.0, 0.047), drift_mat)
+	# Feine vereiste Ränder als glänzende Kante zwischen Fahrbahn und Schneewall.
+	var edge_col := Color(0.62, 0.76, 0.90)
+	var edge_mat := _path_material(edge_col, 0.26, 0.06)
 	for side in [-1.0, 1.0]:
-		_add_path_mesh(root, "Rut%+.0f" % side, HothGeometry.build_ribbon(pts, 0.10, float(side) * 0.36, 0.068, 0.96, Color(0.22, 0.36, 0.58)), rut_mat)
+		_add_path_mesh(root, "EdgeLine%+.0f" % side, HothGeometry.build_road_strip(pts, 0.030, float(side) * 0.90, 0.044), edge_mat)
 	# Aufgeworfene Schneewälle links und rechts (werfen weiche Schatten)
 	var bank_mat := _path_material(Color.WHITE, 0.9, 0.0)
 	for side in [-1.0, 1.0]:
 		var bank_mesh := HothGeometry.build_banks(pts, 0.98, float(side), Color(0.97, 0.99, 1.0), Color(0.84, 0.91, 0.98))
 		_add_path_mesh(root, "SnowBank%+.0f" % side, bank_mesh, bank_mat, true)
+
+	_build_path_markings(root, pts)
+	_build_path_posts(root, pts)
+	_build_path_rocks(root, pts)
+
+
+# --- Pfad-Details: Markierung, Leitpfosten, Eisbrocken --------------------------
+
+## Gleichmäßige Stützpunkte entlang der Pfadlinie (XZ).
+func _sample_path(pts: Array[Vector2], spacing: float, inset: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var carry := 0.0
+	for i in pts.size() - 1:
+		var a := pts[i]
+		var b := pts[i + 1]
+		var seg := b - a
+		var length := seg.length()
+		if length < 0.001:
+			continue
+		var dir := seg / length
+		var n := Vector2(-dir.y, dir.x)
+		var t := carry
+		var t_min := inset if i == 0 else 0.0
+		var t_max := length - (inset if i == pts.size() - 2 else 0.0)
+		while t <= t_max:
+			if t >= t_min:
+				out.append({"pos": a + dir * t, "dir": dir, "n": n})
+			t += spacing
+		carry = t - length
+	return out
+
+
+func _build_path_markings(root: Node3D, pts: Array[Vector2]) -> void:
+	var st := HothGeometry.begin()
+	var col := Color(0.50, 0.57, 0.66)
+	for s in _sample_path(pts, 1.9, 0.8):
+		var p: Vector2 = s["pos"]
+		var d: Vector2 = s["dir"]
+		var basis := Basis(Vector3.UP, atan2(d.x, d.y))
+		HothGeometry.add_box_basis(st, Vector3(p.x, 0.056, p.y), Vector3(0.075, 0.012, 0.50), col, basis)
+	_add_path_mesh(root, "RoadMarkings", HothGeometry.commit(st), _path_material(col, 0.62, 0.05))
+
+
+func _build_path_posts(root: Node3D, pts: Array[Vector2]) -> void:
+	var solid := HothGeometry.begin()
+	var glow := HothGeometry.begin()
+	var dark := Color(0.10, 0.12, 0.16)
+	var steel := Color(0.44, 0.50, 0.58)
+	var amber := Color(1.0, 0.62, 0.28)
+	for s in _sample_path(pts, 3.2, 1.2):
+		var p: Vector2 = s["pos"]
+		var n: Vector2 = s["n"]
+		for side in [-1.0, 1.0]:
+			var q := p + n * (float(side) * 1.26)
+			# Dunkler Pfosten mit Stahlring und leuchtender Warnkappe.
+			HothGeometry.add_cyl(solid, Vector3(q.x, 0.25, q.y), 0.028, 0.05, 0.50, 8, dark)
+			HothGeometry.add_cyl(solid, Vector3(q.x, 0.34, q.y), 0.058, 0.058, 0.055, 10, steel)
+			HothGeometry.add_cyl(glow, Vector3(q.x, 0.465, q.y), 0.042, 0.042, 0.09, 8, amber)
+			HothGeometry.add_sphere(glow, Vector3(q.x, 0.53, q.y), 0.052, amber, 8, 5)
+	var solid_mat := _path_material(Color.WHITE, 0.55, 0.25)
+	_add_path_mesh(root, "GuidePosts", HothGeometry.commit(solid), solid_mat, true)
+	var glow_mat := _path_material(Color(1.0, 0.62, 0.28), 0.4, 0.0)
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color(1.0, 0.60, 0.26)
+	glow_mat.emission_energy_multiplier = 2.0
+	_add_path_mesh(root, "GuidePostLights", HothGeometry.commit(glow), glow_mat)
+
+
+func _build_path_rocks(root: Node3D, pts: Array[Vector2]) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4417
+	var material := _path_material(Color.WHITE, 0.94, 0.0)
+	var mesh := HothGeometry.build_rock_mesh(0.23)
+	mesh.surface_set_material(0, material)
+	var transforms: Array[Transform3D] = []
+	var samples := _sample_path(pts, 2.05, 1.4)
+	for i in samples.size():
+		if rng.randf() < 0.22:
+			continue
+		var s: Dictionary = samples[i]
+		var p: Vector2 = s["pos"]
+		var n: Vector2 = s["n"]
+		var side := 1.0 if (i % 2 == 0) else -1.0
+		var off := rng.randf_range(1.34, 1.62)
+		var q := p + n * (side * off)
+		var sc := rng.randf_range(0.20, 0.36)
+		var b := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
+		b = b.scaled(Vector3(sc * rng.randf_range(0.9, 1.3), sc * rng.randf_range(0.7, 1.05), sc * rng.randf_range(0.9, 1.25)))
+		transforms.append(Transform3D(b, Vector3(q.x, -0.03, q.y)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "PathRocks"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(mmi)
 
 
 # --- Leuchtfeuer an den Pfadecken -------------------------------------------------
@@ -282,7 +402,8 @@ func _build_beacons() -> void:
 		if bis.length() < 0.1:
 			continue
 		bis = bis.normalized()
-		var pos2 := corner + bis * 1.92
+		# Abstand so, dass das Leuchtfeuer außerhalb von Rundung und Schneewall steht.
+		var pos2 := corner + bis * 2.65
 		var color := BEACON_CYAN if i % 2 == 1 else BEACON_AMBER
 		var beacon := _make_beacon(Vector3(pos2.x, 0.0, pos2.y), color, float(i) * 1.15, _beacons)
 		beacon.name = "Beacon%d" % i

@@ -18,6 +18,8 @@ var glow_size: float = 0.0
 var highlight_color: Color = Color(1.0, 1.0, 1.0, 0.07)
 var accent_left_color: Color = Color(0.0, 0.0, 0.0, 0.0)
 var accent_left_width: float = 3.0
+var accent_top_color: Color = Color(0.0, 0.0, 0.0, 0.0)
+var accent_top_width: float = 3.0
 
 const CORNER_SEGMENTS := 6
 const SHADOW_LAYERS := 5
@@ -53,14 +55,31 @@ func _draw(canvas_item: RID, rect: Rect2) -> void:
 			colors[i] = fill_top.lerp(fill_bottom, t)
 		RenderingServer.canvas_item_add_polygon(canvas_item, body_points, colors)
 
-	# 4. Innen-Highlight entlang der oberen Kante (CSS: inset 0 1px 0 rgba(255, 255, 255, .07)).
+	# 4. Innen-Highlight: weicher Glas-Schein im oberen Bereich und helle Oberkante.
+	if highlight_color.a > 0.0 and rect.size.y > 10.0:
+		var band_w := rect.size.x - radius * 2.0 - border_width * 2.0
+		var band_h := minf(rect.size.y * 0.42, 34.0)
+		if band_w > 2.0 and band_h > 2.0:
+			var bx0 := rect.position.x + radius + border_width
+			var by0 := rect.position.y + border_width
+			var quad := PackedVector2Array([
+				Vector2(bx0, by0), Vector2(bx0 + band_w, by0),
+				Vector2(bx0 + band_w, by0 + band_h), Vector2(bx0, by0 + band_h),
+			])
+			var sheen := PackedColorArray([
+				_with_alpha(highlight_color, highlight_color.a * 1.6),
+				_with_alpha(highlight_color, highlight_color.a * 1.6),
+				_with_alpha(highlight_color, 0.0),
+				_with_alpha(highlight_color, 0.0),
+			])
+			RenderingServer.canvas_item_add_polygon(canvas_item, quad, sheen)
 	if highlight_color.a > 0.0 and radius > 0.25:
 		var highlight_points := PackedVector2Array()
 		for point in body_points:
 			if point.y <= rect.position.y + radius + 0.01:
 				highlight_points.append(Vector2(point.x, point.y + 1.0))
 		if highlight_points.size() >= 2:
-			_draw_polyline(canvas_item, highlight_points, highlight_color, 1.0)
+			_draw_polyline(canvas_item, highlight_points, _with_alpha(highlight_color, minf(highlight_color.a * 2.2, 0.85)), 1.0)
 
 	# 5. Rand.
 	if border_width > 0.0 and border_color.a > 0.0:
@@ -74,6 +93,13 @@ func _draw(canvas_item: RID, rect: Rect2) -> void:
 		var bar_rect := Rect2(rect.position.x, rect.position.y + inset, accent_left_width, rect.size.y - inset * 2.0)
 		var bar_radius := minf(accent_left_width * 0.5, bar_rect.size.y * 0.5)
 		_draw_filled_polygon(canvas_item, _rounded_rect(bar_rect, bar_radius), accent_left_color)
+
+	# 7. Oberer Akzentbalken (z. B. Sieg-/Niederlagekarte, hervorgehobene Karten).
+	if accent_top_color.a > 0.0 and accent_top_width > 0.0:
+		var inset_x := maxf(radius, 10.0)
+		if rect.size.x - inset_x * 2.0 > 4.0:
+			var top_rect := Rect2(rect.position.x + inset_x, rect.position.y + border_width + 0.5, rect.size.x - inset_x * 2.0, accent_top_width)
+			_draw_filled_polygon(canvas_item, _rounded_rect(top_rect, accent_top_width * 0.5), accent_top_color)
 
 
 func _draw_filled_polygon(canvas_item: RID, points: PackedVector2Array, color: Color) -> void:

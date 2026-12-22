@@ -261,6 +261,7 @@ func _build() -> void:
 	_root.name = "Root"
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.theme = UIStyle.build_theme()
 	add_child(_root)
 	_root.resized.connect(_layout_panel)
 
@@ -294,13 +295,27 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 16)
 	head_margin.add_child(head)
+	var head_badge := PanelContainer.new()
+	head_badge.custom_minimum_size = Vector2(36, 36)
+	head_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head_badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WAVE, 11.0))
+	var head_glyph := UIStyle.label("⚙", 16, UIStyle.WAVE, 600)
+	head_glyph.add_theme_font_override("font", UIStyle.icon_font(600))
+	head_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	head_badge.add_child(head_glyph)
+	head.add_child(head_badge)
 	var title_col := VBoxContainer.new()
-	title_col.add_theme_constant_override("separation", 2)
+	title_col.add_theme_constant_override("separation", 1)
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(title_col)
-	title_col.add_child(UIStyle.label("Einstellungen", 20, UIStyle.TEXT, 600, false, false, 0.2))
+	title_col.add_child(UIStyle.eyebrow("Konfiguration"))
+	title_col.add_child(UIStyle.label("Einstellungen", 21, UIStyle.TEXT_BRIGHT, 600, false, false, 0.2))
 	_context_label = UIStyle.label("Hauptmenü", 11, UIStyle.MUTED, 400, false, false, 0.45)
-	title_col.add_child(_context_label)
+	_context_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_context_label)
 	_close_button = _make_icon_button("✕", "Schließen (Esc)")
 	_close_button.pressed.connect(_on_cancel_pressed)
 	head.add_child(_close_button)
@@ -719,6 +734,7 @@ func _make_icon_button(glyph: String, tooltip: String) -> Button:
 		UIStyle.icon_button_box(16.0, false, false),
 		UIStyle.ICON_TEXT, 14, 600, false, Color.WHITE, Color.WHITE, null, 16.0)
 	button.add_theme_font_override("font", UIStyle.icon_font(600))
+	UIStyle.attach_motion(button, 1.08, 0.94)
 	return button
 
 
@@ -739,6 +755,7 @@ func _make_btn(text: String, kind: String, pad_h: int, pad_v: int, font_size: in
 		UIStyle.padded(UIStyle.dialog_button_box(kind, true), pad_h, pad_v, pad_h, pad_v),
 		UIStyle.padded(UIStyle.dialog_button_box(kind, false), pad_h, pad_v, pad_h, pad_v),
 		color, font_size, 600, false, hover_color, hover_color, color, 9.0)
+	UIStyle.attach_motion(button, 1.03, 0.97)
 	return button
 
 

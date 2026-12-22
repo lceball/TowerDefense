@@ -245,6 +245,44 @@ func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
 	check_not_null(visual.get_node_or_null("IceSheen"))
 	check_not_null(visual.get_node_or_null("SnowBank-1"))
 	check_not_null(visual.get_node_or_null("SnowBank+1"))
+	check_not_null(visual.get_node_or_null("EdgeLine-1"))
+	check_not_null(visual.get_node_or_null("EdgeLine+1"))
+	check_not_null(visual.get_node_or_null("RoadMarkings"))
+	check_not_null(visual.get_node_or_null("GuidePosts"))
+	check_not_null(visual.get_node_or_null("GuidePostLights"))
+	var rocks := visual.get_node_or_null("PathRocks") as MultiMeshInstance3D
+	check_not_null(rocks)
+	check(rocks.multimesh.instance_count > 10, "Eisbrocken säumen den Pfad")
+	var road := visual.get_node("IceRoad") as MeshInstance3D
+	var road_mat := road.material_override as ShaderMaterial
+	check_not_null(road_mat, "Straße nutzt das neue Straßen-Shader")
+	check_not_null(road_mat.shader)
+	check(road_mat.shader.resource_path.ends_with("hoth_road.gdshader"))
+	var road_arrays := (road.mesh as ArrayMesh).surface_get_arrays(0)
+	check(road_arrays[Mesh.ARRAY_TEX_UV] != null, "Straße hat UV-Koordinaten für die Textur")
+	# Runde Ecken: Die Mittellinie meidet die scharfen Wegpunkte deutlich und läuft
+	# in einem Bogen um jede Innenecke.
+	var centerline := map.road_centerline_2d()
+	check(centerline.size() > HothWorld.WAYPOINTS.size() + 30, "dichte, runde Kurvenpunkte")
+	for i in range(1, HothWorld.WAYPOINTS.size() - 1):
+		var corner := Vector2(HothWorld.WAYPOINTS[i].x, HothWorld.WAYPOINTS[i].z)
+		var nearest := INF
+		for p in centerline:
+			nearest = minf(nearest, p.distance_to(corner))
+		check(nearest > 0.6, "Innenecke %d ist rund statt spitz" % i)
+		check(nearest < HothWorld.ROAD_CORNER_RADIUS + 0.1, "Kurve bleibt kompakt")
+	# Der Gegnerpfad folgt derselben gerundeten Linie.
+	var curve_pts := map.path.curve.get_baked_points()
+	var curve_nearest := INF
+	var c0 := Vector2(HothWorld.WAYPOINTS[1].x, HothWorld.WAYPOINTS[1].z)
+	for cp in curve_pts:
+		curve_nearest = minf(curve_nearest, Vector2(cp.x, cp.z).distance_to(c0))
+	check(curve_nearest > 0.6, "Gegner laufen um die runde Ecke, nicht über den scharfen Punkt")
+	# Die Schneewälle folgen der gerundeten Straße lückenlos.
+	var bank := visual.get_node("SnowBank+1") as MeshInstance3D
+	var bank_mesh := bank.mesh as ArrayMesh
+	check_not_null(bank_mesh)
+	check(bank_mesh.get_surface_count() == 1 and bank_mesh.surface_get_array_len(0) > centerline.size() * 4, "Schneewall besteht aus vielen Kurvenabschnitten")
 	check_eq(map.get_beacon_count(), 6, "sechs Leuchtfeuer an den Pfadecken")
 	check_not_null(map.get_node_or_null("Beacons/Beacon1"))
 	check_not_null(map.get_node_or_null("Beacons/Beacon6"))

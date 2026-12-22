@@ -19,6 +19,7 @@ func _ready() -> void:
 	_root.name = "Root"
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.theme = UIStyle.build_theme()
 	_root.visible = false
 	add_child(_root)
 
@@ -43,7 +44,25 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 8)
 	box.add_child(col)
 
-	_title_label = UIStyle.label("Zum Hauptmenü zurückkehren?", 20, UIStyle.TEXT, 600)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 9)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head)
+	var badge := PanelContainer.new()
+	badge.custom_minimum_size = Vector2(26, 26)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WARNING, 13.0))
+	var glyph := UIStyle.label("!", 14, UIStyle.WARNING, 700)
+	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_child(glyph)
+	head.add_child(badge)
+	var eyebrow := UIStyle.eyebrow("Bestätigung", UIStyle.WARNING)
+	eyebrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(eyebrow)
+
+	_title_label = UIStyle.label("Zum Hauptmenü zurückkehren?", 20, UIStyle.TEXT_BRIGHT, 600)
 	col.add_child(_title_label)
 
 	_text_label = UIStyle.label("", 13, UIStyle.TEXT_SOFT)
@@ -140,4 +159,5 @@ func _make_button(text: String, kind: String, color: Color) -> Button:
 		UIStyle.padded(UIStyle.dialog_button_box(kind, true), 16, 9, 16, 9),
 		UIStyle.padded(UIStyle.dialog_button_box(kind, false), 16, 9, 16, 9),
 		color, 13, 600, false, null, null, null, 9.0)
+	UIStyle.attach_motion(button, 1.03, 0.97)
 	return button

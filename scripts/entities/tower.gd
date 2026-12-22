@@ -267,6 +267,12 @@ func _aim_at(enemy: Enemy, delta: float) -> void:
 	to_target.y = 0.0
 	if to_target.length_squared() < 0.0001:
 		return
+	# Der Turm-Stamm kann gedreht sein (Game platziert ihn mit rotation.y).
+	# Die Kopfneigung wird lokal gesetzt, daher den Zielvektor in den Stammraum drehen.
+	to_target = global_transform.basis.inverse() * to_target
+	to_target.y = 0.0
+	if to_target.length_squared() < 0.0001:
+		return
 	var desired_yaw := atan2(-to_target.x, -to_target.z)
 	_head.rotation.y = lerp_angle(_head.rotation.y, desired_yaw, 1.0 - exp(-turn_speed * delta))
 

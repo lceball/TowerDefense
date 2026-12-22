@@ -233,6 +233,23 @@ func test_tower_rotation_is_smooth_and_tracks_target() -> void:
 	check_null(_tower.get_target())
 
 
+func test_tower_head_aims_correctly_with_rotated_root() -> void:
+	# Game dreht den Turm-Stamm beim Bauen (rotation.y = atan2(x, z)).
+	_tower.configure("blaster")
+	_tower.rotation.y = 1.1
+	var enemy := _spawn_enemy_at(6.5)
+	for i in 20:
+		_tower.advance(1.0 / 60.0)
+	var head := _tower.get_visual_head()
+	var forward := -head.global_transform.basis.z
+	var to_target := enemy.global_position - _tower.global_position
+	forward.y = 0.0
+	to_target.y = 0.0
+	check_not_null(_tower.get_target(), "Ziel bleibt erfasst")
+	check(forward.normalized().dot(to_target.normalized()) > 0.98, "Waffe zeigt mit gedrehtem Stamm auf das Ziel")
+	_tower.rotation.y = 0.0
+
+
 func test_fire_shows_recoil_and_muzzle_flash() -> void:
 	_tower.free()
 	_tower = TOWER_SCENE.instantiate() as Tower

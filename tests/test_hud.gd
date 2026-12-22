@@ -153,7 +153,7 @@ func test_build_cards_match_original_data() -> void:
 		var card := _hud.get_card(type)
 		var def := GameData.tower(type)
 		check_not_null(card, "Baukarte für %s muss existieren" % type)
-		check_eq(card.custom_minimum_size, Vector2(188, 93))
+		check_eq(card.custom_minimum_size, Vector2(204, 104))
 		check(has_text(card, str(def["name"])))
 		check(has_text(card, "%d Credits" % int(def["cost"])))
 		check(has_text(card, str(def["desc"])))
@@ -312,21 +312,20 @@ func test_play_enter_and_hide_immediately() -> void:
 	check(not _hud.is_toast_visible())
 
 
-func test_font_sizes_follow_original_css() -> void:
-	# Baukarte: Name 14 px, Beschreibung 11 px, Fuß 11 px; Stat-Wert 19 px.
+func test_font_sizes_follow_gui_scale() -> void:
+	# Baukarte: Name 14 px, Beschreibung 12 px, Fuß 11 px; Stat-Wert 20 px.
 	var card_sizes: Array = []
 	_label_sizes(_hud.get_card("blaster"), card_sizes)
 	check(card_sizes.has(14), "Kartenname 14 px")
-	check(card_sizes.has(11), "Beschreibung 11 px")
-	check(card_sizes.has(12), "Preis 12 px")
-	check(card_sizes.has(10), "Tastenkapsel 10 px")
+	check(card_sizes.has(12), "Beschreibung 12 px")
+	check(card_sizes.has(11), "Tastenkapsel und Fuß 11 px")
 	check(card_sizes.has(13), "Karten-Button-Basisschrift 13 px")
 	var stats_sizes: Array = []
 	_label_sizes(_hud._credits_value.get_parent().get_parent().get_parent(), stats_sizes)
-	check(stats_sizes.has(10), "Stat-Beschriftung 10 px")
-	check(stats_sizes.has(19), "Stat-Wert 19 px")
+	check(stats_sizes.has(11), "Stat-Beschriftung 11 px")
+	check(stats_sizes.has(20), "Stat-Wert 20 px")
 	var wave_sizes: Array = []
 	_label_sizes(_hud._wave_button.get_parent(), wave_sizes)
-	check(wave_sizes.has(14), "Wellenbutton 14 px")
+	check(wave_sizes.has(15), "Wellenbutton 15 px")
 	check(wave_sizes.has(12), "Welleninfo 12 px")
 	check(wave_sizes.has(11), "Tempo-Beschriftung 11 px")

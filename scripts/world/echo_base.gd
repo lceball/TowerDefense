@@ -309,12 +309,15 @@ func _build_roof_gear() -> void:
 	dish.scale = Vector3(1.32, 0.62, 1.32)
 	dish_rig.add_child(dish)
 	_cyl(dish_rig, "DishHub", Vector3(0.0, 0.30, 0.0), 0.24, 0.34, 0.42, dark, 14)
-	var feed := _cyl(dish_rig, "DishFeedArm", Vector3(0.0, 1.22, 0.0), 0.035, 0.035, 0.85, metal, 8)
+	# Hals verbindet Drehlager und Schüsselhubbel lückenlos.
+	_cyl(dish_rig, "DishNeck", Vector3(0.0, -0.04, 0.0), 0.11, 0.15, 0.67, dark, 12)
+	# Der Speisestab reicht bis in den Hub an der Schüsselmitte (kein Spalt mehr).
+	var feed := _cyl(dish_rig, "DishFeedArm", Vector3(0.0, 0.88, 0.0), 0.035, 0.035, 1.50, metal, 8)
 	feed.name = "DishFeedArm"
 	_box(dish_rig, "DishFeed", Vector3(0.0, 1.66, 0.0), Vector3(0.20, 0.22, 0.20), _emissive("feed_orange", Color(1.0, 0.62, 0.32), 1.2))
 	for k in 3:
 		var ang2 := TAU * float(k) / 3.0
-		_box(dish_rig, "DishStrut%d" % k, Vector3(cos(ang2) * 0.30, 1.06, sin(ang2) * 0.30), Vector3(0.05, 0.86, 0.05), metal)
+		_box(dish_rig, "DishStrut%d" % k, Vector3(cos(ang2) * 0.30, 0.98, sin(ang2) * 0.30), Vector3(0.05, 1.12, 0.05), metal)
 
 	# --- Kleine Kommandoschüssel ---
 	var small := Node3D.new()
@@ -336,7 +339,8 @@ func _build_roof_gear() -> void:
 	dish2.position = Vector3(0.0, 0.2, 0.0)
 	dish2.scale = Vector3(0.62, 0.30, 0.62)
 	small_rig.add_child(dish2)
-	_cyl(small_rig, "SmallFeed", Vector3(0.0, 0.52, 0.0), 0.05, 0.06, 0.34, dark, 10)
+	_cyl(small_rig, "SmallNeck", Vector3(0.0, 0.02, 0.0), 0.06, 0.08, 0.36, dark, 10)
+	_cyl(small_rig, "SmallFeed", Vector3(0.0, 0.40, 0.0), 0.05, 0.06, 0.58, dark, 10)
 
 	# --- Antennenmast mit Warnlicht ---
 	var mast := Node3D.new()

@@ -1,0 +1,43 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/entities/enemy.gd" id="1_script"]
+[ext_resource type="Script" path="res://scripts/entities/enemy_visual.gd" id="2_visual"]
+
+[sub_resource type="StandardMaterial3D" id="mat_bar_back"]
+shading_mode = 0
+albedo_color = Color(0.07, 0.09, 0.12, 1)
+billboard_mode = 1
+billboard_keep_scale = true
+
+[sub_resource type="QuadMesh" id="mesh_bar_back"]
+material = SubResource("mat_bar_back")
+size = Vector2(0.92, 0.12)
+
+[sub_resource type="StandardMaterial3D" id="mat_bar_fill"]
+shading_mode = 0
+albedo_color = Color(0.37, 0.88, 0.75, 1)
+billboard_mode = 1
+billboard_keep_scale = true
+
+[sub_resource type="QuadMesh" id="mesh_bar_fill"]
+material = SubResource("mat_bar_fill")
+size = Vector2(0.84, 0.07)
+
+[node name="Enemy" type="PathFollow3D" groups=["enemies"]]
+script = ExtResource("1_script")
+loop = false
+rotation_mode = 1
+cubic_interp = false
+
+[node name="Visual" type="Node3D" parent="."]
+script = ExtResource("2_visual")
+
+[node name="HealthBar" type="Node3D" parent="."]
+top_level = true
+
+[node name="Back" type="MeshInstance3D" parent="HealthBar"]
+mesh = SubResource("mesh_bar_back")
+
+[node name="Fill" type="MeshInstance3D" parent="HealthBar"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.02)
+mesh = SubResource("mesh_bar_fill")

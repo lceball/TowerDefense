@@ -1,0 +1,682 @@
+class_name UIStyle
+extends RefCounted
+## Gestaltungswerte des alten Spiels "Echo Base – Schlacht von Hoth" (aus index.html/CSS).
+## Farben, Schriften (Segoe UI / Bahnschrift als SystemFont) und Glas-StyleBoxen für alle
+## nativen Controls. Menüs, HUD und Dialoge beziehen ihr Aussehen ausschließlich von hier.
+
+# --- Farben: Text und Akzente -----------------------------------------------
+const BG := Color("#0b1018")
+const TEXT := Color("#e8eef5")
+const TEXT_BRIGHT := Color("#eef5fc")
+const MUTED := Color("#8fa9c4")
+const TEXT_SOFT := Color("#b8c9da")
+const HINT := Color("#93a9c0")
+const EYEBROW := Color("#9fc2e6")
+const HINT_DIM := Color("#7e97b0")
+const CREDITS := Color("#ffd76a")
+const LIVES := Color("#ff9c9c")
+const WAVE := Color("#8fd4ff")
+const ACCENT := Color("#f5d142")
+const SUCCESS := Color("#8be28b")
+const WARNING := Color("#ffb37a")
+const DANGER_TEXT := Color("#ffd9d9")
+const FOCUS_RING := Color("#8ed2ff")
+
+# --- Farben: Docks ------------------------------------------------------------
+const DOCK_TOP := Color(17.0 / 255.0, 28.0 / 255.0, 43.0 / 255.0, 0.90)
+const DOCK_BOTTOM := Color(9.0 / 255.0, 17.0 / 255.0, 28.0 / 255.0, 0.86)
+const DOCK_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.28)
+const DOCK_SHADOW := Color(2.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 0.38)
+const DOCK_HIGHLIGHT := Color(1.0, 1.0, 1.0, 0.07)
+const DIVIDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.16)
+
+# --- Farben: Baukarten --------------------------------------------------------
+const CARD_TOP := Color(32.0 / 255.0, 50.0 / 255.0, 72.0 / 255.0, 0.92)
+const CARD_BOTTOM := Color(21.0 / 255.0, 35.0 / 255.0, 52.0 / 255.0, 0.92)
+const CARD_BORDER := Color(89.0 / 255.0, 132.0 / 255.0, 176.0 / 255.0, 0.42)
+const CARD_HOVER_TOP := Color(39.0 / 255.0, 62.0 / 255.0, 89.0 / 255.0, 0.95)
+const CARD_HOVER_BOTTOM := Color(27.0 / 255.0, 45.0 / 255.0, 66.0 / 255.0, 0.95)
+const FOCUS_BLUE := Color("#6aa9e0")
+
+# --- Farben: grüner Wellenbutton (#waveBtn) -----------------------------------
+const WAVE_BTN_TOP := Color("#2a6a3d")
+const WAVE_BTN_BOTTOM := Color("#1f4a2c")
+const WAVE_BTN_BORDER := Color("#3f8a52")
+const WAVE_BTN_HOVER_TOP := Color("#34804a")
+const WAVE_BTN_HOVER_BOTTOM := Color("#275c37")
+const WAVE_BTN_TEXT := Color("#e4ffe4")
+
+# --- Farben: blaue Primär-Buttons (Hauptmenü, Einstellungen) ------------------
+const PRIMARY_TOP := Color("#2d86bf")
+const PRIMARY_BOTTOM := Color("#1b5584")
+const PRIMARY_HOVER_TOP := Color("#3799d8")
+const PRIMARY_HOVER_BOTTOM := Color("#236b9f")
+const PRIMARY_BORDER := Color(88.0 / 255.0, 199.0 / 255.0, 255.0 / 255.0, 0.6)
+const PRIMARY_BORDER_HOVER := Color("#9adcff")
+const PRIMARY_TEXT := Color("#e8eef5")
+const PRIMARY_TEXT_SUB := Color("#d6ecff")
+
+# --- Farben: große Aktionsbuttons (Turm-Panel) --------------------------------
+const BIG_GREEN_BG := Color("#1f4a2c")
+const BIG_GREEN_BORDER := Color("#3f7a4a")
+const BIG_GREEN_HOVER := Color("#2a6439")
+const BIG_GREEN_TEXT := Color("#d9ffd9")
+const BIG_UPGRADE_BG := Color("#1f3a5a")
+const BIG_UPGRADE_BORDER := Color("#3f6a9a")
+const BIG_UPGRADE_HOVER := Color("#29496f")
+const BIG_UPGRADE_TEXT := Color("#dcecff")
+const BIG_DANGER_BG := Color("#5a2323")
+const BIG_DANGER_BORDER := Color("#8a3a3a")
+const BIG_DANGER_HOVER := Color("#742d2d")
+const BIG_DANGER_TEXT := Color("#ffd9d9")
+
+# --- Farben: Menü-Buttons -----------------------------------------------------
+const MENU_TOP := Color(20.0 / 255.0, 34.0 / 255.0, 53.0 / 255.0, 0.86)
+const MENU_BOTTOM := Color(10.0 / 255.0, 19.0 / 255.0, 32.0 / 255.0, 0.86)
+const MENU_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.28)
+const MENU_HOVER_TOP := Color(31.0 / 255.0, 53.0 / 255.0, 82.0 / 255.0, 0.94)
+const MENU_HOVER_BOTTOM := Color(15.0 / 255.0, 29.0 / 255.0, 47.0 / 255.0, 0.94)
+const MENU_HOVER_BORDER := Color(124.0 / 255.0, 190.0 / 255.0, 240.0 / 255.0, 0.72)
+const MENU_DISABLED_TOP := Color(13.0 / 255.0, 23.0 / 255.0, 37.0 / 255.0, 0.82)
+const MENU_DISABLED_BOTTOM := Color(8.0 / 255.0, 15.0 / 255.0, 25.0 / 255.0, 0.82)
+const MENU_DISABLED_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.14)
+const MENU_DISABLED_TEXT := Color("#8fa3b7")
+const MENU_DISABLED_SUB := Color("#6c8094")
+
+# --- Farben: runde Icon-Buttons ----------------------------------------------
+const ICON_BG := Color(27.0 / 255.0, 40.0 / 255.0, 57.0 / 255.0, 0.80)
+const ICON_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.34)
+const ICON_HOVER_BG := Color("#213247")
+const ICON_TEXT := Color("#c9d8e6")
+
+# --- Farben: Dialog-Buttons (.btn) und Eingaben --------------------------------
+const BTN_BG := Color("#172a40")
+const BTN_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.32)
+const BTN_HOVER_BG := Color("#213b57")
+const BTN_TEXT := Color("#e8eef5")
+const BTN_GHOST_TEXT := Color("#a9c0d8")
+const DIALOG_TOP := Color(19.0 / 255.0, 32.0 / 255.0, 48.0 / 255.0, 0.985)
+const DIALOG_BOTTOM := Color(9.0 / 255.0, 17.0 / 255.0, 28.0 / 255.0, 0.985)
+const DIALOG_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.34)
+
+const KEYCAP_BG := Color(8.0 / 255.0, 14.0 / 255.0, 23.0 / 255.0, 0.72)
+const KEYCAP_BORDER := Color(130.0 / 255.0, 170.0 / 255.0, 210.0 / 255.0, 0.35)
+const KEYCAP_TEXT := Color("#cfe2f4")
+
+const OVERLAY_BG := Color("#141e2c")
+const OVERLAY_BORDER := Color("#3a5675")
+const TOAST_BG := Color(10.0 / 255.0, 16.0 / 255.0, 24.0 / 255.0, 0.94)
+
+const BODY_FAMILY := "Segoe UI"
+const DISPLAY_FAMILY := "Bahnschrift"
+
+# --- Farben: ergänzende Bausteine (Hauptmenü, Einstellungen, Badges) ---------
+const TEXT_LEAD := Color("#b5c8da")
+const TITLE_SMALL := Color("#9dc6e9")
+const FOOTER_TEXT := Color("#7b96b1")
+const MENU_TOP_TEXT := Color("#8fb2d2")
+const MENU_VERSION_TEXT := Color("#6f8fa9")
+const QUIET_TEXT := Color("#c4d5e6")
+const CARD_STATS := Color("#9bb4cd")
+const PANE_INTRO := Color("#93aac2")
+const SET_DESC := Color("#8aa2bb")
+const ROW_DIVIDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.10)
+const SELECT_BG := Color("#142336")
+const SELECT_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.32)
+const KEYBIND_BG := Color("#142336")
+const KEYBIND_HOVER_BG := Color("#1c3048")
+const KEYBIND_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.36)
+const CAPTURE_BG := Color("#2a2a1c")
+const CAPTURE_TEXT := Color("#ffe98a")
+const SLIDER_TRACK := Color("#2b4058")
+const SLIDER_FILL := Color("#58c7ff")
+const RANGE_VALUE := Color("#b8d4ec")
+const SWITCH_OFF_BG := Color("#22364d")
+const SWITCH_OFF_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.36)
+const SWITCH_OFF_KNOB := Color("#a9bfd6")
+const SWITCH_ON_BG := Color("#1f5f8f")
+const SWITCH_ON_BORDER := Color("#58c7ff")
+const SWITCH_ON_KNOB := Color("#ffffff")
+const TAB_TEXT := Color("#a9c0d8")
+const TAB_HOVER_BG := Color(44.0 / 255.0, 72.0 / 255.0, 104.0 / 255.0, 0.45)
+const TAB_ACTIVE_TOP := Color(42.0 / 255.0, 104.0 / 255.0, 160.0 / 255.0, 0.55)
+const TAB_ACTIVE_BOTTOM := Color(27.0 / 255.0, 69.0 / 255.0, 108.0 / 255.0, 0.55)
+const TAB_ACTIVE_BORDER := Color(88.0 / 255.0, 199.0 / 255.0, 255.0 / 255.0, 0.40)
+const TAB_PANEL_BG := Color(6.0 / 255.0, 12.0 / 255.0, 21.0 / 255.0, 0.35)
+const SETTINGS_FOOT_BG := Color(6.0 / 255.0, 12.0 / 255.0, 21.0 / 255.0, 0.42)
+const SPEED_BG := Color("#1b2839")
+const SPEED_BORDER := Color("#2f4660")
+const SPEED_HOVER_BG := Color("#213247")
+const SPEED_TEXT := Color("#c9d8e6")
+const SPEED_ACTIVE_BG := Color("#1f3a5a")
+const SPEED_ACTIVE_BORDER := Color("#58c7ff")
+const AUTO_ON_BG := Color("#1f3a2c")
+const AUTO_ON_BORDER := Color("#3f7a4a")
+const AUTO_STATE_ON := Color("#8be28b")
+const AUTO_STATE_OFF := Color("#8fa3b8")
+const AUTO_BOX_BORDER := Color("#5b7188")
+const AUTO_BOX_BG := Color("#0f1622")
+const AUTO_CHECK_BG := Color("#62d68b")
+const AUTO_CHECK_MARK := Color("#0b2a16")
+const BADGE_BG := Color(10.0 / 255.0, 16.0 / 255.0, 24.0 / 255.0, 0.80)
+const PAUSE_BADGE_BG := Color(9.0 / 255.0, 17.0 / 255.0, 28.0 / 255.0, 0.90)
+const PAUSE_BADGE_BORDER := Color(245.0 / 255.0, 209.0 / 255.0, 66.0 / 255.0, 0.50)
+const PAUSE_BADGE_TEXT := Color("#ffe58f")
+const HINT_PILL_BG := Color(9.0 / 255.0, 17.0 / 255.0, 28.0 / 255.0, 0.62)
+const HINT_PILL_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.20)
+const WAVE_BAR_BG := Color("#223347")
+const WAVE_BAR_START := Color("#58c7ff")
+const WAVE_BAR_END := Color("#8be28b")
+const BOSS_BAR_BG := Color("#17222f")
+const BOSS_BAR_COLORS: Array[Color] = [Color("#ff8a3c"), Color("#ff5a3c"), Color("#c0281f")]
+const RETURN_BOX_BG := Color(60.0 / 255.0, 26.0 / 255.0, 20.0 / 255.0, 0.28)
+const RETURN_BOX_BORDER := Color(255.0 / 255.0, 123.0 / 255.0, 74.0 / 255.0, 0.30)
+const RETURN_BOX_TITLE := Color("#ffe1d6")
+const RETURN_BOX_TEXT := Color("#c7a79c")
+const CONFIRM_TOP := Color(21.0 / 255.0, 35.0 / 255.0, 52.0 / 255.0, 0.99)
+const CONFIRM_BOTTOM := Color(10.0 / 255.0, 18.0 / 255.0, 30.0 / 255.0, 0.99)
+const CONFIRM_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.36)
+
+static var _body_fonts: Dictionary = {}
+static var _display_fonts: Dictionary = {}
+static var _icon_fonts: Dictionary = {}
+static var _spaced_fonts: Dictionary = {}
+static var _circle_textures: Dictionary = {}
+
+
+# --- Schriften ----------------------------------------------------------------
+
+static func _make_system_font(family: String, weight: int) -> SystemFont:
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray([family, "Segoe UI", "Arial"])
+	font.font_weight = weight
+	font.allow_system_fallback = true
+	return font
+
+
+## Segoe UI in der gewünschten Stärke (400, 600, 700).
+static func body_font(weight: int = 400) -> Font:
+	if not _body_fonts.has(weight):
+		_body_fonts[weight] = _make_system_font(BODY_FAMILY, weight)
+	return _body_fonts[weight]
+
+
+## Bahnschrift für Titel und große Überschriften.
+static func display_font(weight: int = 700) -> Font:
+	if not _display_fonts.has(weight):
+		_display_fonts[weight] = _make_system_font(DISPLAY_FAMILY, weight)
+	return _display_fonts[weight]
+
+
+## Symbolschrift für die Unicode-Icons des Originals (♪ ↺ ⚙ ◐ ⌨ ✦ ✕ ★).
+static func icon_font(weight: int = 400) -> Font:
+	if not _icon_fonts.has(weight):
+		var font := SystemFont.new()
+		font.font_names = PackedStringArray(["Segoe UI Symbol", "Segoe UI Emoji", "Segoe UI", "Arial"])
+		font.font_weight = weight
+		font.allow_system_fallback = true
+		_icon_fonts[weight] = font
+	return _icon_fonts[weight]
+
+
+## Leert die Zwischenspeicher für Schriften und Texturen (für Tests und sauberes Beenden).
+static func clear_font_cache() -> void:
+	_spaced_fonts.clear()
+	_body_fonts.clear()
+	_display_fonts.clear()
+	_icon_fonts.clear()
+	_circle_textures.clear()
+
+
+## Font mit zusätzlichem Buchstabenabstand in Pixeln (CSS: letter-spacing).
+static func spaced(font: Font, letter_spacing_px: float) -> Font:
+	var key := "%d:%s" % [font.get_instance_id(), str(snappedf(letter_spacing_px, 0.01))]
+	if not _spaced_fonts.has(key):
+		var variation := FontVariation.new()
+		variation.base_font = font
+		variation.spacing_glyph = int(roundf(letter_spacing_px))
+		_spaced_fonts[key] = variation
+	return _spaced_fonts[key]
+
+
+## Font mit engerem Zeilenabstand (negative Werte für oben/unten, in Pixeln).
+## Wird für die großen Menütitel benutzt (CSS: line-height .8 bzw. 1).
+static func tight(font: Font, top_px: float, bottom_px: float) -> Font:
+	var variation := FontVariation.new()
+	variation.base_font = font
+	variation.spacing_top = int(roundf(top_px))
+	variation.spacing_bottom = int(roundf(bottom_px))
+	return variation
+
+
+# --- StyleBox-Bausteine -------------------------------------------------------
+
+## Setzt die Innenabstände eines StyleBox (Padding).
+static func padded(box: StyleBox, left: float, top: float, right: float, bottom: float) -> StyleBox:
+	box.set_content_margin(SIDE_LEFT, left)
+	box.set_content_margin(SIDE_TOP, top)
+	box.set_content_margin(SIDE_RIGHT, right)
+	box.set_content_margin(SIDE_BOTTOM, bottom)
+	return box
+
+
+## Grundbaustein: Verlauf, Rand, runde Ecken, ohne Schatten.
+static func make_box(top: Color, bottom: Color, border: Color, radius: float, border_width: float = 1.0) -> GlassStyleBox:
+	var box := GlassStyleBox.new()
+	box.fill_top = top
+	box.fill_bottom = bottom
+	box.border_color = border
+	box.border_width = border_width
+	box.corner_radius = radius
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.06)
+	return box
+
+
+## Einfarbige Fläche (Fortschrittsbalken, Eingabefelder, kleine Flächen).
+static func flat_box(color: Color, radius: float = 0.0, border_color: Color = Color(0.0, 0.0, 0.0, 0.0), border_width: float = 0.0) -> GlassStyleBox:
+	var box := make_box(color, color, border_color, radius, border_width)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Schwebendes Glas-Dock (Radius 14, Verlauf, Rand, Schatten, Innen-Highlight).
+static func dock_box() -> GlassStyleBox:
+	var box := make_box(DOCK_TOP, DOCK_BOTTOM, DOCK_BORDER, 14.0)
+	box.shadow_color = DOCK_SHADOW
+	box.shadow_size = 18.0
+	box.shadow_offset = Vector2(0.0, 8.0)
+	box.highlight_color = DOCK_HIGHLIGHT
+	return box
+
+
+## Einstellungsfenster: fast deckend, Radius 16, kräftiger Schatten.
+static func dialog_box() -> GlassStyleBox:
+	var box := make_box(DIALOG_TOP, DIALOG_BOTTOM, DIALOG_BORDER, 16.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.60)
+	box.shadow_size = 28.0
+	box.shadow_offset = Vector2(0.0, 14.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	return box
+
+
+## Baukarte (Blaster, Ionenkanone, Artillerie).
+static func card_box() -> GlassStyleBox:
+	var box := make_box(CARD_TOP, CARD_BOTTOM, CARD_BORDER, 10.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
+	return box
+
+
+static func card_hover_box() -> GlassStyleBox:
+	var box := make_box(CARD_HOVER_TOP, CARD_HOVER_BOTTOM, FOCUS_BLUE, 10.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	return box
+
+
+## Ausgewählte Baukarte: gelber Rand und weicher gelber Schein.
+static func card_selected_box() -> GlassStyleBox:
+	var box := make_box(CARD_TOP, CARD_BOTTOM, ACCENT, 10.0)
+	box.glow_color = Color(245.0 / 255.0, 209.0 / 255.0, 66.0 / 255.0, 0.22)
+	box.glow_size = 9.0
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
+	return box
+
+
+## Grüner Wellenbutton (#waveBtn), auch Hover und deaktiviert.
+static func wave_button_box(hover: bool = false, disabled: bool = false) -> GlassStyleBox:
+	var top := WAVE_BTN_HOVER_TOP if hover else WAVE_BTN_TOP
+	var bottom := WAVE_BTN_HOVER_BOTTOM if hover else WAVE_BTN_BOTTOM
+	var box := make_box(top, bottom, WAVE_BTN_BORDER, 9.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.12)
+	if disabled:
+		box.fill_top.a = 0.55
+		box.fill_bottom.a = 0.55
+		box.border_color.a = 0.55
+	return box
+
+
+## Große Aktionsbuttons im Turm-Panel: "green", "upgrade", "danger", "ghost", "neutral".
+static func big_button_box(kind: String = "neutral", hover: bool = false) -> GlassStyleBox:
+	var bg := BTN_BG
+	var bg_hover := BTN_HOVER_BG
+	var border := BTN_BORDER
+	match kind:
+		"green":
+			bg = BIG_GREEN_BG
+			bg_hover = BIG_GREEN_HOVER
+			border = BIG_GREEN_BORDER
+		"upgrade":
+			bg = BIG_UPGRADE_BG
+			bg_hover = BIG_UPGRADE_HOVER
+			border = BIG_UPGRADE_BORDER
+		"danger":
+			bg = BIG_DANGER_BG
+			bg_hover = BIG_DANGER_HOVER
+			border = BIG_DANGER_BORDER
+		"ghost":
+			bg = Color(0.0, 0.0, 0.0, 0.0)
+			bg_hover = Color(44.0 / 255.0, 72.0 / 255.0, 104.0 / 255.0, 0.35)
+			border = Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.20)
+	var box := make_box(bg_hover if hover else bg, bg_hover if hover else bg, FOCUS_BLUE if (hover and kind != "ghost") else border, 8.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Dialog-Buttons (.btn): "default", "primary", "ghost", "danger".
+static func dialog_button_box(kind: String = "default", hover: bool = false) -> GlassStyleBox:
+	var box: GlassStyleBox
+	match kind:
+		"primary":
+			box = make_box(PRIMARY_HOVER_TOP if hover else Color("#3494d2"), PRIMARY_HOVER_BOTTOM if hover else Color("#226699"), Color("#58c7ff"), 9.0)
+		"ghost":
+			var fill := Color(44.0 / 255.0, 72.0 / 255.0, 104.0 / 255.0, 0.35) if hover else Color(0.0, 0.0, 0.0, 0.0)
+			box = make_box(fill, fill, FOCUS_BLUE if hover else Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.20), 9.0)
+		"danger":
+			box = make_box(BIG_DANGER_HOVER if hover else Color(90.0 / 255.0, 35.0 / 255.0, 35.0 / 255.0, 0.78), BIG_DANGER_HOVER if hover else Color(90.0 / 255.0, 35.0 / 255.0, 35.0 / 255.0, 0.78), Color("#8a3a3a"), 9.0)
+		_:
+			box = make_box(BTN_HOVER_BG if hover else BTN_BG, BTN_HOVER_BG if hover else BTN_BG, FOCUS_BLUE if hover else BTN_BORDER, 9.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.06)
+	return box
+
+
+## Menü-Button im Hauptmenü: Glas, primär (blau mit gelbem Balken), ruhig oder deaktiviert.
+static func menu_button_box(primary: bool = false, hover: bool = false, disabled: bool = false, quiet: bool = false) -> GlassStyleBox:
+	var top := MENU_TOP
+	var bottom := MENU_BOTTOM
+	var border := MENU_BORDER
+	var highlight := Color(1.0, 1.0, 1.0, 0.05)
+	if primary:
+		top = PRIMARY_TOP
+		bottom = PRIMARY_BOTTOM
+		border = PRIMARY_BORDER
+		highlight = Color(1.0, 1.0, 1.0, 0.22)
+		if hover:
+			top = PRIMARY_HOVER_TOP
+			bottom = PRIMARY_HOVER_BOTTOM
+			border = PRIMARY_BORDER_HOVER
+	elif hover:
+		top = MENU_HOVER_TOP
+		bottom = MENU_HOVER_BOTTOM
+		border = MENU_HOVER_BORDER
+	if quiet and not hover:
+		top = Color(9.0 / 255.0, 17.0 / 255.0, 29.0 / 255.0, 0.56)
+		bottom = top
+		border = Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.16)
+	if disabled:
+		top = MENU_DISABLED_TOP
+		bottom = MENU_DISABLED_BOTTOM
+		border = MENU_DISABLED_BORDER
+	var box := make_box(top, bottom, border, 12.0)
+	box.highlight_color = highlight
+	if primary and not disabled:
+		box.accent_left_color = ACCENT
+		box.accent_left_width = 3.0
+	if disabled:
+		box.shadow_size = 0.0
+		box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Runder Icon-Button (30 px). Radius = halbe Kantenlänge.
+static func icon_button_box(radius: float = 15.0, hover: bool = false, active: bool = false) -> GlassStyleBox:
+	var fill := ICON_HOVER_BG if (hover or active) else ICON_BG
+	var box := make_box(fill, fill, FOCUS_BLUE if (hover or active) else ICON_BORDER, radius)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Kleine Tasten-Kapsel (Hotkey 1/2/3 in den Baukarten).
+static func keycap_box() -> GlassStyleBox:
+	var box := make_box(KEYCAP_BG, KEYCAP_BG, KEYCAP_BORDER, 5.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Toast-Meldung (unten mittig).
+static func toast_box() -> GlassStyleBox:
+	var box := make_box(TOAST_BG, TOAST_BG, OVERLAY_BORDER, 9.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## End-Overlay-Kasten ("Echo Base hält!" / "Echo Base gefallen").
+static func overlay_box() -> GlassStyleBox:
+	var box := make_box(OVERLAY_BG, OVERLAY_BG, OVERLAY_BORDER, 14.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
+	box.shadow_size = 26.0
+	box.shadow_offset = Vector2(0.0, 14.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Tastatur-Fokusrahmen (helle blaue Linie, transparent gefüllt).
+static func focus_box(radius: float = 10.0) -> GlassStyleBox:
+	var box := make_box(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), FOCUS_RING, radius, 2.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.glow_color = Color(142.0 / 255.0, 210.0 / 255.0, 1.0, 0.35)
+	box.glow_size = 4.0
+	return box
+
+
+# --- Text und Buttons ---------------------------------------------------------
+
+## Erstellt ein Label mit den Original-Schriftwerten (Größen in Pixeln wie im alten CSS).
+static func label(text: String, size: int = 13, color: Color = TEXT, weight: int = 400, display: bool = false, uppercase: bool = false, letter_spacing: float = 0.0) -> Label:
+	var node := Label.new()
+	node.text = text.to_upper() if uppercase else text
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.add_theme_font_size_override("font_size", size)
+	node.add_theme_color_override("font_color", color)
+	var base_font := display_font(weight) if display else body_font(weight)
+	if letter_spacing > 0.0:
+		node.add_theme_font_override("font", spaced(base_font, letter_spacing))
+	else:
+		node.add_theme_font_override("font", base_font)
+	return node
+
+
+## Kleine Überschrift in Großbuchstaben (".eyebrow" / ".dockHead h2").
+static func eyebrow(text: String, color: Color = EYEBROW) -> Label:
+	return label(text, 11, color, 700, false, true, 1.1)
+
+
+## Weist einem nativen Button die Glas-StyleBoxen und Textfarben zu.
+static func apply_button(button: Button, normal: StyleBox, hover: StyleBox, pressed: StyleBox, disabled: StyleBox, font_color: Color, font_size: int = 13, weight: int = 600, display: bool = false, hover_font_color: Variant = null, pressed_font_color: Variant = null, disabled_font_color: Variant = null, focus_radius: float = 10.0) -> void:
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("disabled", disabled)
+	button.add_theme_stylebox_override("focus", focus_box(focus_radius))
+	button.add_theme_font_override("font", display_font(weight) if display else body_font(weight))
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_color_override("font_color", font_color)
+	button.add_theme_color_override("font_hover_color", font_color if hover_font_color == null else hover_font_color)
+	button.add_theme_color_override("font_pressed_color", font_color if pressed_font_color == null else pressed_font_color)
+	button.add_theme_color_override("font_hover_pressed_color", font_color if pressed_font_color == null else pressed_font_color)
+	button.add_theme_color_override("font_focus_color", font_color)
+	button.add_theme_color_override("font_disabled_color", Color("#7c8fa3") if disabled_font_color == null else disabled_font_color)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+# --- Weitere StyleBox-Bausteine (HUD-Details, Einstellungen) -------------------
+
+## Tempo-Buttons im Wellen-Dock (1x–4x).
+static func speed_button_box(active: bool = false, hover: bool = false) -> GlassStyleBox:
+	var bg := SPEED_BG
+	var border := SPEED_BORDER
+	if active:
+		bg = SPEED_ACTIVE_BG
+		border = SPEED_ACTIVE_BORDER
+	elif hover:
+		bg = SPEED_HOVER_BG
+		border = FOCUS_BLUE
+	var box := make_box(bg, bg, border, 7.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Autostart-Button im Wellen-Dock (an/aus).
+static func auto_button_box(on: bool = false, hover: bool = false) -> GlassStyleBox:
+	var bg := SPEED_BG
+	var border := SPEED_BORDER
+	if on:
+		bg = AUTO_ON_BG
+		border = AUTO_ON_BORDER
+	if hover:
+		bg = SPEED_HOVER_BG if not on else Color("#254633")
+		border = FOCUS_BLUE
+	var box := make_box(bg, bg, border, 7.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Tab-Button im Einstellungsfenster.
+static func tab_button_box(active: bool = false, hover: bool = false) -> GlassStyleBox:
+	var box: GlassStyleBox
+	if active:
+		box = make_box(TAB_ACTIVE_TOP, TAB_ACTIVE_BOTTOM, TAB_ACTIVE_BORDER, 9.0)
+		box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	elif hover:
+		box = make_box(TAB_HOVER_BG, TAB_HOVER_BG, Color(0.0, 0.0, 0.0, 0.0), 9.0)
+		box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	else:
+		box = make_box(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 9.0)
+		box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Auswahlfeld (OptionButton) in den Einstellungen.
+static func select_box(hover: bool = false) -> GlassStyleBox:
+	var box := make_box(SELECT_BG, SELECT_BG, FOCUS_BLUE if hover else SELECT_BORDER, 8.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Tastenfeld in der Tastenbelegung (normal / Hover / Aufnahme).
+static func keybind_box(capturing: bool = false, hover: bool = false) -> GlassStyleBox:
+	var bg := KEYBIND_BG
+	var border := KEYBIND_BORDER
+	if capturing:
+		bg = CAPTURE_BG
+		border = ACCENT
+	elif hover:
+		bg = KEYBIND_HOVER_BG
+		border = FOCUS_BLUE
+	var box := make_box(bg, bg, border, 8.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	if capturing:
+		box.glow_color = Color(245.0 / 255.0, 209.0 / 255.0, 66.0 / 255.0, 0.35)
+		box.glow_size = 4.0
+	return box
+
+
+## Status-Badge oben mittig (Phasen-Hinweis).
+static func badge_box() -> GlassStyleBox:
+	var box := make_box(BADGE_BG, BADGE_BG, Color(0.0, 0.0, 0.0, 0.0), 16.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Pause-Badge oben mittig.
+static func pause_badge_box() -> GlassStyleBox:
+	var box := make_box(PAUSE_BADGE_BG, PAUSE_BADGE_BG, PAUSE_BADGE_BORDER, 16.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Hinweis-Pille unten mittig.
+static func hint_pill_box() -> GlassStyleBox:
+	var box := make_box(HINT_PILL_BG, HINT_PILL_BG, HINT_PILL_BORDER, 16.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Roter Hinweiskasten in den Einstellungen ("Aktuelle Schlacht verlassen").
+static func return_box() -> GlassStyleBox:
+	var box := make_box(RETURN_BOX_BG, RETURN_BOX_BG, RETURN_BOX_BORDER, 12.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Bestätigungsdialog (CanvasLayer 70).
+static func confirm_box() -> GlassStyleBox:
+	var box := make_box(CONFIRM_TOP, CONFIRM_BOTTOM, CONFIRM_BORDER, 14.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	box.shadow_size = 28.0
+	box.shadow_offset = Vector2(0.0, 14.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	return box
+
+
+## Boss-Leisten-Kasten (AT-AT).
+static func boss_box() -> GlassStyleBox:
+	var box := make_box(Color(10.0 / 255.0, 17.0 / 255.0, 28.0 / 255.0, 0.90), Color(8.0 / 255.0, 14.0 / 255.0, 24.0 / 255.0, 0.92), DOCK_BORDER, 12.0)
+	box.shadow_color = DOCK_SHADOW
+	box.shadow_size = 14.0
+	box.shadow_offset = Vector2(0.0, 6.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.06)
+	return box
+
+
+# --- Texturen (rund gezeichnet) ------------------------------------------------
+
+## Runde Textur (Schalter, Slider-Knopf). Wird gecacht.
+static func circle_texture(diameter: int, fill: Color, border: Color, border_width: float = 0.0) -> ImageTexture:
+	var key := "%d:%s:%s:%.2f" % [diameter, fill.to_html(), border.to_html(), border_width]
+	if _circle_textures.has(key):
+		return _circle_textures[key]
+	var size := Vector2i(diameter, diameter)
+	var image := Image.create(diameter, diameter, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var radius := float(diameter) * 0.5
+	var inner := radius - border_width
+	for y in diameter:
+		for x in diameter:
+			var distance := Vector2(float(x) + 0.5 - radius, float(y) + 0.5 - radius).length()
+			var alpha := clampf(radius - distance + 0.5, 0.0, 1.0)
+			if alpha <= 0.0:
+				continue
+			var color := fill
+			if border_width > 0.0 and distance > inner - 0.5:
+				var edge := clampf(distance - inner + 0.5, 0.0, 1.0)
+				color = fill.lerp(border, edge)
+			color.a *= alpha
+			image.set_pixel(x, y, color)
+	var texture := ImageTexture.create_from_image(image)
+	_circle_textures[key] = texture
+	return texture
+
+
+## Knopf des Schiebereglers (CSS: 16 px, Füllung #eaf6ff, Rand 2 px #58c7ff).
+static func grabber_texture(highlight: bool = false) -> ImageTexture:
+	var fill := Color("#f4fbff") if highlight else Color("#eaf6ff")
+	var border := Color("#9adcff") if highlight else Color("#58c7ff")
+	return circle_texture(16, fill, border, 2.0)
+
+
+# --- Hilfs-Controls ------------------------------------------------------------
+
+## RichTextLabel mit Standard-Schriften des Spiels (BBCode, feste Breite durch Eltern).
+static func rich_label(text: String, size: int = 12, color: Color = TEXT_SOFT, line_separation: int = 3) -> RichTextLabel:
+	var node := RichTextLabel.new()
+	node.bbcode_enabled = true
+	node.fit_content = true
+	node.scroll_active = false
+	node.selection_enabled = false
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	node.add_theme_font_override("normal_font", body_font(400))
+	node.add_theme_font_override("bold_font", body_font(700))
+	node.add_theme_font_size_override("normal_font_size", size)
+	node.add_theme_font_size_override("bold_font_size", size)
+	node.add_theme_color_override("default_color", color)
+	node.add_theme_constant_override("line_separation", line_separation)
+	node.text = text
+	return node
+
+
+## Setzt einem RichTextLabel eigene Schriftgröße für fett/kursiv.
+static func rich_label_sizes(node: RichTextLabel, normal_size: int, bold_size: int) -> void:
+	node.add_theme_font_size_override("normal_font_size", normal_size)
+	node.add_theme_font_size_override("bold_font_size", bold_size)

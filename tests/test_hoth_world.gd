@@ -1,0 +1,339 @@
+extends TestCase
+## Tests der Hoth-Welt (Schritt 3): Terrain, Instancing, Echo Base, Sternenzerstörer,
+## Himmel/Sonne/SSAO, Partikel, Snowspeeder, Leuchtfeuer und Einstellungen.
+
+const MAIN_SCENE := preload("res://scenes/main.tscn")
+const TEST_SETTINGS_PATH := "user://test_hoth_world_settings.cfg"
+
+var _game: Game
+
+
+func before_each() -> void:
+	OS.set_environment("EB_SETTINGS_PATH", TEST_SETTINGS_PATH)
+	if FileAccess.file_exists(TEST_SETTINGS_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS_PATH))
+	_game = MAIN_SCENE.instantiate() as Game
+	root.add_child(_game)
+
+
+func after_each() -> void:
+	root.remove_child(_game)
+	_game.free()
+	Engine.time_scale = 1.0
+	Engine.max_fps = 0
+	GameSettings.release_actions()
+	if FileAccess.file_exists(TEST_SETTINGS_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS_PATH))
+	OS.set_environment("EB_SETTINGS_PATH", "")
+
+
+func _begin_battle() -> void:
+	_game.start_new_game()
+	_game.main_menu.close_instant()
+
+
+# --- Welt und Spielvertrag -----------------------------------------------------
+
+func test_world_keeps_path_spots_and_flat_ground() -> void:
+	var map := _game.map
+	check_not_null(map)
+	check_eq(map.get_spawn_position(), HothWorld.WAYPOINTS[0], "Startpunkt bleibt am linken Pfadeingang")
+	check(map.path.curve.get_baked_length() > 40.0)
+	check_eq(map.build_spots.size(), 6, "sechs Bauplätze wie bisher")
+	check_almost_eq(map.build_spots[0].global_position.x, -10.5, 0.001)
+	check_almost_eq(map.build_spots[5].global_position.z, 5.6, 0.001)
+	var terrain := map.get_terrain()
+	check_not_null(terrain)
+	# Spielfeld, Bauplätze und Echo Base stehen auf ebenem Boden (y = 0).
+	for spot in map.build_spots:
+		check_almost_eq(terrain.height_at(spot.global_position.x, spot.global_position.z), 0.0, 0.0001, "Bauplatz steht auf flachem Schnee")
+	check_almost_eq(terrain.height_at(0.0, 0.0), 0.0, 0.0001)
+	check_almost_eq(terrain.height_at(20.0, 6.0), 0.0, 0.0001, "Echo-Base-Bereich ist eben")
+	# Außerhalb des Spielfelds steigt das Gelände zu Schneewehen und Hügeln an.
+	check(terrain.height_at(-75.0, 0.0) > 2.0, "Hügel außerhalb des Spielfelds")
+	check(terrain.height_at(0.0, 70.0) > 2.0, "Hügel südlich")
+	check(terrain.height_at(-26.0, 22.0) < 2.5, "sanfte Schwelle direkt am Spielfeld (Kamera bleibt frei)")
+	# Der Pfad liegt auf der Höhe, auf der die Gegner laufen (PATH_Y = 0.08) nahe am Boden.
+	for point in HothWorld.WAYPOINTS:
+		check_almost_eq(terrain.height_at(point.x, point.z), 0.0, 0.0001)
+
+
+func test_terrain_has_mountains_drifts_rocks_and_ice_clusters() -> void:
+	var terrain := _game.map.get_terrain()
+	check_not_null(terrain.get_node_or_null("SnowTerrain"))
+	check_not_null(terrain.get_node_or_null("MountainRing"))
+	var snow_mesh := terrain.get_node("SnowTerrain") as MeshInstance3D
+	check(snow_mesh.mesh is ArrayMesh)
+	check(snow_mesh.mesh.surface_get_material(0) is ShaderMaterial, "Schnee nutzt das Hoth-Schnee-Shader")
+	var mountain := terrain.get_node("MountainRing") as MeshInstance3D
+	var mountain_verts := (mountain.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	check(mountain_verts.size() > 1500, "Eisgebirgsring hat genügend Geometrie")
+	var max_mountain_y := -INF
+	var min_radius := INF
+	for v in mountain_verts:
+		max_mountain_y = maxf(max_mountain_y, v.y)
+		min_radius = minf(min_radius, Vector2(v.x - HothTerrain.BASIN_CENTER.x, v.z - HothTerrain.BASIN_CENTER.y).length())
+	check(max_mountain_y > 25.0, "Eisberge ragen deutlich auf")
+	check(min_radius < 100.0, "Gebirgsring beginnt am Beckenrand")
+
+	check(terrain.get_drift_instance_count() >= 45, "viele Schneeverwehungen")
+	check(terrain.get_rock_instance_count() >= 50, "viele Schneefelsen")
+	check(terrain.get_shard_instance_count() >= 60, "viele Eissplitter")
+
+	var drifts := terrain.get_node("SnowDrifts") as MultiMeshInstance3D
+	check_not_null(drifts)
+	check_eq(drifts.multimesh.instance_count, terrain.get_drift_instance_count())
+	check_not_null(drifts.multimesh.mesh)
+	check(drifts.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "Verwehungen werfen weiche Schatten")
+	var rocks := terrain.get_node("SnowRocks") as MultiMeshInstance3D
+	check_eq(rocks.multimesh.instance_count, terrain.get_rock_instance_count())
+	check(rocks.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	check(rocks.visibility_range_end > 0.0, "Felsen nutzen Sichtweiten-LOD")
+	var ice := terrain.get_node("IceClusters") as MultiMeshInstance3D
+	check_eq(ice.multimesh.instance_count, terrain.get_shard_instance_count())
+	check(ice.multimesh.mesh.surface_get_material(0) is ShaderMaterial, "Eis nutzt das Eis-Shader")
+	check(ice.visibility_range_end > 0.0, "Eissplitter nutzen Sichtweiten-LOD")
+	# MultiMesh: alle drei Requisitengruppen kommen mit je einem Zeichenaufruf aus.
+	check(drifts.multimesh.instance_count > 40 and rocks.multimesh.instance_count > 50, "Instancing aktiv")
+
+
+# --- Echo Base ------------------------------------------------------------------
+
+func test_echo_base_has_generator_radar_dish_flag_and_sign() -> void:
+	var base := _game.map.get_echo_base()
+	check_not_null(base)
+	check_almost_eq(base.global_position.x, HothWorld.ECHO_BASE_POSITION.x, 0.001)
+	check_not_null(base.get_generator_node(), "Schildgenerator vorhanden")
+	check_not_null(base.get_node_or_null("RadarAssembly/RadarPivot/DishRig/RadarDish"), "Radarschüssel vorhanden")
+	check_not_null(base.get_node_or_null("SmallRadar"), "zweite kleine Schüssel vorhanden")
+	check_not_null(base.get_node_or_null("AntennaMast/Beacon"), "Antennenmast mit Warnlicht")
+	check_not_null(base.get_node_or_null("GeneratorYard"), "Generatorenhof")
+	var flag := base.get_flag_mesh()
+	check_not_null(flag, "Fahne vorhanden")
+	check(flag.mesh is ArrayMesh)
+	check(flag.material_override is ShaderMaterial, "Fahne weht im Fahnen-Shader")
+	var sign_label := base.get_node_or_null("BaseSign") as Label3D
+	check_not_null(sign_label)
+	check_eq(sign_label.text, "ECHO BASE")
+	var mesh_count := 0
+	for child in base.get_children():
+		if child is MeshInstance3D or child is Node3D:
+			mesh_count += 1
+	check(mesh_count >= 20, "Echo Base besteht aus vielen Bauteilen")
+
+
+func test_echo_base_animates_radar_generator_and_beacon() -> void:
+	var base := _game.map.get_echo_base()
+	var pivot := base.get_radar_pivot()
+	check_not_null(pivot)
+	var yaw_before := pivot.rotation.y
+	base._process(0.5)
+	base._process(0.5)
+	check(absf(pivot.rotation.y - yaw_before) > 0.3, "Radarschüssel dreht sich")
+	var gen := base.get_generator_node()
+	check_not_null(gen)
+	var glow_mesh := gen.get_node("GenCoil0") as MeshInstance3D
+	var glow_mat := glow_mesh.material_override as StandardMaterial3D
+	var energy_a := glow_mat.emission_energy_multiplier
+	base._process(0.35)
+	var energy_b := glow_mat.emission_energy_multiplier
+	check(absf(energy_a - energy_b) > 0.05, "Schildgenerator pulsiert")
+	var beacon := base.get_node("AntennaMast/Beacon") as MeshInstance3D
+	var beacon_mat := beacon.material_override as StandardMaterial3D
+	var beacon_a := beacon_mat.emission_energy_multiplier
+	base._process(0.3)
+	var beacon_b := beacon_mat.emission_energy_multiplier
+	check(absf(beacon_a - beacon_b) > 0.1, "Warnlicht blinkt")
+
+
+# --- Himmel, Sonne, Beleuchtung ---------------------------------------------------
+
+func test_sun_disc_is_visible_in_default_gameplay_view() -> void:
+	_begin_battle()
+	_game.camera.complete_transition()
+	var env_node := _game.get_node("WorldEnvironment") as HothEnvironment
+	var sun_dir: Vector3 = env_node.get_sky_material().get_shader_parameter("sun_dir")
+	var cam := _game.camera
+	var point := cam.global_position + sun_dir * 500.0
+	check(not cam.is_position_behind(point), "Sonne liegt vor der Kamera")
+	var local := cam.global_transform.affine_inverse() * point
+	check(local.z < 0.0)
+	var half_h := tan(deg_to_rad(cam.fov) * 0.5) * (-local.z)
+	var aspect := 16.0 / 9.0
+	var ndc_x: float = local.x / (half_h * aspect)
+	var ndc_y: float = local.y / half_h
+	check(ndc_x > 0.05 and ndc_x < 0.75, "Sonne steht rechts der Bildmitte im freien Himmel")
+	check(ndc_y > 0.55 and ndc_y < 0.97, "Sonne steht oben im Bild und ist vollständig sichtbar")
+	# Der Gebirgspass senkt Hügel und Ring in Sonnenrichtung ab.
+	var terrain := _game.map.get_terrain()
+	var ref := HothTerrain.SUN_VIEW_REF
+	var az := HothTerrain.SUN_AZIMUTH
+	var pass_h := terrain.height_at(ref.x + sin(az) * 118.0, ref.y - cos(az) * 118.0)
+	var side_h := terrain.height_at(ref.x - sin(0.34) * 118.0, ref.y - cos(0.34) * 118.0)
+	check(pass_h < side_h * 0.45, "Gelände im Sonnenpass ist deutlich niedriger als daneben")
+
+
+func test_sky_sun_shadows_ssao_and_fog_are_configured() -> void:
+	var env_node := _game.get_node("WorldEnvironment") as HothEnvironment
+	check_not_null(env_node)
+	var env := env_node.environment
+	check_not_null(env)
+	check_eq(env.background_mode, Environment.BG_SKY)
+	check(env.sky != null)
+	var sky_mat := env.sky.sky_material as ShaderMaterial
+	check_not_null(sky_mat)
+	check(sky_mat.shader.resource_path.ends_with("hoth_sky.gdshader"))
+	var sun_dir: Vector3 = sky_mat.get_shader_parameter("sun_dir")
+	check_almost_eq(sun_dir.length(), 1.0, 0.001, "Sonnenrichtung ist normiert")
+	check(sun_dir.z < -0.9 and sun_dir.x > 0.2, "Sichtbare Sonne steht im Norden, leicht rechts")
+	check(sun_dir.y > 0.05 and sun_dir.y < 0.12, "Sichtbare Sonne steht tief über dem Horizont im Gebirgspass")
+	check(env.ssao_enabled, "Ambient Occlusion (SSAO) ist aktiv")
+	check(env.ssao_radius > 0.5 and env.ssao_intensity > 0.5)
+	check(env.glow_enabled)
+	check(env.fog_enabled)
+	check(env.fog_density > 0.0)
+	check(env.tonemap_mode == Environment.TONE_MAPPER_ACES)
+
+	var sun := _game.sun
+	check_not_null(sun)
+	check(sun.shadow_enabled, "Sonne wirft Schatten")
+	check(sun.light_energy > 1.2)
+	check_eq(sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
+	check(sun.directional_shadow_max_distance >= 80.0)
+	check(sun.shadow_blur > 1.0, "weiche Schatten")
+	var sun_to_light := sun.global_transform.basis.z.normalized()
+	check(sun_to_light.dot(HothEnvironment.SUN_DIRECTION.normalized()) > 0.99, "Lichtrichtung folgt der Sonnenrichtung")
+	check(sun_to_light.y > sun_dir.y + 0.2 and sun_to_light.x > 0.1, "Licht steht höher als die Scheibe, gleiche Seite")
+	var fill := _game.get_node_or_null("SkyFill") as DirectionalLight3D
+	check_not_null(fill, "kühles Fülllicht")
+	check(not fill.shadow_enabled)
+	check(fill.light_energy > 0.2 and fill.light_color.b > fill.light_color.r)
+
+
+func test_star_destroyer_is_a_detailed_3d_silhouette_in_the_sky() -> void:
+	var ship := _game.map.get_star_destroyer()
+	check_not_null(ship)
+	var dist := ship.global_position.length()
+	check(dist > 400.0, "Sternenzerstörer steht weit im Hintergrund")
+	check(ship.global_position.y > 40.0, "am Himmel über dem Horizont")
+	check_not_null(ship.get_node_or_null("Hull"))
+	check_not_null(ship.get_node_or_null("Superstructure"))
+	check_not_null(ship.get_node_or_null("Greebles"))
+	check_not_null(ship.get_node_or_null("Windows"))
+	check_not_null(ship.get_node_or_null("Engines"))
+	var engines := ship.get_node("Engines")
+	check(engines.get_child_count() >= 3, "drei Triebwerke")
+	var hull := ship.get_node("Hull") as MeshInstance3D
+	var hull_mesh := hull.mesh as ArrayMesh
+	var verts := hull_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	check(verts.size() > 120, "Rumpf besteht aus mehreren Facetten")
+	var hull_mat := hull_mesh.surface_get_material(0) as StandardMaterial3D
+	check_not_null(hull_mat)
+	check(hull_mat.disable_fog, "Silhouette bleibt trotz Dunst klar sichtbar")
+	# Die Nase zeigt quer über den Himmel (nicht direkt auf die Kamera).
+	var nose_dir := ship.global_transform.basis.x.normalized()
+	check(absf(nose_dir.x) > 0.6, "Schiff liegt quer im Himmel")
+
+
+# --- Pfad, Leuchtfeuer, Snowspeeder, Partikel -----------------------------------
+
+func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
+	var map := _game.map
+	var visual := map.get_node_or_null("PathVisual")
+	check_not_null(visual)
+	check_not_null(visual.get_node_or_null("IceRoad"))
+	check_not_null(visual.get_node_or_null("IceSheen"))
+	check_not_null(visual.get_node_or_null("SnowBank-1"))
+	check_not_null(visual.get_node_or_null("SnowBank+1"))
+	check_eq(map.get_beacon_count(), 6, "sechs Leuchtfeuer an den Pfadecken")
+	check_not_null(map.get_node_or_null("Beacons/Beacon1"))
+	check_not_null(map.get_node_or_null("Beacons/Beacon6"))
+	check_not_null(map.get_node_or_null("EntryPosts/EntryPost0"))
+	check_not_null(map.get_node_or_null("EntryPosts/EntryPost1"))
+	var lamp := map.get_node("Beacons/Beacon1/Lamp") as MeshInstance3D
+	var lamp_mat := lamp.material_override as StandardMaterial3D
+	check(lamp_mat.emission_enabled)
+	var before := lamp_mat.emission_energy_multiplier
+	map._process(0.4)
+	check(absf(lamp_mat.emission_energy_multiplier - before) > 0.05, "Leuchtfeuer pulsieren")
+
+	check_eq(map.speeders.size(), 2, "zwei Snowspeeder kreisen")
+	var s1 := map.speeders[0]
+	var p_before := s1.global_position
+	s1._process(1.0)
+	check(s1.global_position.distance_to(p_before) > 1.0, "Snowspeeder bewegen sich")
+	check(s1.global_position.y > 8.0, "Snowspeeder fliegen über der Karte")
+
+
+func test_weather_particles_follow_snow_and_quality_settings() -> void:
+	var weather := _game.map.get_weather()
+	check_not_null(weather)
+	var snow := weather.get_snow_particles()
+	var dust := weather.get_dust_particles()
+	check_not_null(snow)
+	check_not_null(dust)
+	check_eq(weather.get_active_snow_count(), 400, "Normal: 400 Schneeflocken in 3D")
+	check(snow.emitting and snow.visible)
+	check(weather.get_active_dust_count() > 0, "feiner Eiskristallstaub")
+	check(dust.emitting and dust.visible)
+	check(snow.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+	# Einstellung Schneefall "Aus": keine 3D-Partikel mehr.
+	_game.open_settings()
+	var panel := _game.settings_panel
+	var snow_select := panel.get_select("snow")
+	snow_select.select(0)
+	snow_select.item_selected.emit(0)
+	panel.press_apply()
+	check_eq(weather.get_active_snow_count(), 0)
+	check(not snow.visible and not snow.emitting)
+	check(not dust.visible)
+	check_eq(_game.snow.get_flake_count(), 0, "auch das 2D-Overlay bleibt aus")
+
+	# Wieder Normal + Grafikqualität Niedrig: weniger Partikel, kein SSAO, keine Schatten.
+	_game.open_settings()
+	panel = _game.settings_panel
+	var snow_again := panel.get_select("snow")
+	snow_again.select(2)
+	snow_again.item_selected.emit(2)
+	var quality := panel.get_select("quality")
+	quality.select(2)
+	quality.item_selected.emit(2)
+	panel.press_apply()
+	check_eq(weather.get_active_snow_count(), 220, "Normal (400) mal Faktor 0,55 bei niedriger Qualität")
+	check(snow.visible and snow.emitting)
+	var env := (_game.get_node("WorldEnvironment") as HothEnvironment).environment
+	check(not env.ssao_enabled, "Niedrige Qualität schaltet SSAO aus")
+	check(not _game.sun.shadow_enabled)
+	check(env.glow_enabled)
+
+	# Zurück auf Hoch: SSAO, Schatten und volle Partikelmenge.
+	_game.open_settings()
+	panel = _game.settings_panel
+	var q2 := panel.get_select("quality")
+	q2.select(0)
+	q2.item_selected.emit(0)
+	panel.press_apply()
+	check(env.ssao_enabled)
+	check(_game.sun.shadow_enabled)
+	check_eq(weather.get_active_snow_count(), 400)
+
+
+# --- Zusammenspiel mit dem Spiel ------------------------------------------------
+
+func test_battle_starts_with_camera_zoom_to_gameplay_and_world_stays_interactive() -> void:
+	check(_game.camera.is_menu_pose(), "Hauptmenü zeigt die Panoramapose")
+	_begin_battle()
+	check(_game.camera.is_transitioning(), "Beim Start fliegt die Kamera in den Standardblick")
+	_game.camera.complete_transition()
+	check_almost_eq(_game.camera.global_position.y, CameraRig.HOME_FOCUS.y + CameraRig.HOME_DISTANCE * sin(CameraRig.HOME_PITCH), 0.01)
+	var spot := _game.map.build_spots[0]
+	_game.hud.get_card("blaster").pressed.emit()
+	_game.select_spot(spot)
+	check(_game.try_build_selected_tower(), "Bauen funktioniert auf der Hoth-Welt")
+	check(spot.is_occupied())
+	check_eq(_game.economy.resources, 140)
+	# Rückkehr ins Hauptmenü fährt die Panoramakamera wieder an.
+	_game._return_to_menu()
+	check(_game.camera.is_menu_pose())
+	check(_game.camera.is_transitioning() or _game.camera.global_position.y < 15.0)

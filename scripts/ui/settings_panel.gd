@@ -1,0 +1,947 @@
+class_name SettingsPanel
+extends CanvasLayer
+## Einstellungsfenster im Design des alten Spiels (930 x 770, Tabs links, Inhalt rechts,
+## Fußleiste mit Standardwerte / Abbrechen / Übernehmen). Arbeitet mit einem Entwurf:
+## Sound-Regler wirken sofort zur Vorschau, "Übernehmen" meldet den Entwurf an Game,
+## "Abbrechen" verwirft ihn. Die Tastenaufnahme nutzt dieselben Regeln wie das Original.
+
+signal applied(next: Dictionary)
+signal cancelled
+signal return_to_menu_requested
+
+const PANEL_W := 930.0
+const PANEL_H := 770.0
+const TABS_WIDTH := 204.0
+
+const TABS := [
+	{"id": "graphics", "icon": "◐", "label": "Grafik"},
+	{"id": "sound", "icon": "♪", "label": "Sound"},
+	{"id": "keys", "icon": "⌨", "label": "Tastenbelegung"},
+	{"id": "gameplay", "icon": "✦", "label": "Spiel"},
+]
+
+const OPTION_SETS := {
+	"resolution": {
+		"labels": ["1280 × 720", "1360 × 860", "1440 × 900", "1600 × 900", "1920 × 1080", "2560 × 1440"],
+		"values": ["1280x720", "1360x860", "1440x900", "1600x900", "1920x1080", "2560x1440"],
+	},
+	"display_mode": {"labels": ["Fenster", "Randloses Fenster", "Vollbild"], "values": ["window", "borderless", "full"]},
+	"quality": {"labels": ["Hoch", "Mittel", "Niedrig"], "values": ["high", "medium", "low"]},
+	"fps_limit": {"labels": ["Unbegrenzt", "120 fps", "60 fps", "30 fps"], "values": [0, 120, 60, 30]},
+	"snow": {"labels": ["Aus", "Wenig", "Normal", "Viel"], "values": ["off", "low", "normal", "high"]},
+}
+
+const SWITCH_SECTION := {
+	"mute": "sound",
+	"camera_inertia": "gameplay",
+	"auto_start_new": "gameplay",
+	"pause_on_blur": "gameplay",
+	"show_all_hp": "gameplay",
+}
+
+const MSG_RETURN_CONFIRM := "Die laufende Schlacht geht verloren und wird nicht gespeichert. Zum Hauptmenü zurückkehren?"
+
+var _settings: GameSettings = null
+var _draft: Dictionary = {}
+var _open: bool = false
+var _from_menu: bool = true
+var _active_tab: String = ""
+var _capturing_action: String = ""
+var _tween: Tween = null
+
+var _root: Control
+var _panel: PanelContainer
+var _context_label: Label
+var _close_button: Button
+var _scroll: ScrollContainer
+var _notice_label: Label
+var _reset_button: Button
+var _cancel_button: Button
+var _apply_button: Button
+var _tab_buttons: Dictionary = {}
+var _tab_panes: Dictionary = {}
+
+var _selects: Dictionary = {}
+var _sliders: Dictionary = {}
+var _switches: Dictionary = {}
+
+var _key_buttons: Dictionary = {}
+var _conflict_label: Label
+var _keys_reset_button: Button
+
+var _return_margin: MarginContainer
+var _return_button: Button
+var _confirm: ConfirmDialog
+
+
+func _ready() -> void:
+	layer = 60
+	_build()
+	_root.visible = false
+
+
+# --- Öffentliche Steuerung ----------------------------------------------------
+
+func open(settings: GameSettings, from_menu: bool, in_game: bool) -> void:
+	if not is_inside_tree():
+		return
+	_settings = settings
+	_draft = settings.data.duplicate(true)
+	_from_menu = from_menu
+	_capturing_action = ""
+	_context_label.text = "Hauptmenü" if from_menu else "Laufende Schlacht · pausiert"
+	_return_margin.visible = in_game and not from_menu
+	_set_notice("")
+	_set_conflict("", false)
+	_fill_ui()
+	select_tab("graphics")
+	_confirm.close()
+	_open = true
+	_root.visible = true
+	_layout_panel()
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_root.modulate.a = 0.0
+	_panel.pivot_offset = _panel.custom_minimum_size * 0.5
+	_panel.scale = Vector2(0.992, 0.992)
+	if is_inside_tree():
+		_tween = create_tween()
+		_tween.set_ignore_time_scale(true)
+		_tween.set_parallel(true)
+		_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_tween.tween_property(_root, "modulate:a", 1.0, 0.16)
+		_tween.tween_property(_panel, "scale", Vector2.ONE, 0.16)
+		_close_button.grab_focus.call_deferred()
+	else:
+		_root.modulate.a = 1.0
+		_panel.scale = Vector2.ONE
+
+
+func close() -> void:
+	if not _open:
+		return
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_capturing_action = ""
+	_confirm.close()
+	_open = false
+	_root.visible = false
+	_root.modulate.a = 1.0
+	_panel.scale = Vector2.ONE
+
+
+func is_open() -> bool:
+	return _open
+
+
+func get_draft() -> Dictionary:
+	return _draft
+
+
+# --- Getter für Tests ---------------------------------------------------------
+
+func get_active_tab() -> String:
+	return _active_tab
+
+
+func get_context_text() -> String:
+	return _context_label.text
+
+
+func get_notice_text() -> String:
+	return _notice_label.text
+
+
+func get_conflict_text() -> String:
+	return _conflict_label.text
+
+
+func is_return_box_visible() -> bool:
+	return _return_margin.visible
+
+
+func get_select(key: String) -> OptionButton:
+	var entry: Dictionary = _selects.get(key, {})
+	return entry.get("control", null)
+
+
+func get_slider(key: String) -> HSlider:
+	var entry: Dictionary = _sliders.get(key, {})
+	return entry.get("control", null)
+
+
+func get_slider_value_text(key: String) -> String:
+	var entry: Dictionary = _sliders.get(key, {})
+	var label: Label = entry.get("value_label", null)
+	return label.text if label != null else ""
+
+
+func get_switch(key: String) -> SwitchButton:
+	return _switches.get(key, null)
+
+
+func get_key_button(action_id: String) -> Button:
+	return _key_buttons.get(action_id, null)
+
+
+func get_confirm() -> ConfirmDialog:
+	return _confirm
+
+
+func get_tab_button(id: String) -> Button:
+	var entry: Dictionary = _tab_buttons.get(id, {})
+	return entry.get("button", null)
+
+
+func is_pane_visible(id: String) -> bool:
+	var pane: Control = _tab_panes.get(id, null)
+	return pane != null and pane.visible
+
+
+# --- Aktionen (auch für Tests) ------------------------------------------------
+
+func select_tab(id: String) -> void:
+	if not _tab_panes.has(id):
+		return
+	if _capturing_action != "":
+		_cancel_key_capture()
+	_active_tab = id
+	for tab_id in _tab_buttons:
+		_style_tab(tab_id, tab_id == id)
+	for pane_id in _tab_panes:
+		_tab_panes[pane_id].visible = pane_id == id
+	if _scroll != null:
+		_scroll.scroll_vertical = 0
+
+
+func press_apply() -> void:
+	_on_apply_pressed()
+
+
+func press_cancel() -> void:
+	_on_cancel_pressed()
+
+
+func press_reset() -> void:
+	_on_reset_pressed()
+
+
+func press_return_to_menu() -> void:
+	if _return_button != null and not _return_button.disabled:
+		_return_button.pressed.emit()
+
+
+func press_reset_keys() -> void:
+	_reset_keys_defaults()
+
+
+func start_key_capture(action_id: String) -> void:
+	_start_key_capture(action_id)
+
+
+func press_key_for_capture(keycode: int) -> void:
+	var event := InputEventKey.new()
+	event.keycode = keycode as Key
+	event.pressed = true
+	_input(event)
+
+
+func cancel_key_capture() -> void:
+	_cancel_key_capture()
+
+
+func get_capturing_action() -> String:
+	return _capturing_action
+
+
+# --- Aufbau -------------------------------------------------------------------
+
+func _build() -> void:
+	_root = Control.new()
+	_root.name = "Root"
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_root)
+	_root.resized.connect(_layout_panel)
+
+	var dim := ColorRect.new()
+	dim.color = Color(3.0 / 255.0, 8.0 / 255.0, 15.0 / 255.0, 0.64)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(center)
+
+	_panel = PanelContainer.new()
+	_panel.name = "Panel"
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_panel.add_theme_stylebox_override("panel", UIStyle.dialog_box())
+	center.add_child(_panel)
+	var panel_col := VBoxContainer.new()
+	panel_col.add_theme_constant_override("separation", 0)
+	_panel.add_child(panel_col)
+
+	# Kopf
+	var head_margin := MarginContainer.new()
+	head_margin.add_theme_constant_override("margin_left", 20)
+	head_margin.add_theme_constant_override("margin_right", 20)
+	head_margin.add_theme_constant_override("margin_top", 15)
+	head_margin.add_theme_constant_override("margin_bottom", 13)
+	panel_col.add_child(head_margin)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	head_margin.add_child(head)
+	var title_col := VBoxContainer.new()
+	title_col.add_theme_constant_override("separation", 2)
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title_col)
+	title_col.add_child(UIStyle.label("Einstellungen", 20, UIStyle.TEXT, 600, false, false, 0.2))
+	_context_label = UIStyle.label("Hauptmenü", 11, UIStyle.MUTED, 400, false, false, 0.45)
+	title_col.add_child(_context_label)
+	_close_button = _make_icon_button("✕", "Schließen (Esc)")
+	_close_button.pressed.connect(_on_cancel_pressed)
+	head.add_child(_close_button)
+
+	panel_col.add_child(_make_divider(UIStyle.DIVIDER))
+
+	# Körper: Tabs + Inhalt
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 0)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel_col.add_child(body)
+
+	var tabs_panel := PanelContainer.new()
+	tabs_panel.custom_minimum_size = Vector2(TABS_WIDTH, 0)
+	tabs_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 0.0), 11, 14, 11, 14))
+	body.add_child(tabs_panel)
+	var tabs_col := VBoxContainer.new()
+	tabs_col.add_theme_constant_override("separation", 4)
+	tabs_panel.add_child(tabs_col)
+	for tab in TABS:
+		tabs_col.add_child(_make_tab_button(str(tab["id"]), str(tab["icon"]), str(tab["label"])))
+	body.add_child(_make_vertical_divider(Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.14)))
+
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_scroll.follow_focus = true
+	body.add_child(_scroll)
+	var content_margin := MarginContainer.new()
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_margin.add_theme_constant_override("margin_left", 22)
+	content_margin.add_theme_constant_override("margin_right", 22)
+	content_margin.add_theme_constant_override("margin_top", 18)
+	content_margin.add_theme_constant_override("margin_bottom", 22)
+	_scroll.add_child(content_margin)
+	var panes_root := VBoxContainer.new()
+	panes_root.add_theme_constant_override("separation", 0)
+	panes_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_margin.add_child(panes_root)
+	_build_graphics_pane(panes_root)
+	_build_sound_pane(panes_root)
+	_build_keys_pane(panes_root)
+	_build_gameplay_pane(panes_root)
+
+	panel_col.add_child(_make_divider(UIStyle.DIVIDER))
+
+	# Fuß
+	var foot := PanelContainer.new()
+	foot.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.SETTINGS_FOOT_BG, 0.0), 20, 12, 20, 12))
+	panel_col.add_child(foot)
+	var foot_row := HBoxContainer.new()
+	foot_row.add_theme_constant_override("separation", 12)
+	foot.add_child(foot_row)
+	_reset_button = _make_btn("Standardwerte", "ghost", 16, 9, 13)
+	_reset_button.pressed.connect(_on_reset_pressed)
+	foot_row.add_child(_reset_button)
+	_notice_label = UIStyle.label("", 12, UIStyle.EYEBROW)
+	_notice_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notice_label.clip_text = true
+	foot_row.add_child(_notice_label)
+	_cancel_button = _make_btn("Abbrechen", "default", 16, 9, 13)
+	_cancel_button.pressed.connect(_on_cancel_pressed)
+	foot_row.add_child(_cancel_button)
+	_apply_button = _make_btn("Übernehmen", "primary", 16, 9, 13)
+	_apply_button.add_theme_color_override("font_color", Color.WHITE)
+	_apply_button.add_theme_color_override("font_hover_color", Color.WHITE)
+	_apply_button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	_apply_button.add_theme_color_override("font_focus_color", Color.WHITE)
+	_apply_button.pressed.connect(_on_apply_pressed)
+	foot_row.add_child(_apply_button)
+
+	_confirm = ConfirmDialog.new()
+	_confirm.name = "ConfirmReturn"
+	add_child(_confirm)
+	_confirm.confirmed.connect(func() -> void: return_to_menu_requested.emit())
+
+
+func _build_graphics_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("graphics")
+	parent.add_child(pane)
+	pane.add_child(_make_intro("Darstellung und Leistung. Auflösung und Darstellungsmodus werden direkt vom Spielfenster übernommen."))
+	_add_option_row(pane, "resolution", "Auflösung", "Fenstergröße im Fenster- und randlosen Modus.")
+	_add_option_row(pane, "display_mode", "Darstellungsmodus", "Fenster, randloses Fenster oder Vollbild.")
+	_add_option_row(pane, "quality", "Grafikqualität", "Hoch: volle Details und Auflösung. Mittel und Niedrig reduzieren Details, Schnee und Pixeldichte.")
+	_add_option_row(pane, "fps_limit", "Bildrate", "Obergrenze der Bilder pro Sekunde.")
+	_add_option_row(pane, "snow", "Schneefall", "Menge der Schneeflocken vor der Szene.")
+
+
+func _build_sound_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("sound")
+	parent.add_child(pane)
+	pane.add_child(_make_intro("Alle Klänge werden live erzeugt. Die Regler wirken sofort zur Vorschau; „Übernehmen“ speichert sie, „Abbrechen“ stellt die alten Werte wieder her."))
+	_add_slider_row(pane, "master", "Gesamtlautstärke", "Wirkung auf Musik und Effekte zusammen.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "music", "Musiklautstärke", "Ruhige Eiswüsten-Musik im Hintergrund.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "effects", "Effektlautstärke", "Türme, Explosionen, Wellen und Bedienung.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_switch_row(pane, "mute", "Ton stumm schalten", "Schaltet Musik und Effekte aus (Taste M).")
+
+
+func _build_keys_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("keys")
+	parent.add_child(pane)
+	pane.add_child(_make_intro("Klicke auf die Taste eines Befehls und drücke dann die neue Taste. Esc bricht die Aufnahme ab. Pfeiltasten bleiben zusätzlich für die Kamera belegt. Belegte Tasten werden nicht doppelt vergeben."))
+	var key_list := VBoxContainer.new()
+	key_list.add_theme_constant_override("separation", 0)
+	pane.add_child(key_list)
+	for action in GameSettings.ACTIONS:
+		key_list.add_child(_make_key_row(str(action["id"]), str(action["label"]), str(action["desc"])))
+	_conflict_label = UIStyle.label("", 12, UIStyle.SET_DESC)
+	_conflict_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_conflict_label.custom_minimum_size = Vector2(0, 17)
+	_conflict_label.add_theme_constant_override("line_spacing", 2)
+	var conflict_margin := MarginContainer.new()
+	conflict_margin.add_theme_constant_override("margin_top", 10)
+	conflict_margin.add_child(_conflict_label)
+	pane.add_child(conflict_margin)
+	var actions_margin := MarginContainer.new()
+	actions_margin.add_theme_constant_override("margin_top", 12)
+	pane.add_child(actions_margin)
+	var actions_row := HBoxContainer.new()
+	actions_row.add_theme_constant_override("separation", 8)
+	actions_margin.add_child(actions_row)
+	_keys_reset_button = _make_btn("Standardbelegung wiederherstellen", "ghost", 16, 9, 13)
+	_keys_reset_button.pressed.connect(_reset_keys_defaults)
+	actions_row.add_child(_keys_reset_button)
+
+
+func _build_gameplay_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("gameplay")
+	parent.add_child(pane)
+	pane.add_child(_make_intro("Kamera, Komfort und Spielverhalten."))
+	_add_slider_row(pane, "camera_sensitivity", "Kamera-Empfindlichkeit", "Geschwindigkeit beim Drehen und Kippen mit Maus oder Tasten.", 40.0, 180.0, 5.0, "%", "gameplay")
+	_add_switch_row(pane, "camera_inertia", "Kamera-Trägheit", "Die Kamera läuft nach dem Ziehen kurz weich nach.")
+	_add_switch_row(pane, "auto_start_new", "Autostart für neue Partien", "Startet die nächste Welle in neuen Spielen automatisch nach kurzer Pause.")
+	_add_switch_row(pane, "pause_on_blur", "Pause bei Fokusverlust", "Pausiert das Spiel, wenn das Fenster in den Hintergrund gerät.")
+	_add_switch_row(pane, "show_all_hp", "Lebensbalken immer anzeigen", "Zeigt auch bei unverletzten Gegnern einen Lebensbalken.")
+
+	_return_margin = MarginContainer.new()
+	_return_margin.add_theme_constant_override("margin_top", 18)
+	_return_margin.visible = false
+	pane.add_child(_return_margin)
+	var return_box := PanelContainer.new()
+	return_box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.return_box(), 16, 14, 16, 14))
+	_return_margin.add_child(return_box)
+	var return_row := HBoxContainer.new()
+	return_row.add_theme_constant_override("separation", 16)
+	return_box.add_child(return_row)
+	var return_text := VBoxContainer.new()
+	return_text.add_theme_constant_override("separation", 2)
+	return_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return_row.add_child(return_text)
+	return_text.add_child(UIStyle.label("Aktuelle Schlacht verlassen", 13, UIStyle.RETURN_BOX_TITLE, 600))
+	var return_desc := UIStyle.label("Die laufende Schlacht geht verloren und wird nicht gespeichert. Über „Neue Schlacht“ im Hauptmenü beginnst du von vorn.", 12, UIStyle.RETURN_BOX_TEXT)
+	return_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return_desc.add_theme_constant_override("line_spacing", 2)
+	return_text.add_child(return_desc)
+	_return_button = _make_btn("Zurück zum Hauptmenü", "danger", 16, 9, 13)
+	_return_button.add_theme_color_override("font_color", UIStyle.DANGER_TEXT)
+	_return_button.add_theme_color_override("font_hover_color", UIStyle.DANGER_TEXT)
+	_return_button.add_theme_color_override("font_pressed_color", UIStyle.DANGER_TEXT)
+	_return_button.add_theme_color_override("font_focus_color", UIStyle.DANGER_TEXT)
+	_return_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_return_button.pressed.connect(_open_return_confirm)
+	return_row.add_child(_return_button)
+
+
+func _make_pane(id: String) -> VBoxContainer:
+	var pane := VBoxContainer.new()
+	pane.name = "Pane_" + id
+	pane.add_theme_constant_override("separation", 0)
+	pane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pane.visible = false
+	_tab_panes[id] = pane
+	return pane
+
+
+func _make_intro(text: String) -> MarginContainer:
+	var label := UIStyle.label(text, 13, UIStyle.PANE_INTRO)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_constant_override("line_spacing", 3)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_bottom", 4)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(label)
+	return margin
+
+
+func _add_option_row(pane: VBoxContainer, key: String, title: String, desc: String) -> void:
+	var set_def: Dictionary = OPTION_SETS[key]
+	var select := _make_select(set_def["labels"], set_def["values"])
+	select.item_selected.connect(_on_select_changed.bind(key))
+	_selects[key] = {"control": select, "values": set_def["values"]}
+	_add_row(pane, title, desc, select)
+
+
+func _add_slider_row(pane: VBoxContainer, key: String, title: String, desc: String, min_value: float, max_value: float, step: float, suffix: String, section: String) -> void:
+	var slider := _make_slider(min_value, max_value, step)
+	var value_label := UIStyle.label("0", 13, UIStyle.RANGE_VALUE)
+	value_label.custom_minimum_size = Vector2(52, 0)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.add_child(slider)
+	box.add_child(value_label)
+	_sliders[key] = {"control": slider, "value_label": value_label, "suffix": suffix, "section": section}
+	if section == "sound":
+		slider.value_changed.connect(_on_sound_slider_changed.bind(key))
+	else:
+		slider.value_changed.connect(_on_gameplay_slider_changed.bind(key))
+	_add_row(pane, title, desc, box)
+
+
+func _add_switch_row(pane: VBoxContainer, key: String, title: String, desc: String) -> void:
+	var switch := SwitchButton.new()
+	switch.name = "Switch_" + key
+	switch.toggled.connect(_on_switch_toggled.bind(key))
+	_switches[key] = switch
+	_add_row(pane, title, desc, switch)
+
+
+func _add_row(pane: VBoxContainer, title: String, desc: String, control: Control) -> void:
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_top", 11)
+	pad.add_theme_constant_override("margin_bottom", 11)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pane.add_child(pad)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_child(row)
+	var text_col := VBoxContainer.new()
+	text_col.add_theme_constant_override("separation", 2)
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(text_col)
+	text_col.add_child(UIStyle.label(title, 14, UIStyle.TEXT, 500))
+	var desc_label := UIStyle.label(desc, 12, UIStyle.SET_DESC)
+	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_label.add_theme_constant_override("line_spacing", 1)
+	text_col.add_child(desc_label)
+	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(control)
+	pane.add_child(_make_divider(UIStyle.ROW_DIVIDER))
+
+
+func _make_select(labels: Array, values: Array) -> OptionButton:
+	var select := OptionButton.new()
+	select.custom_minimum_size = Vector2(190, 0)
+	select.focus_mode = Control.FOCUS_ALL
+	select.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	UIStyle.apply_button(select,
+		UIStyle.padded(UIStyle.select_box(false), 10, 8, 30, 8),
+		UIStyle.padded(UIStyle.select_box(true), 10, 8, 30, 8),
+		UIStyle.padded(UIStyle.select_box(true), 10, 8, 30, 8),
+		UIStyle.padded(UIStyle.select_box(false), 10, 8, 30, 8),
+		UIStyle.TEXT, 13, 400, false, null, null, null, 8.0)
+	for i in labels.size():
+		select.add_item(str(labels[i]), i)
+	var popup := select.get_popup()
+	popup.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.make_box(UIStyle.SELECT_BG, UIStyle.SELECT_BG, Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.45), 8.0), 6, 6, 6, 6))
+	popup.add_theme_stylebox_override("hover", UIStyle.padded(UIStyle.flat_box(UIStyle.BTN_HOVER_BG, 6.0), 8, 6, 8, 6))
+	popup.add_theme_font_override("font", UIStyle.body_font(400))
+	popup.add_theme_font_size_override("font_size", 13)
+	popup.add_theme_color_override("font_color", UIStyle.TEXT)
+	popup.add_theme_color_override("font_hover_color", Color.WHITE)
+	select.set_meta("values", values)
+	return select
+
+
+func _make_slider(min_value: float, max_value: float, step: float) -> HSlider:
+	var slider := HSlider.new()
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.custom_minimum_size = Vector2(200, 22)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.focus_mode = Control.FOCUS_ALL
+	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	slider.add_theme_stylebox_override("slider", UIStyle.padded(UIStyle.flat_box(UIStyle.SLIDER_TRACK, 2.0), 0, 2, 0, 2))
+	slider.add_theme_stylebox_override("grabber_area", UIStyle.padded(UIStyle.flat_box(UIStyle.SLIDER_FILL, 2.0), 0, 2, 0, 2))
+	slider.add_theme_stylebox_override("grabber_area_highlight", UIStyle.padded(UIStyle.flat_box(UIStyle.SLIDER_FILL, 2.0), 0, 2, 0, 2))
+	slider.add_theme_icon_override("grabber", UIStyle.grabber_texture(false))
+	slider.add_theme_icon_override("grabber_highlight", UIStyle.grabber_texture(true))
+	slider.add_theme_icon_override("grabber_disabled", UIStyle.grabber_texture(false))
+	return slider
+
+
+func _make_tab_button(id: String, icon_glyph: String, label_text: String) -> Button:
+	var button := Button.new()
+	button.name = "Tab_" + id
+	button.custom_minimum_size = Vector2(0, 40)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_ALL
+	button.pressed.connect(func() -> void: select_tab(id))
+	_actions_connect_hover(button, id)
+	var content := MarginContainer.new()
+	content.set_anchors_preset(Control.PRESET_FULL_RECT)
+	content.add_theme_constant_override("margin_left", 12)
+	content.add_theme_constant_override("margin_right", 12)
+	content.add_theme_constant_override("margin_top", 10)
+	content.add_theme_constant_override("margin_bottom", 10)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(content)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(row)
+	var icon_label := UIStyle.label(icon_glyph, 15, UIStyle.TAB_TEXT, 400)
+	icon_label.add_theme_font_override("font", UIStyle.icon_font(400))
+	icon_label.custom_minimum_size = Vector2(18, 0)
+	icon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(icon_label)
+	var text_label := UIStyle.label(label_text, 14, UIStyle.TAB_TEXT, 400)
+	text_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(text_label)
+	_tab_buttons[id] = {"button": button, "icon": icon_label, "label": text_label}
+	_style_tab(id, false)
+	return button
+
+
+func _actions_connect_hover(button: Button, id: String) -> void:
+	button.mouse_entered.connect(func() -> void:
+		if _active_tab != id:
+			_style_tab(id, false, true)
+	)
+	button.mouse_exited.connect(func() -> void:
+		if _active_tab != id:
+			_style_tab(id, false, false)
+	)
+
+
+func _style_tab(id: String, active: bool, hover: bool = false) -> void:
+	var entry: Dictionary = _tab_buttons.get(id, {})
+	if entry.is_empty():
+		return
+	var button: Button = entry["button"]
+	var icon_label: Label = entry["icon"]
+	var text_label: Label = entry["label"]
+	UIStyle.apply_button(button,
+		UIStyle.tab_button_box(active, false),
+		UIStyle.tab_button_box(active, true),
+		UIStyle.tab_button_box(active, true),
+		UIStyle.tab_button_box(active, false),
+		Color.WHITE, 14, 400, false, null, null, null, 9.0)
+	var color := Color.WHITE if (active or hover) else UIStyle.TAB_TEXT
+	icon_label.add_theme_color_override("font_color", Color(color.r, color.g, color.b, 0.85))
+	text_label.add_theme_color_override("font_color", color)
+	text_label.add_theme_font_override("font", UIStyle.body_font(600 if active else 400))
+
+
+func _make_key_row(action_id: String, label_text: String, desc: String) -> Control:
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_top", 8)
+	pad.add_theme_constant_override("margin_bottom", 8)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_child(row)
+	var text_col := VBoxContainer.new()
+	text_col.add_theme_constant_override("separation", 1)
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(text_col)
+	text_col.add_child(UIStyle.label(label_text, 13, UIStyle.TEXT))
+	text_col.add_child(UIStyle.label(desc, 11, UIStyle.SET_DESC))
+	var button := Button.new()
+	button.name = "Key_" + action_id
+	button.custom_minimum_size = Vector2(112, 0)
+	button.focus_mode = Control.FOCUS_ALL
+	button.pressed.connect(func() -> void: _start_key_capture(action_id))
+	row.add_child(button)
+	_key_buttons[action_id] = button
+	var holder := VBoxContainer.new()
+	holder.add_theme_constant_override("separation", 0)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(pad)
+	holder.add_child(_make_divider(UIStyle.ROW_DIVIDER))
+	return holder
+
+
+func _make_divider(color: Color) -> ColorRect:
+	var divider := ColorRect.new()
+	divider.color = color
+	divider.custom_minimum_size = Vector2(0, 1)
+	divider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return divider
+
+
+func _make_vertical_divider(color: Color) -> ColorRect:
+	var divider := ColorRect.new()
+	divider.color = color
+	divider.custom_minimum_size = Vector2(1, 0)
+	divider.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return divider
+
+
+func _make_icon_button(glyph: String, tooltip: String) -> Button:
+	var button := Button.new()
+	button.text = glyph
+	button.tooltip_text = tooltip
+	button.custom_minimum_size = Vector2(32, 32)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.focus_mode = Control.FOCUS_ALL
+	UIStyle.apply_button(button,
+		UIStyle.icon_button_box(16.0, false, false),
+		UIStyle.icon_button_box(16.0, true, false),
+		UIStyle.icon_button_box(16.0, true, true),
+		UIStyle.icon_button_box(16.0, false, false),
+		UIStyle.ICON_TEXT, 14, 600, false, Color.WHITE, Color.WHITE, null, 16.0)
+	button.add_theme_font_override("font", UIStyle.icon_font(600))
+	return button
+
+
+func _make_btn(text: String, kind: String, pad_h: int, pad_v: int, font_size: int) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_ALL
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var color := UIStyle.TEXT
+	if kind == "ghost":
+		color = UIStyle.BTN_GHOST_TEXT
+	elif kind == "danger":
+		color = UIStyle.DANGER_TEXT
+	var hover_color := Color.WHITE if kind == "ghost" else color
+	UIStyle.apply_button(button,
+		UIStyle.padded(UIStyle.dialog_button_box(kind, false), pad_h, pad_v, pad_h, pad_v),
+		UIStyle.padded(UIStyle.dialog_button_box(kind, true), pad_h, pad_v, pad_h, pad_v),
+		UIStyle.padded(UIStyle.dialog_button_box(kind, true), pad_h, pad_v, pad_h, pad_v),
+		UIStyle.padded(UIStyle.dialog_button_box(kind, false), pad_h, pad_v, pad_h, pad_v),
+		color, font_size, 600, false, hover_color, hover_color, color, 9.0)
+	return button
+
+
+# --- Layout -------------------------------------------------------------------
+
+func _layout_panel() -> void:
+	if _panel == null:
+		return
+	var view := Vector2(1280, 720)
+	if is_inside_tree():
+		view = get_viewport().get_visible_rect().size
+	if _root.size.x > 0.0 and _root.size.y > 0.0:
+		view = _root.size
+	_panel.custom_minimum_size = Vector2(minf(PANEL_W, maxf(320.0, view.x - 36.0)), minf(PANEL_H, maxf(360.0, view.y - 36.0)))
+
+
+# --- Datenfluss ---------------------------------------------------------------
+
+func _fill_ui() -> void:
+	for key in _selects:
+		var entry: Dictionary = _selects[key]
+		var control: OptionButton = entry["control"]
+		var values: Array = entry["values"]
+		var current: Variant = _draft["graphics"].get(key)
+		var index := values.find(current)
+		control.selected = maxi(0, index)
+	for key in _sliders:
+		var entry: Dictionary = _sliders[key]
+		var slider: HSlider = entry["control"]
+		var section: String = entry["section"]
+		slider.set_value_no_signal(float(_draft[section].get(key, slider.min_value)))
+		_update_slider_label(key)
+	for key in _switches:
+		var section: String = SWITCH_SECTION.get(key, "gameplay")
+		_switches[key].set_pressed_no_signal(_draft[section].get(key, false) == true, true)
+	_update_key_buttons()
+
+
+func _pull_draft_from_controls() -> void:
+	for key in _selects:
+		var entry: Dictionary = _selects[key]
+		var control: OptionButton = entry["control"]
+		var values: Array = entry["values"]
+		if control.selected >= 0 and control.selected < values.size():
+			_draft["graphics"][key] = values[control.selected]
+	for key in _sliders:
+		var entry: Dictionary = _sliders[key]
+		var slider: HSlider = entry["control"]
+		_draft[entry["section"]][key] = int(round(slider.value))
+	for key in _switches:
+		var section: String = SWITCH_SECTION.get(key, "gameplay")
+		_draft[section][key] = _switches[key].is_pressed()
+
+
+func _update_slider_label(key: String) -> void:
+	var entry: Dictionary = _sliders.get(key, {})
+	if entry.is_empty():
+		return
+	var slider: HSlider = entry["control"]
+	var label: Label = entry["value_label"]
+	label.text = "%d %s" % [int(round(slider.value)), str(entry["suffix"])]
+
+
+func _preview_sound() -> void:
+	if _settings != null:
+		_settings.apply_sound_preview(_draft["sound"])
+
+
+func _set_notice(text: String) -> void:
+	_notice_label.text = text
+
+
+func _mark_dirty() -> void:
+	_set_notice(GameSettings.MSG_NOTICE_DIRTY)
+
+
+func _set_conflict(text: String, warn: bool) -> void:
+	_conflict_label.text = text
+	_conflict_label.add_theme_color_override("font_color", UIStyle.WARNING if warn else UIStyle.SET_DESC)
+
+
+func _on_select_changed(_index: int, _key: String) -> void:
+	_pull_draft_from_controls()
+	_mark_dirty()
+
+
+func _on_sound_slider_changed(_value: float, key: String) -> void:
+	_update_slider_label(key)
+	_pull_draft_from_controls()
+	_preview_sound()
+	_mark_dirty()
+
+
+func _on_gameplay_slider_changed(_value: float, key: String) -> void:
+	_update_slider_label(key)
+	_pull_draft_from_controls()
+	_mark_dirty()
+
+
+func _on_switch_toggled(_pressed: bool, key: String) -> void:
+	_pull_draft_from_controls()
+	if key == "mute":
+		_preview_sound()
+	_mark_dirty()
+
+
+func _on_reset_pressed() -> void:
+	_draft = GameSettings.defaults()
+	_capturing_action = ""
+	_set_conflict("", false)
+	_fill_ui()
+	_preview_sound()
+	_set_notice(GameSettings.MSG_NOTICE_DEFAULTS)
+
+
+func _on_cancel_pressed() -> void:
+	if _capturing_action != "":
+		_cancel_key_capture()
+		return
+	cancelled.emit()
+
+
+func _on_apply_pressed() -> void:
+	if _capturing_action != "":
+		return
+	_pull_draft_from_controls()
+	applied.emit(_draft.duplicate(true))
+
+
+func _open_return_confirm() -> void:
+	_confirm.open("Zum Hauptmenü zurückkehren?", MSG_RETURN_CONFIRM, "Zum Hauptmenü")
+
+
+# --- Tastenbelegung -----------------------------------------------------------
+
+func _update_key_buttons() -> void:
+	for action in GameSettings.ACTIONS:
+		var id: String = action["id"]
+		var button: Button = _key_buttons.get(id, null)
+		if button == null:
+			continue
+		var capturing := id == _capturing_action
+		button.text = "Taste drücken…" if capturing else GameSettings.key_label(GameSettings.key_for(_draft["keys"], id))
+		UIStyle.apply_button(button,
+			UIStyle.padded(UIStyle.keybind_box(capturing, false), 10, 6, 10, 6),
+			UIStyle.padded(UIStyle.keybind_box(capturing, true), 10, 6, 10, 6),
+			UIStyle.padded(UIStyle.keybind_box(capturing, true), 10, 6, 10, 6),
+			UIStyle.padded(UIStyle.keybind_box(false, false), 10, 6, 10, 6),
+			UIStyle.CAPTURE_TEXT if capturing else UIStyle.TEXT, 12, 600, false, null, null, null, 8.0)
+
+
+func _start_key_capture(action_id: String) -> void:
+	if not _open:
+		return
+	_capturing_action = action_id
+	_set_conflict("", false)
+	_update_key_buttons()
+
+
+func _cancel_key_capture() -> void:
+	_capturing_action = ""
+	_set_conflict("", false)
+	_update_key_buttons()
+
+
+func _input(event: InputEvent) -> void:
+	if not _open or _confirm.is_open():
+		return
+	if not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	if _capturing_action != "":
+		get_viewport().set_input_as_handled()
+		if key.keycode == KEY_ESCAPE:
+			_cancel_key_capture()
+			return
+		_try_assign_key(_capturing_action, int(key.keycode))
+		return
+	if key.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		_on_cancel_pressed()
+
+
+func _try_assign_key(action_id: String, keycode: int) -> void:
+	if not GameSettings.is_bindable_keycode(keycode):
+		_set_conflict(GameSettings.MSG_UNSUITABLE, true)
+		return
+	var conflict := GameSettings.find_key_conflict(_draft["keys"], action_id, keycode)
+	if not conflict.is_empty():
+		_set_conflict(GameSettings.MSG_CONFLICT % [GameSettings.key_label(keycode), str(conflict["label"])], true)
+		return
+	_draft["keys"][action_id] = keycode
+	_capturing_action = ""
+	_set_conflict("", false)
+	_update_key_buttons()
+	_mark_dirty()
+
+
+func _reset_keys_defaults() -> void:
+	_draft["keys"] = GameSettings.defaults()["keys"]
+	_cancel_key_capture()
+	_set_conflict("", false)
+	_update_key_buttons()
+	_mark_dirty()

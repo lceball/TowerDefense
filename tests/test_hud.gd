@@ -1,0 +1,332 @@
+extends TestCase
+## Tests für das HUD (Stat-Dock, Wellen-Dock, Bau-Dock, Turm-Dock, Hilfe, Badges, Toast, Overlay).
+
+var _hud: HUD
+
+
+func before_each() -> void:
+	_hud = HUD.new()
+	root.add_child(_hud)
+
+
+func after_each() -> void:
+	root.remove_child(_hud)
+	_hud.free()
+
+
+func _label_sizes(node: Node, sizes: Array) -> void:
+	if node is Label:
+		sizes.append((node as Label).get_theme_font_size("font_size"))
+	elif node is Button:
+		sizes.append((node as Button).get_theme_font_size("font_size"))
+	for child in node.get_children():
+		_label_sizes(child, sizes)
+
+
+func test_initial_state_matches_original_defaults() -> void:
+	check_eq(_hud.get_credits_value(), "0")
+	check_eq(_hud.get_lives_value(), "20")
+	check_eq(_hud.get_wave_value(), "0 / 10")
+	check_eq(_hud.get_enemies_value(), "0")
+	check_eq(_hud.get_towers_value(), "0")
+	check(not _hud.is_sound_muted())
+	var wave_button := _hud.get_wave_button()
+	check(not wave_button.disabled)
+	check_eq(wave_button.text, "Welle 1 starten")
+	check_eq(_hud.get_speed(), 1)
+	check(not _hud.is_autostart_on())
+	check_eq(_hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
+	check(_hud._upgrade_button.disabled)
+	check(_hud._sell_button.disabled)
+	check_eq(_hud._upgrade_button.text, "Upgrade")
+	check_eq(_hud._sell_button.text, "Verkaufen")
+	check(not _hud.is_help_visible())
+	check(not _hud.is_end_overlay_visible())
+	check(not _hud.is_phase_badge_visible())
+	check(not _hud.is_pause_badge_visible())
+	check(not _hud.is_boss_bar_visible())
+	check(not _hud.is_toast_visible())
+	var sound_button := _hud.get_icon_button("sound")
+	check_not_null(sound_button)
+	check_eq(sound_button.text, "♪")
+	check_eq(_hud.get_icon_button("reset_view").text, "↺")
+	check_eq(_hud.get_icon_button("help").text, "?")
+	check_eq(_hud.get_icon_button("settings").text, "⚙")
+
+
+func test_stat_setters_update_values() -> void:
+	_hud.set_resources(345)
+	_hud.set_lives(17)
+	_hud.set_wave(3)
+	_hud.set_enemies_remaining(9)
+	_hud.set_towers(4)
+	check_eq(_hud.get_credits_value(), "345")
+	check_eq(_hud.get_lives_value(), "17")
+	check_eq(_hud.get_wave_value(), "3 / 10")
+	check_eq(_hud.get_enemies_value(), "9")
+	check_eq(_hud.get_towers_value(), "4")
+
+
+func test_sound_button_state_visual() -> void:
+	var sound_button := _hud.get_icon_button("sound")
+	var normal_color: Color = sound_button.get_theme_color("font_color")
+	_hud.set_sound_muted(true)
+	check(_hud.is_sound_muted())
+	var muted_color: Color = sound_button.get_theme_color("font_color")
+	check(muted_color.a < normal_color.a, "stummer Ton-Button ist wie im Original blasser")
+	check(muted_color != normal_color)
+	_hud.set_sound_muted(false)
+	check(not _hud.is_sound_muted())
+	check_eq(sound_button.get_theme_color("font_color"), normal_color)
+
+
+func test_wave_states_and_button_texts() -> void:
+	var seen := [0]
+	_hud.start_wave_pressed.connect(func() -> void: seen[0] += 1)
+	_hud.get_wave_button().pressed.emit()
+	check_eq(seen[0], 1)
+
+	_hud.set_wave_ready(2, 8, "", -1)
+	check(not _hud.get_wave_button().disabled)
+	check_eq(_hud.get_wave_button().text, "Welle 2 starten")
+	check_eq(_hud.get_wave_info_text(), "Nächste Welle: 8 Gegner")
+	check_eq(_hud.get_wave_progress(), 0.0)
+
+	_hud.set_wave_ready(2, 8, "Vorstoß", 12)
+	check_eq(_hud.get_wave_info_text(), "Nächste: Vorstoß · Startbonus 12 Credits")
+	_hud.set_wave_info("Autostart: Welle 2 beginnt in 2.4 s")
+	check_eq(_hud.get_wave_info_text(), "Autostart: Welle 2 beginnt in 2.4 s")
+
+	_hud.set_wave_running(2)
+	check(_hud.get_wave_button().disabled)
+	check_eq(_hud.get_wave_button().text, "Welle 2 läuft")
+	_hud.update_wave_progress(3, 8, 0.375, "Vorstoß")
+	check_eq(_hud.get_wave_info_text(), "Gegner erscheinen: 3 / 8 · Vorstoß")
+	check_almost_eq(_hud.get_wave_progress(), 0.375)
+	_hud.update_wave_progress(3, 8, 0.5, "")
+	check_eq(_hud.get_wave_info_text(), "Gegner erscheinen: 3 / 8")
+	check_eq(_hud.get_wave_progress(), 0.5)
+
+	_hud.show_wave_stopped()
+	check(_hud.get_wave_button().disabled)
+	check_eq(_hud.get_wave_button().text, "Spiel beendet")
+	check_eq(_hud.get_wave_info_text(), "Keine aktive Welle")
+	check_eq(_hud.get_wave_progress(), 0.0)
+
+	_hud.show_all_waves_done()
+	check(_hud.get_wave_button().disabled)
+	check_eq(_hud.get_wave_button().text, "Alle Wellen beendet")
+	check_eq(_hud.get_wave_info_text(), "")
+
+
+func test_speed_and_autostart_buttons_emit_signals_and_restyle() -> void:
+	var speeds: Array = []
+	var autos: Array = []
+	_hud.speed_selected.connect(func(speed: int) -> void: speeds.append(speed))
+	_hud.autostart_toggled.connect(func(enabled: bool) -> void: autos.append(enabled))
+	for speed in [1, 2, 3, 4]:
+		var button := _hud.get_speed_button(speed)
+		check_not_null(button)
+		check_eq(button.text, "%d×" % speed)
+		button.pressed.emit()
+	check_eq(speeds, [1, 2, 3, 4])
+	_hud.set_speed(3)
+	check_eq(_hud.get_speed(), 3)
+	check_eq(_hud.get_speed_button(3).get_theme_color("font_color"), Color.WHITE)
+	check(_hud.get_speed_button(1).get_theme_color("font_color") != Color.WHITE)
+
+	_hud.get_autostart_button().pressed.emit()
+	check_eq(autos, [true])
+	_hud.set_autostart(true)
+	check(_hud.is_autostart_on())
+	check(_hud.get_autostart_button().get_theme_stylebox("normal") is GlassStyleBox)
+	check_eq((_hud.get_autostart_button().get_theme_stylebox("normal") as GlassStyleBox).border_color, UIStyle.AUTO_ON_BORDER)
+	check(has_text(_hud.get_autostart_button(), "Ein"))
+	_hud.set_autostart(false)
+	check(has_text(_hud.get_autostart_button(), "Aus"))
+	check_eq((_hud.get_autostart_button().get_theme_stylebox("normal") as GlassStyleBox).border_color, UIStyle.SPEED_BORDER)
+
+
+func test_build_cards_match_original_data() -> void:
+	_hud.set_hotkey_labels({"blaster": KEY_1, "ion": KEY_2, "artillery": KEY_3})
+	for type in ["blaster", "ion", "artillery"]:
+		var card := _hud.get_card(type)
+		var def := GameData.tower(type)
+		check_not_null(card, "Baukarte für %s muss existieren" % type)
+		check_eq(card.custom_minimum_size, Vector2(188, 93))
+		check(has_text(card, str(def["name"])))
+		check(has_text(card, "%d Credits" % int(def["cost"])))
+		check(has_text(card, str(def["desc"])))
+		check(has_text(card, "RW %d · Schaden %d" % [int(def["range"]), int(def["damage"])]))
+	check(has_text(_hud.get_card("blaster"), "1"))
+	check(has_text(_hud.get_card("ion"), "2"))
+	check(has_text(_hud.get_card("artillery"), "3"))
+	check(has_text(_hud, "Türme bauen"))
+	check(has_text(_hud, "Klick auf freie Schneefläche"))
+	# Karten sind echte Buttons mit Originalgröße und Schriftstufen.
+	var card_texts := collect_texts(_hud.get_card("blaster"))
+	check(card_texts.has("Blaster"))
+	check(card_texts.has("60 Credits"))
+	check(card_texts.has("Schnell, günstig, stark gegen Sturmtruppler."))
+
+
+func test_build_state_selection_availability_and_events() -> void:
+	_hud.set_hotkey_labels({"blaster": KEY_1, "ion": KEY_2, "artillery": KEY_3})
+	var chosen: Array = []
+	_hud.build_type_selected.connect(func(type: String) -> void: chosen.append(type))
+	var available: Array[String] = ["blaster"]
+	_hud.set_build_state(200, "", available)
+	check(not _hud.get_card("blaster").disabled)
+	check(not _hud.get_card("ion").disabled, "Ionenkanone kostet 110 und ist bei 200 Credits anklickbar")
+	check(not _hud.get_card("artillery").disabled)
+	check(not _hud.is_card_selected("blaster"))
+	check(_hud.get_card("ion").get_meta("unavailable_tooltip", false))
+	check(not _hud.get_card("blaster").get_meta("unavailable_tooltip", true))
+
+	_hud.set_build_state(200, "blaster", available)
+	check(_hud.is_card_selected("blaster"))
+	check(not _hud.is_card_selected("ion"))
+	check_eq((_hud.get_card("blaster").get_theme_stylebox("normal") as GlassStyleBox).border_color, UIStyle.ACCENT)
+
+	_hud.set_build_state(55, "", available)
+	check(_hud.get_card("blaster").disabled, "Blaster ist bei 55 Credits deaktiviert")
+	check_almost_eq(_hud.get_card("blaster").modulate.a, 0.48)
+	check(_hud.get_card("ion").disabled)
+	check(_hud.get_card("artillery").disabled)
+	_hud.set_build_state(55, "blaster", available)
+	check(not _hud.get_card("blaster").disabled, "ausgewählte Karte bleibt wie im Original aktiv")
+
+	for type in ["blaster", "ion", "artillery"]:
+		_hud.get_card(type).pressed.emit()
+	check_eq(chosen, ["blaster", "ion", "artillery"])
+	_hud.set_build_state(200, "", available)
+	check_eq(_hud.get_card("ion").tooltip_text, "Ionenkanone bauen – nicht verfügbar")
+	check_eq(_hud.get_card("blaster").tooltip_text, "Blaster bauen – Taste 1")
+	_hud.set_hotkey_labels({"blaster": KEY_K, "ion": KEY_2, "artillery": KEY_3})
+	check_eq(_hud.get_card("blaster").tooltip_text, "Blaster bauen – Taste K")
+	check(has_text(_hud.get_card("blaster"), "K"))
+
+
+func test_tower_dock_info_and_enabled_state() -> void:
+	_hud.show_tower_info("[b]Blaster[/b] · Stufe 1\nSchaden: 9", "Upgrade: Doppelblaster (70 Credits)", true, "Verkaufen (+36)", true)
+	check(_hud.get_tower_info_text().contains("Blaster"))
+	check_eq(_hud._upgrade_button.text, "Upgrade: Doppelblaster (70 Credits)")
+	check_eq(_hud._sell_button.text, "Verkaufen (+36)")
+	check(not _hud._upgrade_button.disabled)
+	check(not _hud._sell_button.disabled)
+	check_almost_eq(_hud._upgrade_button.modulate.a, 1.0)
+	_hud.show_tower_info("x", "Maximale Stufe erreicht", false, "Verkaufen (+36)", true)
+	check(_hud._upgrade_button.disabled)
+	check_almost_eq(_hud._upgrade_button.modulate.a, 0.45)
+	_hud.show_tower_idle()
+	check_eq(_hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
+	check(_hud._upgrade_button.disabled)
+	check(_hud._sell_button.disabled)
+
+
+func test_help_popup_toggles() -> void:
+	var help_button := _hud.get_icon_button("help")
+	check_not_null(help_button)
+	check(not _hud.is_help_visible())
+	help_button.pressed.emit()
+	check(_hud.is_help_visible())
+	check(help_button.text == "?")
+	check(_hud.get_help_text().contains("Türme bauen:"))
+	check(_hud.get_help_text().contains("Leertaste"))
+	check(_hud.get_help_text().contains("Q"))
+	help_button.pressed.emit()
+	check(not _hud.is_help_visible())
+	_hud.set_help_visible(true)
+	check(_hud.is_help_visible())
+
+
+func test_badges_boss_bar_and_toast() -> void:
+	_hud.set_phase_badge("Bereit · Nächste Welle 1: Aufklärung")
+	check(_hud.is_phase_badge_visible())
+	check_eq(_hud.get_phase_badge_text(), "Bereit · Nächste Welle 1: Aufklärung")
+	_hud.set_phase_badge("")
+	check(not _hud.is_phase_badge_visible())
+
+	_hud.set_pause_badge(true)
+	check(_hud.is_pause_badge_visible())
+	check_eq(_hud.get_pause_badge_text(), "Pausiert")
+	_hud.set_pause_badge_text("Bestätigung offen")
+	check_eq(_hud.get_pause_badge_text(), "Bestätigung offen")
+	_hud.set_pause_badge(false)
+	check(not _hud.is_pause_badge_visible())
+
+	check(not _hud.is_boss_bar_visible())
+	_hud.show_boss_bar("AT-AT · 3600 / 3600", 1.0)
+	check(_hud.is_boss_bar_visible())
+	check_eq(_hud._boss_title.text, "AT-AT · 3600 / 3600")
+	check_almost_eq(_hud._boss_progress.progress, 1.0)
+	_hud.update_boss_bar("AT-AT · 1800 / 3600", 0.5)
+	check_eq(_hud._boss_title.text, "AT-AT · 1800 / 3600")
+	check_almost_eq(_hud._boss_progress.progress, 0.5)
+	_hud.hide_boss_bar()
+	check(not _hud.is_boss_bar_visible())
+
+	_hud.toast("Einstellungen übernommen.")
+	check(_hud.is_toast_visible())
+	check_eq(_hud.get_toast_text(), "Einstellungen übernommen.")
+
+
+func test_end_overlay_texts_and_buttons() -> void:
+	var new_games := [0]
+	var menus := [0]
+	_hud.new_game_pressed.connect(func() -> void: new_games[0] += 1)
+	_hud.main_menu_pressed.connect(func() -> void: menus[0] += 1)
+	_hud.show_end_overlay(false, 3, 0)
+	check(_hud.is_end_overlay_visible())
+	check_eq(_hud.get_end_title(), "Echo Base gefallen")
+	check_eq(_hud.get_end_text(), "Die imperiale Armee hat den Eingang gestürmt. Du hast Welle 3 von 10 erreicht.")
+	check_eq(_hud.get_end_primary_button().text, "Neue Schlacht")
+	check_eq(_hud.get_end_menu_button().text, "Hauptmenü")
+	_hud.get_end_primary_button().pressed.emit()
+	_hud.get_end_menu_button().pressed.emit()
+	check_eq(new_games[0], 1)
+	check_eq(menus[0], 1)
+
+	_hud.show_end_overlay(true, 10, 14)
+	check_eq(_hud.get_end_title(), "Echo Base hält!")
+	check_eq(_hud.get_end_text(), "Der AT-AT liegt im Schnee. Die Schlacht von Hoth ist gewonnen – 10 von 10 Wellen abgewehrt, 14 Leben übrig.")
+	_hud.hide_end_overlay()
+	check(not _hud.is_end_overlay_visible())
+
+
+func test_play_enter_and_hide_immediately() -> void:
+	_hud.visible = false
+	_hud.set_help_visible(true)
+	_hud.set_pause_badge(true)
+	_hud.set_phase_badge("Bereit")
+	_hud.show_end_overlay(false, 1, 0)
+	_hud.toast("Test")
+	_hud.play_enter()
+	check(_hud.visible)
+	_hud.hide_immediately()
+	check(not _hud.visible)
+	check(not _hud.is_help_visible())
+	check(not _hud.is_pause_badge_visible())
+	check(not _hud.is_phase_badge_visible())
+	check(not _hud.is_end_overlay_visible())
+	check(not _hud.is_toast_visible())
+
+
+func test_font_sizes_follow_original_css() -> void:
+	# Baukarte: Name 14 px, Beschreibung 11 px, Fuß 11 px; Stat-Wert 19 px.
+	var card_sizes: Array = []
+	_label_sizes(_hud.get_card("blaster"), card_sizes)
+	check(card_sizes.has(14), "Kartenname 14 px")
+	check(card_sizes.has(11), "Beschreibung 11 px")
+	check(card_sizes.has(12), "Preis 12 px")
+	check(card_sizes.has(10), "Tastenkapsel 10 px")
+	check(card_sizes.has(13), "Karten-Button-Basisschrift 13 px")
+	var stats_sizes: Array = []
+	_label_sizes(_hud._credits_value.get_parent().get_parent().get_parent(), stats_sizes)
+	check(stats_sizes.has(10), "Stat-Beschriftung 10 px")
+	check(stats_sizes.has(19), "Stat-Wert 19 px")
+	var wave_sizes: Array = []
+	_label_sizes(_hud._wave_button.get_parent(), wave_sizes)
+	check(wave_sizes.has(14), "Wellenbutton 14 px")
+	check(wave_sizes.has(12), "Welleninfo 12 px")
+	check(wave_sizes.has(11), "Tempo-Beschriftung 11 px")

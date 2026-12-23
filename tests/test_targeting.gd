@@ -1,5 +1,5 @@
 extends TestCase
-## Tests for the targeting helpers, including the artillery minimum range.
+## Tests for the targeting helpers, including the minimum range (Jedi melee reach).
 
 const ENEMY_SCENE := preload("res://scenes/enemies/enemy_basic.tscn")
 

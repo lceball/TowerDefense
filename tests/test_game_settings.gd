@@ -33,14 +33,21 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["graphics"]["quality"], "high")
 	check_eq(data["graphics"]["fps_limit"], 0)
 	check_eq(data["graphics"]["snow"], "normal")
+	check_eq(data["graphics"]["vsync"], true, "V-Sync ist standardmäßig an")
+	check_eq(data["graphics"]["aa"], "fxaa", "Standard-Kantenglättung ist FXAA")
+	check_eq(data["graphics"]["scaling"], 1.0)
+	check_eq(data["graphics"]["shadows"], "high")
+	check_eq(data["graphics"]["ssao"], false, "SSAO ist standardmäßig aus (Leistung)")
+	check_eq(data["graphics"]["glow"], true)
 	check_eq(data["sound"]["master"], 80)
 	check_eq(data["sound"]["music"], 45)
 	check_eq(data["sound"]["effects"], 80)
 	check_eq(data["sound"]["mute"], false)
-	check_eq(data["keys"].size(), 15)
-	check_eq(data["keys"]["blaster"], KEY_1)
-	check_eq(data["keys"]["ion"], KEY_2)
-	check_eq(data["keys"]["artillery"], KEY_3)
+	check_eq(data["keys"].size(), 16)
+	check_eq(data["keys"]["clone_trooper"], KEY_1)
+	check_eq(data["keys"]["clone_heavy"], KEY_2)
+	check_eq(data["keys"]["ahsoka"], KEY_3)
+	check_eq(data["keys"]["anakin"], KEY_4)
 	check_eq(data["keys"]["upgrade"], KEY_U)
 	check_eq(data["keys"]["wave"], KEY_SPACE)
 	check_eq(data["keys"]["auto_start"], KEY_A)
@@ -58,7 +65,11 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["gameplay"]["auto_start_new"], false)
 	check_eq(data["gameplay"]["pause_on_blur"], true)
 	check_eq(data["gameplay"]["show_all_hp"], false)
-	check_eq(GameSettings.ACTIONS.size(), 15)
+	check_eq(GameSettings.ACTIONS.size(), 16)
+	check_eq(GameSettings.ACTIONS[0]["id"], "clone_trooper")
+	check_eq(GameSettings.ACTIONS[1]["id"], "clone_heavy")
+	check_eq(GameSettings.ACTIONS[2]["id"], "ahsoka")
+	check_eq(GameSettings.ACTIONS[3]["id"], "anakin")
 
 
 func test_option_lists_match_original() -> void:
@@ -67,13 +78,17 @@ func test_option_lists_match_original() -> void:
 	check_eq(GameSettings.QUALITY_LEVELS, ["high", "medium", "low"])
 	check_eq(GameSettings.FPS_LIMITS, [0, 30, 60, 120])
 	check_eq(GameSettings.SNOW_LEVELS, ["off", "low", "normal", "high"])
+	check_eq(GameSettings.AA_LEVELS, ["off", "fxaa", "msaa2", "msaa4"])
+	check_eq(GameSettings.SCALING_LEVELS, [0.5, 0.65, 0.8, 1.0])
+	check_eq(GameSettings.SHADOW_LEVELS, ["off", "low", "medium", "high"])
 
 
 func test_sanitize_clamps_and_replaces_invalid_values() -> void:
 	var raw := {
-		"graphics": {"resolution": "999x1", "display_mode": "borderless", "quality": "ultra", "fps_limit": 144, "snow": "high"},
+		"graphics": {"resolution": "999x1", "display_mode": "borderless", "quality": "ultra", "fps_limit": 144, "snow": "high",
+			"vsync": "nein", "aa": "bloom", "scaling": 0.73, "shadows": "ultra", "ssao": "ja", "glow": 0},
 		"sound": {"master": 250, "music": -5, "effects": 33, "mute": "ja"},
-		"keys": {"blaster": KEY_1, "ion": KEY_1},
+		"keys": {"clone_trooper": KEY_1, "clone_heavy": KEY_1},
 		"gameplay": {"camera_sensitivity": 142, "camera_inertia": false, "pause_on_blur": false},
 	}
 	var clean := GameSettings.sanitize(raw)
@@ -82,12 +97,30 @@ func test_sanitize_clamps_and_replaces_invalid_values() -> void:
 	check_eq(clean["graphics"]["quality"], "high")
 	check_eq(clean["graphics"]["fps_limit"], 0)
 	check_eq(clean["graphics"]["snow"], "high")
+	check_eq(clean["graphics"]["vsync"], false, "V-Sync akzeptiert auch Textwerte")
+	check_eq(clean["graphics"]["aa"], "fxaa", "unbekannte Kantenglüttung fällt auf den Standard zurück")
+	check_eq(clean["graphics"]["scaling"], 0.8, "3D-Auflösung rastet auf die nächste Stufe (0,73 -> 0,8)")
+	check_eq(clean["graphics"]["shadows"], "high")
+	check_eq(clean["graphics"]["ssao"], true)
+	check_eq(clean["graphics"]["glow"], false)
+	# Alter Spielstand ohne Einzeloptionen übernimmt die Voreinstellung der Qualitätsstufe.
+	var old_save := GameSettings.sanitize({"graphics": {"quality": "medium"}})
+	check_eq(old_save["graphics"]["quality"], "medium")
+	check_eq(old_save["graphics"]["aa"], "fxaa")
+	check_eq(old_save["graphics"]["scaling"], 0.8)
+	check_eq(old_save["graphics"]["shadows"], "medium")
 	check_eq(clean["sound"]["master"], 100)
 	check_eq(clean["sound"]["music"], 0)
 	check_eq(clean["sound"]["effects"], 33)
 	check_eq(clean["sound"]["mute"], true)
-	check_eq(clean["keys"]["blaster"], KEY_1)
-	check_eq(clean["keys"]["ion"], KEY_2, "doppelte Tasten verwerfen die ganze Belegung")
+	check_eq(clean["keys"]["clone_trooper"], KEY_1)
+	check_eq(clean["keys"]["clone_heavy"], KEY_2, "doppelte Tasten verwerfen die ganze Belegung")
+	# Alte Spielstände mit den entfernten Prototyp-Türmen fallen auf die Standardbelegung zurück.
+	var old_keys := GameSettings.sanitize({"keys": {"blaster": KEY_1, "ion": KEY_2, "artillery": KEY_3}})
+	check_eq(old_keys["keys"]["clone_trooper"], KEY_1)
+	check_eq(old_keys["keys"]["ahsoka"], KEY_3)
+	check_eq(old_keys["keys"]["anakin"], KEY_4)
+	check(not old_keys["keys"].has("blaster"))
 	check_eq(clean["keys"]["wave"], KEY_SPACE)
 	check_eq(clean["gameplay"]["camera_sensitivity"], 140)
 	check_eq(clean["gameplay"]["camera_inertia"], false)
@@ -186,11 +219,45 @@ func test_snow_counts_follow_level_and_quality() -> void:
 	var preset_high := GameSettings.quality_preset("high")
 	var preset_medium := GameSettings.quality_preset("medium")
 	var preset_low := GameSettings.quality_preset("low")
-	check_eq(preset_high["msaa"], Viewport.MSAA_4X)
-	check_eq(preset_medium["msaa"], Viewport.MSAA_2X)
-	check_eq(preset_low["msaa"], Viewport.MSAA_DISABLED)
-	check_eq(preset_high["shadows"], true)
-	check_eq(preset_low["shadows"], false)
+	check_eq(preset_high["aa"], "fxaa", "Hoch nutzt günstiges FXAA statt teurem MSAA")
+	check_eq(preset_high["scaling"], 1.0)
+	check_eq(preset_high["shadows"], "high")
+	check_eq(preset_high["ssao"], false)
+	check_eq(preset_high["glow"], true)
+	check_eq(preset_medium["aa"], "fxaa")
+	check_eq(preset_medium["scaling"], 0.8)
+	check_eq(preset_medium["shadows"], "medium")
+	check_eq(preset_low["aa"], "off")
+	check_eq(preset_low["scaling"], 0.65)
+	check_eq(preset_low["shadows"], "off")
+	check_eq(preset_low["glow"], true)
+	check_eq(GameSettings.snow_flake_count("normal", "custom"), 130, "Benutzerdefiniert nutzt den vollen Schneefaktor")
+
+
+func test_graphics_presets_custom_and_effective_values() -> void:
+	var g: Dictionary = GameSettings.defaults()["graphics"]
+	check_eq(GameSettings.preset_matches(g), "high")
+	GameSettings.apply_quality_preset(g, "low")
+	check_eq(g["quality"], "low")
+	check_eq(g["aa"], "off")
+	check_eq(g["scaling"], 0.65)
+	check_eq(g["shadows"], "off")
+	check_eq(GameSettings.preset_matches(g), "low")
+	# Einzeloption ändern -> benutzerdefiniert.
+	g["ssao"] = true
+	check_eq(GameSettings.preset_matches(g), "custom")
+	g["quality"] = GameSettings.preset_matches(g)
+	var eff := GameSettings.effective_graphics(g)
+	check(eff["ssao"] == true, "Bei Benutzerdefiniert wirken die Einzeloptionen")
+	check_eq(eff["aa"], "off")
+	check_eq(eff["shadows"], "off")
+	# Eine Voreinstellung ist wieder maßgeblich, sobald sie gewählt ist.
+	g["quality"] = "high"
+	var eff_high := GameSettings.effective_graphics(g)
+	check_eq(eff_high["aa"], "fxaa")
+	check_eq(eff_high["scaling"], 1.0)
+	check(eff_high["ssao"] == false)
+	check(GameSettings.effective_graphics({"quality": "custom", "aa": "msaa4", "scaling": 0.5, "shadows": "medium", "ssao": true, "glow": false})["aa"] == "msaa4")
 
 
 func test_key_labels_match_german_original_names() -> void:
@@ -207,7 +274,7 @@ func test_key_labels_match_german_original_names() -> void:
 
 func test_key_conflict_and_bindable_rules() -> void:
 	var keys: Dictionary = GameSettings.defaults()["keys"]
-	var conflict := GameSettings.find_key_conflict(keys, "ion", KEY_U)
+	var conflict := GameSettings.find_key_conflict(keys, "clone_heavy", KEY_U)
 	check_eq(conflict.get("id", ""), "upgrade")
 	check_eq(conflict.get("label", ""), "Turm verbessern")
 	check(GameSettings.find_key_conflict(keys, "upgrade", KEY_U).is_empty(), "eigene Taste ist kein Konflikt")

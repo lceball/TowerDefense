@@ -23,19 +23,19 @@ const DANGER_TEXT := Color("#ffd9d9")
 const FOCUS_RING := Color("#8ed2ff")
 
 # --- Farben: Docks ------------------------------------------------------------
-const DOCK_TOP := Color(17.0 / 255.0, 28.0 / 255.0, 43.0 / 255.0, 0.90)
-const DOCK_BOTTOM := Color(9.0 / 255.0, 17.0 / 255.0, 28.0 / 255.0, 0.86)
-const DOCK_BORDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.28)
-const DOCK_SHADOW := Color(2.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 0.38)
-const DOCK_HIGHLIGHT := Color(1.0, 1.0, 1.0, 0.07)
+const DOCK_TOP := Color(13.0 / 255.0, 25.0 / 255.0, 41.0 / 255.0, 0.90)
+const DOCK_BOTTOM := Color(5.0 / 255.0, 12.0 / 255.0, 22.0 / 255.0, 0.86)
+const DOCK_BORDER := Color(140.0 / 255.0, 186.0 / 255.0, 230.0 / 255.0, 0.34)
+const DOCK_SHADOW := Color(2.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 0.42)
+const DOCK_HIGHLIGHT := Color(1.0, 1.0, 1.0, 0.09)
 const DIVIDER := Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.16)
 
 # --- Farben: Baukarten --------------------------------------------------------
-const CARD_TOP := Color(32.0 / 255.0, 50.0 / 255.0, 72.0 / 255.0, 0.92)
-const CARD_BOTTOM := Color(21.0 / 255.0, 35.0 / 255.0, 52.0 / 255.0, 0.92)
-const CARD_BORDER := Color(89.0 / 255.0, 132.0 / 255.0, 176.0 / 255.0, 0.42)
-const CARD_HOVER_TOP := Color(39.0 / 255.0, 62.0 / 255.0, 89.0 / 255.0, 0.95)
-const CARD_HOVER_BOTTOM := Color(27.0 / 255.0, 45.0 / 255.0, 66.0 / 255.0, 0.95)
+const CARD_TOP := Color(34.0 / 255.0, 55.0 / 255.0, 80.0 / 255.0, 0.94)
+const CARD_BOTTOM := Color(19.0 / 255.0, 34.0 / 255.0, 53.0 / 255.0, 0.94)
+const CARD_BORDER := Color(104.0 / 255.0, 150.0 / 255.0, 196.0 / 255.0, 0.48)
+const CARD_HOVER_TOP := Color(43.0 / 255.0, 69.0 / 255.0, 98.0 / 255.0, 0.97)
+const CARD_HOVER_BOTTOM := Color(26.0 / 255.0, 46.0 / 255.0, 70.0 / 255.0, 0.97)
 const FOCUS_BLUE := Color("#6aa9e0")
 
 # --- Farben: grüner Wellenbutton (#waveBtn) -----------------------------------
@@ -297,45 +297,63 @@ static func flat_box(color: Color, radius: float = 0.0, border_color: Color = Co
 	return box
 
 
-## Schwebendes Glas-Dock (Radius 14, Verlauf, Rand, Schatten, Innen-Highlight).
+## Schwebendes Glas-Dock (Radius 16, tiefer Verlauf, weicher Schatten, Innen-Highlight).
 static func dock_box() -> GlassStyleBox:
-	var box := make_box(DOCK_TOP, DOCK_BOTTOM, DOCK_BORDER, 14.0)
+	var box := make_box(DOCK_TOP, DOCK_BOTTOM, DOCK_BORDER, 16.0)
 	box.shadow_color = DOCK_SHADOW
-	box.shadow_size = 18.0
-	box.shadow_offset = Vector2(0.0, 8.0)
+	box.shadow_size = 22.0
+	box.shadow_offset = Vector2(0.0, 10.0)
 	box.highlight_color = DOCK_HIGHLIGHT
 	return box
 
 
-## Einstellungsfenster: fast deckend, Radius 16, kräftiger Schatten.
-static func dialog_box() -> GlassStyleBox:
-	var box := make_box(DIALOG_TOP, DIALOG_BOTTOM, DIALOG_BORDER, 16.0)
-	box.shadow_color = Color(0.0, 0.0, 0.0, 0.60)
-	box.shadow_size = 28.0
-	box.shadow_offset = Vector2(0.0, 14.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+## HUD-Dock mit farbigem Akzentbalken am oberen Rand (Kennzahlen, Welle, Turm, Bauen).
+static func dock_accent_box(accent: Color) -> GlassStyleBox:
+	var box := dock_box()
+	box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.88)
+	box.accent_top_width = 2.0
 	return box
 
 
-## Baukarte (Blaster, Ionenkanone, Artillerie).
-static func card_box() -> GlassStyleBox:
-	var box := make_box(CARD_TOP, CARD_BOTTOM, CARD_BORDER, 10.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
+## Einstellungsfenster: fast deckend, Radius 18, kräftiger Schatten.
+static func dialog_box() -> GlassStyleBox:
+	var box := make_box(DIALOG_TOP, DIALOG_BOTTOM, DIALOG_BORDER, 18.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	box.shadow_size = 32.0
+	box.shadow_offset = Vector2(0.0, 16.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	box.accent_top_color = Color(FOCUS_RING.r, FOCUS_RING.g, FOCUS_RING.b, 0.55)
+	box.accent_top_width = 2.0
+	return box
+
+
+## Baukarte (Blaster, Ionenkanone, Artillerie); accent = Farbstreifen des Turmtyps.
+static func card_box(accent: Color = Color(0.0, 0.0, 0.0, 0.0)) -> GlassStyleBox:
+	var box := make_box(CARD_TOP, CARD_BOTTOM, CARD_BORDER, 12.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.06)
+	if accent.a > 0.0:
+		box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.85)
+		box.accent_top_width = 2.0
 	return box
 
 
 static func card_hover_box() -> GlassStyleBox:
-	var box := make_box(CARD_HOVER_TOP, CARD_HOVER_BOTTOM, FOCUS_BLUE, 10.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	var box := make_box(CARD_HOVER_TOP, CARD_HOVER_BOTTOM, FOCUS_BLUE, 12.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.09)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	box.shadow_size = 10.0
+	box.shadow_offset = Vector2(0.0, 4.0)
 	return box
 
 
-## Ausgewählte Baukarte: gelber Rand und weicher gelber Schein.
+## Ausgewählte Baukarte: gelber Rand, gelber Balken oben und weicher gelber Schein.
 static func card_selected_box() -> GlassStyleBox:
-	var box := make_box(CARD_TOP, CARD_BOTTOM, ACCENT, 10.0)
-	box.glow_color = Color(245.0 / 255.0, 209.0 / 255.0, 66.0 / 255.0, 0.22)
-	box.glow_size = 9.0
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
+	var box := make_box(CARD_TOP, CARD_BOTTOM, ACCENT, 12.0)
+	box.glow_color = Color(245.0 / 255.0, 209.0 / 255.0, 66.0 / 255.0, 0.26)
+	box.glow_size = 11.0
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.07)
+	box.accent_top_color = ACCENT
+	box.accent_top_width = 3.0
 	return box
 
 
@@ -423,11 +441,14 @@ static func menu_button_box(primary: bool = false, hover: bool = false, disabled
 		top = MENU_DISABLED_TOP
 		bottom = MENU_DISABLED_BOTTOM
 		border = MENU_DISABLED_BORDER
-	var box := make_box(top, bottom, border, 12.0)
+	var box := make_box(top, bottom, border, 14.0)
 	box.highlight_color = highlight
 	if primary and not disabled:
 		box.accent_left_color = ACCENT
 		box.accent_left_width = 3.0
+		box.shadow_color = Color(0.0, 0.0, 0.0, 0.38)
+		box.shadow_size = 16.0
+		box.shadow_offset = Vector2(0.0, 7.0)
 	if disabled:
 		box.shadow_size = 0.0
 		box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -634,8 +655,8 @@ static func confirm_box() -> GlassStyleBox:
 
 ## Kachel für Kennzahlen im Status-Dock.
 static func stat_tile_box() -> GlassStyleBox:
-	var box := make_box(TILE_BG, TILE_BG, TILE_BORDER, 10.0)
-	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	var box := make_box(TILE_BG, TILE_BG, TILE_BORDER, 11.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.035)
 	return box
 
 
@@ -675,11 +696,13 @@ static func end_overlay_box(victory: bool) -> GlassStyleBox:
 
 ## Pausenmenü und Handbuch: fast deckende Glasfläche mit kräftigem Schatten.
 static func sheet_box() -> GlassStyleBox:
-	var box := make_box(GUIDE_PANEL_TOP, GUIDE_PANEL_BOTTOM, Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.38), 18.0)
-	box.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
-	box.shadow_size = 32.0
-	box.shadow_offset = Vector2(0.0, 16.0)
+	var box := make_box(GUIDE_PANEL_TOP, GUIDE_PANEL_BOTTOM, Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.40), 20.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.64)
+	box.shadow_size = 34.0
+	box.shadow_offset = Vector2(0.0, 18.0)
 	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
+	box.accent_top_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.70)
+	box.accent_top_width = 2.0
 	return box
 
 

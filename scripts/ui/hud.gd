@@ -22,8 +22,8 @@ signal main_menu_pressed
 const DOCK_MARGIN := 12.0
 const WAVE_DOCK_WIDTH := 304.0
 const TOWER_DOCK_WIDTH := 304.0
-const CARD_WIDTH := 204.0
-const CARD_HEIGHT := 104.0
+const CARD_WIDTH := 178.0
+const CARD_HEIGHT := 112.0
 const HELP_WIDTH := 360.0
 const TOP_BADGE_Y := 82.0
 const BOSS_TOP_Y := 82.0
@@ -31,9 +31,9 @@ const PHASE_WITH_BOSS_Y := 174.0
 const TOWER_IDLE_TEXT := "Kein Turm ausgewählt. Baue einen Turm auf eine freie Schneefläche."
 const VIEW_HINT_BOLD := ["Ziehen:", "Rechts ziehen:", "Rad:", "0:"]
 const VIEW_HINT_TEXT := [" drehen & kippen · ", " verschieben · ", " zoomen · ", " zurücksetzen"]
-const HELP_TEXT := "[color=#9fc2e6][b]TÜRME BAUEN[/b][/color]\n[b]Türme bauen:[/b] Turm in der Leiste unten links wählen und auf eine freie Schneefläche klicken.\n[b]Turm:[/b] Turm anklicken, um ihn rechts zu verbessern oder zu verkaufen.\n\n[color=#9fc2e6][b]ANSICHT[/b][/color]\n[b]Ansicht:[/b] Mit der linken Maustaste auf das Spielfeld ziehen zum Drehen und Kippen, mit der rechten Maustaste (oder Shift + Ziehen) verschieben, mit dem Mausrad zoomen. Die Größe der Welt bleibt beim Drehen fest. Doppelklick oder [b]0[/b] setzt die Ansicht zurück. [b]Q[/b]/[b]E[/b] drehen, [b]R[/b]/[b]F[/b] kippen (auch gedrückt halten).\n\n[color=#9fc2e6][b]TASTEN[/b][/color]\n[b]1[/b] Blaster, [b]2[/b] Ionenkanone, [b]3[/b] Artillerie, [b]U[/b] Upgrade, [b]Leertaste[/b] Welle starten, [b]A[/b] Autostart, [b]+[/b] / [b]-[/b] Tempo, [b]M[/b] Ton, [b]P[/b] Einstellungen, [b]Esc[/b] Auswahl aufheben (bei leerer Auswahl Einstellungen öffnen). Alle Tasten lassen sich in den Einstellungen ändern."
+const HELP_TEXT := "[color=#9fc2e6][b]TÜRME BAUEN[/b][/color]\n[b]Türme bauen:[/b] Turm in der Leiste unten links wählen und auf eine freie Schneefläche klicken.\n[b]Turm:[/b] Turm anklicken, um ihn rechts zu verbessern oder zu verkaufen.\n\n[color=#9fc2e6][b]ANSICHT[/b][/color]\n[b]Ansicht:[/b] Mit der linken Maustaste auf das Spielfeld ziehen zum Drehen und Kippen, mit der rechten Maustaste (oder Shift + Ziehen) verschieben, mit dem Mausrad zoomen. Die Größe der Welt bleibt beim Drehen fest. Doppelklick oder [b]0[/b] setzt die Ansicht zurück. [b]Q[/b]/[b]E[/b] drehen, [b]R[/b]/[b]F[/b] kippen (auch gedrückt halten).\n\n[color=#9fc2e6][b]TASTEN[/b][/color]\n[b]1[/b] Klon-Soldat, [b]2[/b] Klon-Schwerer, [b]3[/b] Ahsoka, [b]4[/b] Anakin, [b]U[/b] Upgrade, [b]Leertaste[/b] Welle starten, [b]A[/b] Autostart, [b]+[/b] / [b]-[/b] Tempo, [b]M[/b] Ton, [b]P[/b] Einstellungen, [b]Esc[/b] Auswahl aufheben (bei leerer Auswahl Einstellungen öffnen). Alle Tasten lassen sich in den Einstellungen ändern."
 const TOAST_DURATION := 1.7
-const ROLE_GLYPHS := {"blaster": "✦", "ion": "❄", "artillery": "◎"}
+const ROLE_GLYPHS := {"clone_trooper": "✦", "clone_heavy": "❄", "ahsoka": "✧", "anakin": "⚔"}
 
 var _root: Control
 
@@ -83,6 +83,7 @@ var _keycaps: Dictionary = {}
 var _build_credits := 0
 var _selected_build := ""
 var _available_types: Array[String] = []
+var _dock_hint: Label
 
 # Hinweis, Hilfe, Badges, Boss, Toast
 var _view_hint: PanelContainer
@@ -338,13 +339,28 @@ func set_build_state(credits: int, selected_type: String, available_types: Array
 		var def: Dictionary = GameData.tower(type)
 		var selected: bool = type == selected_type
 		card.disabled = credits < int(def["cost"]) and not selected
-		card.add_theme_stylebox_override("normal", UIStyle.card_selected_box() if selected else UIStyle.card_box())
+		var tint := GameData.tower_color(type)
+		card.add_theme_stylebox_override("normal", UIStyle.card_selected_box() if selected else UIStyle.card_box(tint))
 		card.add_theme_stylebox_override("hover", UIStyle.card_selected_box() if selected else UIStyle.card_hover_box())
 		card.add_theme_stylebox_override("pressed", UIStyle.card_selected_box() if selected else UIStyle.card_hover_box())
-		card.add_theme_stylebox_override("disabled", UIStyle.card_box())
+		card.add_theme_stylebox_override("disabled", UIStyle.card_box(tint))
 		card.modulate = Color(1.0, 1.0, 1.0, 0.48) if (card.disabled and not selected) else Color.WHITE
 		card.set_meta("unavailable_tooltip", not available_types.has(type))
 	_refresh_build_tooltips()
+	_update_build_hint(selected_type)
+
+
+## Kopfzeile des Bau-Docks: zeigt den gewählten Turm und wie man ihn setzt oder abbricht.
+func _update_build_hint(selected_type: String) -> void:
+	if _dock_hint == null:
+		return
+	if selected_type.is_empty():
+		_dock_hint.text = "Klick auf freie Schneefläche"
+		_dock_hint.add_theme_color_override("font_color", UIStyle.HINT_DIM)
+	else:
+		var tower_name := str(GameData.tower(selected_type).get("name", selected_type))
+		_dock_hint.text = "%s gewählt · Klick auf freie Schneefläche · Rechtsklick bricht ab" % tower_name
+		_dock_hint.add_theme_color_override("font_color", UIStyle.ACCENT)
 
 
 func _refresh_build_tooltips() -> void:
@@ -720,7 +736,7 @@ func _build_interface() -> void:
 func _build_stats_dock() -> void:
 	_stats_dock = PanelContainer.new()
 	_stats_dock.name = "StatsDock"
-	_stats_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 8, 7, 8, 7))
+	_stats_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_accent_box(UIStyle.WAVE), 8, 7, 8, 7))
 	_stats_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_stats_dock.anchor_left = 0.0
 	_stats_dock.anchor_top = 0.0
@@ -777,21 +793,30 @@ func _add_stat_tile(row: HBoxContainer, caption: String, glyph: String, value_co
 		row.add_child(_make_v_divider(UIStyle.DIVIDER))
 	var tile := PanelContainer.new()
 	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tile.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.stat_tile_box(), 8, 4, 9, 5))
+	tile.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.stat_tile_box(), 7, 5, 10, 5))
 	row.add_child(tile)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 1)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tile.add_child(box)
-	var caption_row := HBoxContainer.new()
-	caption_row.add_theme_constant_override("separation", 4)
-	caption_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(caption_row)
-	var glyph_label := UIStyle.label(glyph, 10, value_color, 700)
+	var content := HBoxContainer.new()
+	content.add_theme_constant_override("separation", 7)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(content)
+	# Farbige Icon-Plakette links, rechts Beschriftung und großer Wert.
+	var badge := PanelContainer.new()
+	badge.custom_minimum_size = Vector2(26, 26)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(value_color, 8.0))
+	content.add_child(badge)
+	var glyph_label := UIStyle.label(glyph, 12, value_color, 700)
 	glyph_label.add_theme_font_override("font", UIStyle.icon_font(700))
-	glyph_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	caption_row.add_child(glyph_label)
-	caption_row.add_child(UIStyle.label(caption, 11, UIStyle.MUTED, 700, false, true, 0.8))
+	glyph_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_child(glyph_label)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", -2)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(box)
+	box.add_child(UIStyle.label(caption, 11, UIStyle.MUTED, 700, false, true, 0.8))
 	var value_label := UIStyle.label("0", 20, value_color, 700, true)
 	value_label.add_theme_constant_override("line_spacing", -2)
 	box.add_child(value_label)
@@ -855,7 +880,7 @@ func _build_right_rail() -> void:
 func _build_wave_dock(parent: VBoxContainer) -> void:
 	_wave_dock = PanelContainer.new()
 	_wave_dock.name = "WaveDock"
-	_wave_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 14, 12, 14, 13))
+	_wave_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_accent_box(UIStyle.SUCCESS_BRIGHT), 14, 12, 14, 13))
 	_wave_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_wave_dock.custom_minimum_size = Vector2(WAVE_DOCK_WIDTH, 0)
 	parent.add_child(_wave_dock)
@@ -912,8 +937,8 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 	bar_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(bar_margin)
 	_wave_bar = HudProgressBar.new()
-	_wave_bar.custom_minimum_size = Vector2(0, 6)
-	_wave_bar.corner_radius = 3.0
+	_wave_bar.custom_minimum_size = Vector2(0, 8)
+	_wave_bar.corner_radius = 4.0
 	bar_margin.add_child(_wave_bar)
 
 	_wave_info = UIStyle.label("", 12, UIStyle.TEXT_SOFT)
@@ -949,7 +974,7 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 		var button := Button.new()
 		button.name = "Speed%d" % speed
 		button.text = "%d×" % speed
-		button.custom_minimum_size = Vector2(34, 27)
+		button.custom_minimum_size = Vector2(36, 28)
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.focus_mode = Control.FOCUS_ALL
 		button.tooltip_text = "Normale Geschwindigkeit" if speed == 1 else "%d-fache Geschwindigkeit" % speed
@@ -1032,7 +1057,7 @@ func _style_autostart() -> void:
 func _build_tower_dock(parent: VBoxContainer) -> void:
 	_tower_dock = PanelContainer.new()
 	_tower_dock.name = "TowerDock"
-	_tower_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 14, 12, 14, 13))
+	_tower_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_accent_box(UIStyle.WAVE), 14, 12, 14, 13))
 	_tower_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tower_dock.custom_minimum_size = Vector2(TOWER_DOCK_WIDTH, 0)
 	parent.add_child(_tower_dock)
@@ -1085,7 +1110,7 @@ func _build_tower_dock(parent: VBoxContainer) -> void:
 func _build_build_dock() -> void:
 	_build_dock = PanelContainer.new()
 	_build_dock.name = "BuildDock"
-	_build_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_box(), 12, 10, 12, 12))
+	_build_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.dock_accent_box(UIStyle.ACCENT), 12, 10, 12, 12))
 	_build_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_dock.anchor_left = 0.0
 	_build_dock.anchor_top = 1.0
@@ -1120,9 +1145,9 @@ func _build_build_dock() -> void:
 	head_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(head_spacer)
-	var dock_hint := UIStyle.label("Klick auf freie Schneefläche", 11, UIStyle.HINT_DIM)
-	dock_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(dock_hint)
+	_dock_hint = UIStyle.label("Klick auf freie Schneefläche", 11, UIStyle.HINT_DIM)
+	_dock_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_dock_hint)
 
 	var card_row := HBoxContainer.new()
 	card_row.add_theme_constant_override("separation", 8)
@@ -1141,7 +1166,7 @@ func _make_build_card(type: String) -> Button:
 	card.focus_mode = Control.FOCUS_ALL
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	card.clip_contents = true
-	UIStyle.apply_button(card, UIStyle.card_box(), UIStyle.card_hover_box(), UIStyle.card_hover_box(), UIStyle.card_box(), UIStyle.TEXT, 13, 400, false, null, null, null, 10.0)
+	UIStyle.apply_button(card, UIStyle.card_box(tint), UIStyle.card_hover_box(), UIStyle.card_hover_box(), UIStyle.card_box(tint), UIStyle.TEXT, 13, 400, false, null, null, null, 10.0)
 	UIStyle.attach_motion(card, 1.015, 0.98)
 	card.pressed.connect(func() -> void: build_type_selected.emit(type))
 	_cards[type] = card
@@ -1191,7 +1216,7 @@ func _make_build_card(type: String) -> Button:
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	desc.custom_minimum_size = Vector2(0, 28)
-	desc.add_theme_constant_override("line_spacing", -1)
+	desc.add_theme_constant_override("line_spacing", -2)
 	desc_margin.add_child(desc)
 
 	var foot_margin := MarginContainer.new()

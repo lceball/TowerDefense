@@ -1,19 +1,26 @@
 class_name MainMenu
 extends CanvasLayer
-## Hauptmenü im Design des alten Spiels: dunkler Verlauf über der live gerenderten
-## 3D-Szene, großer ECHO/BASE-Titel, Untertitel, Leittext und vier Aktionsbuttons.
-## Texte, Größen und Farben folgen der alten index.html (#mainMenu, .menuBtn ...).
+## Hauptmenü von Star Fight: dunkler, weich auslaufender Verlauf über der lebendigen
+## Weltraum-Kulisse (Sternenfeld, Sternenzerstörer, Venator, Eisplanet mit Mond,
+## Jäger, Asteroiden, Meteore und Laser). Großer STAR/FIGHT-Titel, Untertitel,
+## Merkmals-Chips, Leittext und eine Glas-Kommandozentrale mit den Aktionsbuttons.
+## Dazu dezente Bewegung: treibende Lichtpartikel, Eckklammern und ein weicher
+## Lichtschein hinter dem Titel.
 
 signal start_pressed
 signal settings_pressed
 signal help_pressed
 signal quit_pressed
 
-const LEAD_TEXT := "Die imperiale Armee rückt mit Sturmtruppen, AT-ST und dem AT-AT auf die geheime Basis der Rebellion vor. Errichte Verteidigungslinien, halte zehn Wellen stand und schütze den Schildgenerator."
-const TOP_LEFT_TEXT := "Rebellen-Kommando · Hoth-Sektor"
-const VERSION_TEXT := "Echo Base v1.0"
+const LEAD_TEXT := "Die imperiale Flotte rückt in die äußeren Systeme vor. Auf Hoth beginnt der Kampf um die Galaxis: Errichte Verteidigungslinien gegen Sturmtruppen, AT-ST und AT-AT, halte zehn Wellen stand und schütze den Schildgenerator. Weitere Planeten folgen."
+const TOP_LEFT_TEXT := "Rebellen-Flotte · Rand der Galaxis"
+const VERSION_TEXT := "Star Fight v1.0"
 const FOOT_LEFT_TEXT := "Ziehen dreht die Kamera · Mausrad zoomt · Tasten in den Einstellungen frei belegbar"
 const FOOT_RIGHT_TEXT := "Zehn Wellen bis zum AT-AT"
+const SECTOR_TEXT := "Sektor Hoth"
+const KICKER_TEXT := "Kampagne · Eiswelt"
+const PANEL_HEADER_TEXT := "Kommandozentrale"
+const PANEL_STATUS_TEXT := "● Bereit"
 
 var _root: Control
 var _content_margin: MarginContainer
@@ -21,6 +28,7 @@ var _top_margin: MarginContainer
 var _foot_margin: MarginContainer
 var _brand: VBoxContainer
 var _actions: VBoxContainer
+var _actions_panel: PanelContainer
 var _title_block: Control
 var _echo_label: Label
 var _base_label: GradientLabel
@@ -30,6 +38,10 @@ var _lead_row: HBoxContainer
 var _lead_label: Label
 var _foot_right: Label
 var _content_row: HBoxContainer
+var _kicker: HBoxContainer
+var _title_glow: TextureRect
+var _dust: MenuDust
+var _frame: MenuFrame
 var _buttons: Dictionary = {}
 var _button_content: Dictionary = {}
 var _slide_tweens: Dictionary = {}
@@ -55,16 +67,21 @@ func open(animated: bool = true) -> void:
 	_apply_layout()
 	if animated and is_inside_tree():
 		_root.modulate.a = 0.0
-		_actions.modulate.a = 0.0
+		_brand.modulate.a = 0.0
+		_actions_panel.modulate.a = 0.0
+		_actions.modulate.a = 1.0
 		_tween = create_tween()
 		_tween.set_ignore_time_scale(true)
 		_tween.set_parallel(true)
 		_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		_tween.tween_property(_root, "modulate:a", 1.0, 0.38)
-		_tween.tween_property(_actions, "modulate:a", 1.0, 0.34).from(0.0).set_delay(0.08)
+		_tween.tween_property(_root, "modulate:a", 1.0, 0.45)
+		_tween.tween_property(_brand, "modulate:a", 1.0, 0.62).from(0.0).set_delay(0.08)
+		_tween.tween_property(_actions_panel, "modulate:a", 1.0, 0.52).from(0.0).set_delay(0.20)
 		_tween.set_parallel(false)
 	else:
 		_root.modulate.a = 1.0
+		_brand.modulate.a = 1.0
+		_actions_panel.modulate.a = 1.0
 		_actions.modulate.a = 1.0
 	if is_inside_tree():
 		_grab_default_focus.call_deferred()
@@ -92,7 +109,9 @@ func close_instant() -> void:
 	_closing = false
 	_root.visible = false
 	_root.modulate.a = 1.0
+	_brand.modulate.a = 1.0
 	_actions.modulate.a = 1.0
+	_actions_panel.modulate.a = 1.0
 	visible = false
 
 
@@ -109,7 +128,7 @@ func get_button(id: String) -> Button:
 
 
 func get_title_texts() -> Dictionary:
-	return {"echo": _echo_label.text, "base": _base_label.text, "sub": _sub_label.text, "lead": _lead_label.text}
+	return {"star": _echo_label.text, "fight": _base_label.text, "sub": _sub_label.text, "lead": _lead_label.text}
 
 
 # --- Aufbau -------------------------------------------------------------------
@@ -123,14 +142,15 @@ func _build() -> void:
 	add_child(_root)
 	_root.resized.connect(_apply_layout)
 
-	# Hintergrund: dunkler Verlauf von links nach rechts + dunkler Saum unten.
+	# Hintergrund: dunkler Verlauf von links nach rechts + dunkler Saum unten,
+	# damit Titel und Text ruhig lesbar bleiben und rechts die Kulisse wirkt.
 	var side_gradient := Gradient.new()
-	side_gradient.offsets = PackedFloat32Array([0.0, 0.28, 0.57, 0.84, 1.0])
+	side_gradient.offsets = PackedFloat32Array([0.0, 0.30, 0.58, 0.84, 1.0])
 	side_gradient.colors = PackedColorArray([
-		Color(4.0 / 255.0, 10.0 / 255.0, 18.0 / 255.0, 0.96),
-		Color(6.0 / 255.0, 14.0 / 255.0, 25.0 / 255.0, 0.88),
-		Color(7.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.50),
-		Color(7.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.06),
+		Color(4.0 / 255.0, 8.0 / 255.0, 18.0 / 255.0, 0.90),
+		Color(6.0 / 255.0, 12.0 / 255.0, 26.0 / 255.0, 0.72),
+		Color(7.0 / 255.0, 15.0 / 255.0, 30.0 / 255.0, 0.30),
+		Color(7.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.03),
 		Color(7.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.0),
 	])
 	var side_tex := GradientTexture2D.new()
@@ -141,6 +161,7 @@ func _build() -> void:
 	side_tex.fill_from = Vector2(0.0, 0.0)
 	side_tex.fill_to = Vector2(1.0, 0.0)
 	var side := TextureRect.new()
+	side.name = "SideShade"
 	side.texture = side_tex
 	side.set_anchors_preset(Control.PRESET_FULL_RECT)
 	side.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -152,7 +173,7 @@ func _build() -> void:
 	bottom_gradient.offsets = PackedFloat32Array([0.0, 1.0])
 	bottom_gradient.colors = PackedColorArray([
 		Color(3.0 / 255.0, 8.0 / 255.0, 15.0 / 255.0, 0.0),
-		Color(3.0 / 255.0, 8.0 / 255.0, 15.0 / 255.0, 0.62),
+		Color(3.0 / 255.0, 8.0 / 255.0, 15.0 / 255.0, 0.58),
 	])
 	var bottom_tex := GradientTexture2D.new()
 	bottom_tex.gradient = bottom_gradient
@@ -162,17 +183,83 @@ func _build() -> void:
 	bottom_tex.fill_from = Vector2(0.0, 0.0)
 	bottom_tex.fill_to = Vector2(0.0, 1.0)
 	var bottom := TextureRect.new()
+	bottom.name = "BottomShade"
 	bottom.texture = bottom_tex
 	bottom.anchor_left = 0.0
 	bottom.anchor_right = 1.0
-	bottom.anchor_top = 0.64
+	bottom.anchor_top = 0.62
 	bottom.anchor_bottom = 1.0
 	bottom.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bottom.stretch_mode = TextureRect.STRETCH_SCALE
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(bottom)
 
-	# Kopfzeile.
+	# Dunkler Saum oben, damit Kopfzeile und Version immer lesbar bleiben.
+	var top_gradient := Gradient.new()
+	top_gradient.offsets = PackedFloat32Array([0.0, 1.0])
+	top_gradient.colors = PackedColorArray([
+		Color(3.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 0.62),
+		Color(3.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 0.0),
+	])
+	var top_tex := GradientTexture2D.new()
+	top_tex.gradient = top_gradient
+	top_tex.width = 4
+	top_tex.height = 128
+	top_tex.fill = GradientTexture2D.FILL_LINEAR
+	top_tex.fill_from = Vector2(0.0, 0.0)
+	top_tex.fill_to = Vector2(0.0, 1.0)
+	var top_shade := TextureRect.new()
+	top_shade.name = "TopShade"
+	top_shade.texture = top_tex
+	top_shade.anchor_left = 0.0
+	top_shade.anchor_right = 1.0
+	top_shade.anchor_top = 0.0
+	top_shade.anchor_bottom = 0.15
+	top_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	top_shade.stretch_mode = TextureRect.STRETCH_SCALE
+	top_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(top_shade)
+
+	# Weicher blauer Lichtschein hinter dem Titelblock.
+	var glow_gradient := Gradient.new()
+	glow_gradient.offsets = PackedFloat32Array([0.0, 0.50, 1.0])
+	glow_gradient.colors = PackedColorArray([
+		Color(0.24, 0.48, 0.88, 0.30),
+		Color(0.12, 0.28, 0.60, 0.12),
+		Color(0.0, 0.0, 0.0, 0.0),
+	])
+	var glow_tex := GradientTexture2D.new()
+	glow_tex.gradient = glow_gradient
+	glow_tex.width = 128
+	glow_tex.height = 128
+	glow_tex.fill = GradientTexture2D.FILL_RADIAL
+	glow_tex.fill_from = Vector2(0.5, 0.5)
+	glow_tex.fill_to = Vector2(1.0, 0.5)
+	_title_glow = TextureRect.new()
+	_title_glow.name = "TitleGlow"
+	_title_glow.texture = glow_tex
+	_title_glow.anchor_left = -0.06
+	_title_glow.anchor_right = 0.60
+	_title_glow.anchor_top = 0.04
+	_title_glow.anchor_bottom = 0.96
+	_title_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_title_glow.stretch_mode = TextureRect.STRETCH_SCALE
+	_title_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_title_glow)
+
+	# Schwebende Lichtpartikel (Bewegung im Menü).
+	_dust = MenuDust.new()
+	_dust.name = "Dust"
+	_dust.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(_dust)
+
+	# Dezente Eckklammern als Rahmen.
+	_frame = MenuFrame.new()
+	_frame.name = "Frame"
+	_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(_frame)
+
+	# Kopfzeile: gelber Akzentbalken, Flotten-Zeile links, Sektor-Chip und Version rechts.
 	_top_margin = MarginContainer.new()
 	_top_margin.name = "TopLine"
 	_top_margin.anchor_left = 0.0
@@ -182,16 +269,33 @@ func _build() -> void:
 	_top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_top_margin)
 	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_margin.add_child(top_row)
+	var tick := Panel.new()
+	tick.custom_minimum_size = Vector2(4, 13)
+	tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tick.add_theme_stylebox_override("panel", UIStyle.flat_box(UIStyle.ACCENT, 2.0))
+	top_row.add_child(tick)
 	top_row.add_child(UIStyle.label(TOP_LEFT_TEXT, 11, UIStyle.MENU_TOP_TEXT, 600, false, true, 1.7))
 	var top_spacer := Control.new()
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.add_child(top_spacer)
+	var sector_chip := PanelContainer.new()
+	sector_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sector_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sector_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(UIStyle.ACCENT), 8, 2, 8, 3))
+	sector_chip.add_child(UIStyle.label(SECTOR_TEXT, 9, UIStyle.ACCENT.lightened(0.25), 700, false, true, 0.9))
+	top_row.add_child(sector_chip)
+	var ver_spacer := Control.new()
+	ver_spacer.custom_minimum_size = Vector2(4, 0)
+	ver_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(ver_spacer)
 	top_row.add_child(UIStyle.label(VERSION_TEXT, 11, UIStyle.MENU_VERSION_TEXT, 600, false, true, 0.9))
 
-	# Inhalt: Marke links, Aktionen rechts, vertikal zentriert.
+	# Inhalt: Marke links, Kommandozentrale rechts, vertikal zentriert.
 	_content_margin = MarginContainer.new()
 	_content_margin.name = "Content"
 	_content_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -215,17 +319,31 @@ func _build() -> void:
 	_brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_content_row.add_child(_brand)
 
-	# Titelblock: ECHO über BASE, exakt über die Schriftmetrik ausgerichtet.
+	# Aufsatz über dem Titel: kurze Linie + Kampagnen-Zeile.
+	_kicker = HBoxContainer.new()
+	_kicker.name = "Kicker"
+	_kicker.add_theme_constant_override("separation", 10)
+	_kicker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brand.add_child(_kicker)
+	var kicker_line := ColorRect.new()
+	kicker_line.color = Color(UIStyle.EYEBROW.r, UIStyle.EYEBROW.g, UIStyle.EYEBROW.b, 0.55)
+	kicker_line.custom_minimum_size = Vector2(38, 2)
+	kicker_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	kicker_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kicker.add_child(kicker_line)
+	_kicker.add_child(UIStyle.label(KICKER_TEXT, 11, UIStyle.EYEBROW, 700, false, true, 2.2))
+
+	# Titelblock: STAR über FIGHT, exakt über die Schriftmetrik ausgerichtet.
 	_title_block = Control.new()
 	_title_block.name = "TitleBlock"
 	_title_block.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_block.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_brand.add_child(_title_block)
-	_echo_label = UIStyle.label("ECHO", 56, UIStyle.TITLE_SMALL, 300, true, true, 22.0)
+	_echo_label = UIStyle.label("STAR", 56, UIStyle.TITLE_SMALL, 300, true, true, 22.0)
 	_title_block.add_child(_echo_label)
 	_base_label = GradientLabel.new()
-	_base_label.name = "TitleBase"
-	_base_label.text = "BASE"
+	_base_label.name = "TitleFight"
+	_base_label.text = "FIGHT"
 	_base_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_base_label.set_gradient(Color("#ffffff"), Color("#cfe7fb"), Color("#86b9e2"), 0.48)
 	_title_block.add_child(_base_label)
@@ -234,24 +352,25 @@ func _build() -> void:
 	_sub_margin.add_theme_constant_override("margin_top", 14)
 	_sub_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_brand.add_child(_sub_margin)
-	_sub_label = UIStyle.label("SCHLACHT VON HOTH", 20, UIStyle.ACCENT, 500, true, true, 7.0)
+	_sub_label = UIStyle.label("KAMPF UM DIE GALAXIS", 20, UIStyle.ACCENT, 500, true, true, 7.0)
 	_sub_margin.add_child(_sub_label)
 
 	# Drei kompakte Merkmale unter dem Untertitel.
 	var chips_margin := MarginContainer.new()
 	chips_margin.name = "TitleChips"
-	chips_margin.add_theme_constant_override("margin_top", 12)
+	chips_margin.add_theme_constant_override("margin_top", 14)
 	chips_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_brand.add_child(chips_margin)
 	var chips := HBoxContainer.new()
 	chips.add_theme_constant_override("separation", 6)
 	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chips_margin.add_child(chips)
-	for chip_text in ["ZEHN WELLEN", "DREI TURMTYPEN", "AT-AT-BOSS"]:
+	for chip_entry in [["ZEHN WELLEN", UIStyle.WAVE], ["VIER TURMTYPEN", UIStyle.ACCENT], ["AT-AT-BOSS", UIStyle.WARNING]]:
 		var chip := PanelContainer.new()
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(UIStyle.CHIP_NEUTRAL_BORDER), 9, 3, 9, 4))
-		chip.add_child(UIStyle.label(chip_text, 10, UIStyle.TEXT_SOFT, 700, false, false, 0.9))
+		var chip_color: Color = chip_entry[1]
+		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(chip_color), 10, 3, 10, 4))
+		chip.add_child(UIStyle.label(str(chip_entry[0]), 10, chip_color.lightened(0.25), 700, false, false, 0.9))
 		chips.add_child(chip)
 
 	var lead_margin := MarginContainer.new()
@@ -271,14 +390,50 @@ func _build() -> void:
 	lead_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lead_row.add_child(lead_spacer)
 
+	# Kommandozentrale: Glasplatte mit Kopfzeile und den Aktionsbuttons.
+	_actions_panel = PanelContainer.new()
+	_actions_panel.name = "ActionsPanel"
+	_actions_panel.custom_minimum_size = Vector2(356, 0)
+	_actions_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_actions_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_actions_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var panel_box := UIStyle.make_box(
+		Color(13.0 / 255.0, 24.0 / 255.0, 40.0 / 255.0, 0.60),
+		Color(7.0 / 255.0, 14.0 / 255.0, 25.0 / 255.0, 0.72),
+		Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.26), 20.0)
+	panel_box.shadow_color = Color(0.0, 0.0, 0.0, 0.46)
+	panel_box.shadow_size = 28.0
+	panel_box.shadow_offset = Vector2(0.0, 12.0)
+	panel_box.highlight_color = Color(1.0, 1.0, 1.0, 0.07)
+	panel_box.accent_top_color = Color(UIStyle.FOCUS_RING.r, UIStyle.FOCUS_RING.g, UIStyle.FOCUS_RING.b, 0.45)
+	panel_box.accent_top_width = 2.0
+	_actions_panel.add_theme_stylebox_override("panel", UIStyle.padded(panel_box, 14, 14, 14, 14))
+	_content_row.add_child(_actions_panel)
+	var panel_col := VBoxContainer.new()
+	panel_col.add_theme_constant_override("separation", 10)
+	panel_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_actions_panel.add_child(panel_col)
+	var panel_head := HBoxContainer.new()
+	panel_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel_col.add_child(panel_head)
+	panel_head.add_child(UIStyle.label(PANEL_HEADER_TEXT, 10, UIStyle.EYEBROW, 700, false, true, 1.8))
+	var head_spacer := Control.new()
+	head_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel_head.add_child(head_spacer)
+	panel_head.add_child(UIStyle.label(PANEL_STATUS_TEXT, 10, UIStyle.SUCCESS, 700, false, true, 1.1))
+	var divider := ColorRect.new()
+	divider.color = UIStyle.SECTION_RULE
+	divider.custom_minimum_size = Vector2(0, 1)
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel_col.add_child(divider)
+
 	_actions = VBoxContainer.new()
 	_actions.name = "Actions"
-	_actions.custom_minimum_size = Vector2(356, 0)
-	_actions.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_actions.add_theme_constant_override("separation", 10)
+	_actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_actions.add_theme_constant_override("separation", 9)
 	_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_content_row.add_child(_actions)
+	panel_col.add_child(_actions)
 
 	_add_action_button("start", "Spiel starten", "Neue Schlacht beginnen", "primary", "▶")
 	_add_action_button("continue", "Fortsetzen", "Kein Spielstand vorhanden", "disabled", "↻")
@@ -297,8 +452,10 @@ func _build() -> void:
 	_foot_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_foot_margin)
 	var foot_row := HBoxContainer.new()
+	foot_row.add_theme_constant_override("separation", 10)
 	foot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_margin.add_child(foot_row)
+	foot_row.add_child(UIStyle.label("◆", 8, Color(UIStyle.ACCENT.r, UIStyle.ACCENT.g, UIStyle.ACCENT.b, 0.75)))
 	foot_row.add_child(UIStyle.label(FOOT_LEFT_TEXT, 11, UIStyle.FOOTER_TEXT, 400, false, false, 0.2))
 	var foot_spacer := Control.new()
 	foot_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -312,17 +469,17 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 	var primary := kind == "primary"
 	var disabled := kind == "disabled"
 	var quiet := kind == "quiet"
-	var top_pad := 10.0 if quiet else 13.0
+	var top_pad := 9.0 if quiet else 12.0
 	var button := Button.new()
 	button.name = "Button_" + id
 	button.focus_mode = Control.FOCUS_ALL
-	button.custom_minimum_size = Vector2(0, 39 if quiet else 64)
+	button.custom_minimum_size = Vector2(0, 38 if quiet else 62)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_contents = true
 	button.disabled = disabled
-	var normal := UIStyle.padded(UIStyle.menu_button_box(primary, false, disabled, quiet), 16, top_pad, 17, top_pad)
-	var hover := UIStyle.padded(UIStyle.menu_button_box(primary, true, false, quiet), 16, top_pad, 17, top_pad)
-	var disabled_box := UIStyle.padded(UIStyle.menu_button_box(primary, false, true, quiet), 16, top_pad, 17, top_pad)
+	var normal := UIStyle.padded(UIStyle.menu_button_box(primary, false, disabled, quiet), 14, top_pad, 15, top_pad)
+	var hover := UIStyle.padded(UIStyle.menu_button_box(primary, true, false, quiet), 14, top_pad, 15, top_pad)
+	var disabled_box := UIStyle.padded(UIStyle.menu_button_box(primary, false, true, quiet), 14, top_pad, 15, top_pad)
 	var title_color := UIStyle.TEXT
 	var sub_color := UIStyle.PRIMARY_TEXT_SUB if primary else UIStyle.MUTED
 	if disabled:
@@ -337,8 +494,8 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 
 	var content := MarginContainer.new()
 	content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	content.add_theme_constant_override("margin_left", 16)
-	content.add_theme_constant_override("margin_right", 17)
+	content.add_theme_constant_override("margin_left", 14)
+	content.add_theme_constant_override("margin_right", 15)
 	content.add_theme_constant_override("margin_top", int(top_pad))
 	content.add_theme_constant_override("margin_bottom", int(top_pad))
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -381,6 +538,12 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 	col.add_child(title_label)
 	if not sub_text.is_empty():
 		col.add_child(UIStyle.label(sub_text, 12, sub_color))
+
+	# Dezenter Pfeil rechts bei aktiven Buttons.
+	if not disabled and not quiet:
+		var chevron := UIStyle.label("›", 20, UIStyle.MUTED if not primary else Color(1.0, 1.0, 1.0, 0.85), 500, true)
+		chevron.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(chevron)
 
 	_buttons[id] = button
 	_button_content[id] = content
@@ -428,8 +591,8 @@ func _apply_layout() -> void:
 	if w <= 0.0 or h <= 0.0:
 		return
 	var mx := clampf(w * 0.06, 24.0, 100.0)
-	var top_pad := clampf(h * 0.08, 52.0, 84.0)
-	var bottom_pad := clampf(h * 0.07, 48.0, 70.0)
+	var top_pad := clampf(h * 0.085, 52.0, 88.0)
+	var bottom_pad := clampf(h * 0.07, 46.0, 70.0)
 	_content_margin.add_theme_constant_override("margin_left", int(mx))
 	_content_margin.add_theme_constant_override("margin_right", int(mx))
 	_content_margin.add_theme_constant_override("margin_top", int(top_pad))
@@ -475,13 +638,90 @@ func _apply_layout() -> void:
 	_title_block.custom_minimum_size = Vector2(0.0, base_ink_top + base_cap + base_size * 0.05)
 	_sub_margin.add_theme_constant_override("margin_top", int(round(base_size * 0.12)))
 
+	_kicker.visible = not (small_height or compact_width)
 	_lead_row.visible = not (small_height or compact_width)
 	_foot_right.visible = not compact_width
 	_content_row.add_theme_constant_override("separation", 24 if (small_height or compact_width) else 48)
-	_actions.add_theme_constant_override("separation", 8 if small_height else 10)
+	_actions.add_theme_constant_override("separation", 7 if small_height else 9)
+	_actions_panel.custom_minimum_size = Vector2(300.0 if compact_width else 356.0, 0.0)
 
 
 func _finish_close() -> void:
 	_root.visible = false
 	visible = false
 	_closing = false
+
+
+# --- Deko-Ebenen ----------------------------------------------------------------
+
+## Schwebende Lichtpartikel (Staub und Glut) über dem Weltraum, langsam treibend.
+class MenuDust extends Control:
+	const COUNT := 56
+
+	var _motes: Array[Dictionary] = []
+	var _time: float = 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 90210
+		for i in COUNT:
+			var bokeh := i < 8
+			_motes.append({
+				"pos": Vector2(rng.randf(), rng.randf()),
+				"vel": Vector2(rng.randf_range(0.004, 0.017), rng.randf_range(-0.011, -0.002)),
+				"radius": rng.randf_range(3.0, 6.0) if bokeh else rng.randf_range(0.7, 2.1),
+				"phase": rng.randf_range(0.0, TAU),
+				"speed": rng.randf_range(0.4, 1.5),
+				"warm": rng.randf() > 0.76,
+				"bright": rng.randf_range(0.035, 0.075) if bokeh else rng.randf_range(0.22, 0.7),
+			})
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree() or size.x <= 0.0:
+			return
+		_time += delta
+		for m in _motes:
+			var pos: Vector2 = m["pos"] + (m["vel"] as Vector2) * delta
+			pos.x = fposmod(pos.x, 1.04) - 0.02
+			pos.y = fposmod(pos.y, 1.04) - 0.02
+			m["pos"] = pos
+		queue_redraw()
+
+	func _draw() -> void:
+		for m in _motes:
+			var pos: Vector2 = m["pos"]
+			var tw := 0.55 + 0.45 * sin(_time * float(m["speed"]) + float(m["phase"]))
+			var col := Color(1.0, 0.86, 0.62) if bool(m["warm"]) else Color(0.70, 0.86, 1.0)
+			col.a = float(m["bright"]) * tw
+			draw_circle(pos * size, float(m["radius"]), col)
+
+
+## Dezente Eckklammern als Bilderrahmen um das Menü.
+class MenuFrame extends Control:
+	const INSET := 16.0
+	const ARM := 26.0
+	const COLOR := Color(0.56, 0.72, 0.90, 0.30)
+	const ACCENT := Color(0.961, 0.82, 0.26, 0.85)
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if w <= INSET * 2.0 + ARM or h <= INSET * 2.0 + ARM:
+			return
+		var pts: Array[Vector2] = [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(0, h)]
+		for i in 4:
+			var corner: Vector2 = pts[i]
+			var sx := 1.0 if corner.x <= 0.0 else -1.0
+			var sy := 1.0 if corner.y <= 0.0 else -1.0
+			var c := Vector2(corner.x + (-sx) * INSET, corner.y + (-sy) * INSET)
+			draw_line(c, c + Vector2(sx * ARM, 0.0), COLOR, 1.5, true)
+			draw_line(c, c + Vector2(0.0, sy * ARM), COLOR, 1.5, true)
+		# Kleine gelbe Markierung an der oberen linken Klammer.
+		var tl := Vector2(INSET, INSET)
+		draw_circle(tl, 2.4, ACCENT)

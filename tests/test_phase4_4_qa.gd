@@ -91,7 +91,12 @@ func test_menu_settings_all_tabs_apply_and_cancel_then_start_battle() -> void:
 	panel.press_apply()
 	check(not panel.is_open())
 	check_eq(_game.settings.data["graphics"]["quality"], "medium")
-	check_eq(_game.get_viewport().msaa_3d, Viewport.MSAA_2X)
+	check_eq(_game.settings.data["graphics"]["aa"], "fxaa")
+	check_eq(_game.settings.data["graphics"]["shadows"], "medium")
+	check_eq(_game.get_viewport().msaa_3d, Viewport.MSAA_DISABLED)
+	check_eq(_game.get_viewport().screen_space_aa, Viewport.SCREEN_SPACE_AA_FXAA)
+	check_almost_eq(_game.get_viewport().scaling_3d_scale, 0.8, 0.001, "Mittel rendert die 3D-Welt mit 80 %")
+	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "Mittel nutzt zwei Schattenstufen")
 	check(FileAccess.file_exists(TEST_SETTINGS_PATH))
 	check(_game.is_in_menu(), "Übernehmen aus dem Hauptmenü startet keine Schlacht")
 	# Zurück auf Hoch, damit die restlichen Prüfungen die Standardqualität nutzen.
@@ -101,9 +106,15 @@ func test_menu_settings_all_tabs_apply_and_cancel_then_start_battle() -> void:
 	quality.item_selected.emit(0)
 	_game.settings_panel.press_apply()
 	check_eq(_game.settings.data["graphics"]["quality"], "high")
+	check_almost_eq(_game.get_viewport().scaling_3d_scale, 1.0, 0.001)
+	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
 
-	# Startknopf: Schlacht beginnt mit vollem HUD.
+	# Startknopf: über Planeten- und Kartenauswahl beginnt die Schlacht mit vollem HUD.
 	_game.main_menu.get_button("start").pressed.emit()
+	check(_game.is_in_menu() and _game.campaign_screen.is_open(), "Start öffnet die Planetenauswahl")
+	_game.campaign_screen.get_planet_card("hoth").pressed.emit()
+	check(_game.campaign_screen.get_stage() == "maps" and _game.is_in_menu())
+	_game.campaign_screen.get_map_card("echo_base").pressed.emit()
 	check(_game.is_playing())
 	check(_game.hud.visible)
 	check_eq(_game.economy.resources, 200)
@@ -141,20 +152,19 @@ func test_help_overlay_and_ingame_settings_pause_resume() -> void:
 
 # --- Türme: Auswahl, Upgrade, Verkauf -------------------------------------------
 
-func test_all_three_tower_types_build_upgrade_to_max_and_sell() -> void:
+func test_all_four_tower_types_build_upgrade_to_max_and_sell() -> void:
 	_begin_battle()
-	var spots := _game.map.build_spots
+	var points: Array[Vector2] = [Vector2(-15.0, 2.0), Vector2(-12.0, 2.0), Vector2(-9.0, 2.0), Vector2(-3.0, 2.0)]
 	_game.economy.earn(5000)
-	var types := ["blaster", "ion", "artillery"]
+	var types := ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]
 	var total_spent := 0
 	var total_refunded := 0
 	for i in types.size():
 		var type: String = types[i]
 		_game.hud.get_card(type).pressed.emit()
 		check_eq(_game.get_build_type(), type)
-		_game.select_spot(spots[i])
-		check(_game.try_build_selected_tower(), "Turm %s lässt sich bauen" % type)
-		var tower: Tower = spots[i].tower
+		check(_game.place_tower_at(points[i], type), "Turm %s lässt sich bauen" % type)
+		var tower := _game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower
 		check_not_null(tower)
 		check_eq(tower.get_type(), type)
 		check_eq(tower.get_level(), 1)
@@ -179,7 +189,7 @@ func test_all_three_tower_types_build_upgrade_to_max_and_sell() -> void:
 		check(_game.hud.get_tower_info_text().contains("Maximale Stufe erreicht") == false)
 		check(_game.hud.get_upgrade_button().text == "Maximale Stufe erreicht")
 		check(_game.hud.get_upgrade_button().disabled)
-		# Verkauf: 60 % der ausgegebenen Credits, Bauplatz wird frei.
+		# Verkauf: 60 % der ausgegebenen Credits, Fläche wird wieder frei.
 		var credits_before := _game.economy.resources
 		var refund := tower.get_sell_value()
 		check_eq(refund, GameData.sell_refund(tower.spent), "Verkaufserlös sind 60 % der Ausgaben")
@@ -187,30 +197,29 @@ func test_all_three_tower_types_build_upgrade_to_max_and_sell() -> void:
 		_game._on_sell_pressed()
 		check_eq(_game.economy.resources, credits_before + refund, "Verkauf erstattet den berechneten Betrag")
 		total_refunded += refund
-		check(not spots[i].is_occupied(), "Bauplatz ist nach dem Verkauf wieder frei")
+		check(_game.can_place_at(points[i]), "Fläche ist nach dem Verkauf wieder frei")
 		check_null(_game.get_selected_tower())
 		check_eq(_game.hud.get_towers_value(), "0", "Turmzähler steht nach dem Verkauf wieder auf 0")
 	# Gesamtbilanz: Startguthaben + 5000 - alle Kosten + alle Erstattungen.
-	check_eq(_game.economy.resources, 200 + 5000 - total_spent + total_refunded, "Alle drei Türme gekauft, aufgerüstet und mit 60 % erstattet")
+	check_eq(_game.economy.resources, 200 + 5000 - total_spent + total_refunded, "Alle vier Türme gekauft, aufgerüstet und mit 60 % erstattet")
 	check_eq(_game.towers_root.get_child_count(), 0)
 
 
 func test_tower_rejects_build_without_credits_or_on_occupied_spot() -> void:
 	_begin_battle()
-	var spot := _game.map.build_spots[0]
-	_game.hud.get_card("artillery").pressed.emit()
-	check_eq(_game.get_build_type(), "artillery")
-	check(_game.economy.resources >= int(GameData.tower("artillery")["cost"]), "Startguthaben reicht für einen Artillerieturm")
-	var built := _game.try_build_selected_tower()
-	check(not built, "Ohne ausgewählten Bauplatz wird nicht gebaut")
-	_game.select_spot(spot)
-	check(_game.try_build_selected_tower())
-	check_eq(_game.economy.resources, 50)
-	_game.select_spot(spot)
-	_game.hud.get_card("blaster").pressed.emit()
-	check(not _game.try_build_selected_tower(), "Belegter Bauplatz lehnt den Bau ab")
+	var point := Vector2(-4.0, 0.0)
+	_game.hud.get_card("ahsoka").pressed.emit()
+	check_eq(_game.get_build_type(), "ahsoka")
+	check(_game.economy.resources >= int(GameData.tower("ahsoka")["cost"]), "Startguthaben reicht für einen Jedi-Turm")
+	var built := _game.place_tower_at(Vector2(0.0, 3.5), "ahsoka")
+	check(not built, "Auf der Straße wird nicht gebaut")
+	check_eq(_game.economy.resources, 200, "Fehlversuch auf der Straße kostet keine Credits")
+	check(_game.place_tower_at(point, "ahsoka"))
+	check_eq(_game.economy.resources, 80)
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check(not _game.place_tower_at(point, "clone_trooper"), "Belegte Fläche lehnt den Bau ab")
 	check_eq(_game.hud.get_toast_text(), "Dort ist kein Platz zum Bauen.")
-	check_eq(_game.economy.resources, 50, "Fehlversuch kostet keine Credits")
+	check_eq(_game.economy.resources, 80, "Fehlversuch kostet keine Credits")
 
 
 # --- Gegnertypen, Todeseffekte, Boss ---------------------------------------------
@@ -373,23 +382,23 @@ func test_invalid_inputs_are_ignored_and_never_break_state() -> void:
 	_game._handle_mouse_press(_mouse_button(MOUSE_BUTTON_MIDDLE, true, Vector2(10, 10)))
 	_game._handle_mouse_release(_mouse_button(MOUSE_BUTTON_MIDDLE, false, Vector2(10, 10)))
 	check(_game.is_playing() and not _game.is_game_over())
-	check(not _game._place_tower_on_spot(_game.map.build_spots[0], "gibt_es_nicht"), "Unbekannter Turmtyp wird abgelehnt")
-	check(not _game._place_tower_on_spot(null, "blaster"), "Null-Bauplatz wird abgelehnt")
+	check(not _game.place_tower_at(Vector2(-15.0, 2.0), "gibt_es_nicht"), "Unbekannter Turmtyp wird abgelehnt")
+	check(not _game.place_tower_at(Vector2(-15.0, 2.0), ""), "Leerer Turmtyp wird abgelehnt")
 	check_eq(_game.economy.resources, 210, "Fehleingaben verändern das Guthaben nicht (nur Startbonus +10)")
 	# Tastenbelegung: nicht belegbare Taste und Doppelbelegung werden abgelehnt.
 	_game.open_settings()
 	var panel := _game.settings_panel
 	panel.select_tab("keys")
-	panel.start_key_capture("blaster")
+	panel.start_key_capture("clone_trooper")
 	panel.press_key_for_capture(KEY_ESCAPE)
-	check_eq(panel.get_draft()["keys"]["blaster"], KEY_1, "Esc bricht die Tastenaufnahme ab")
-	panel.start_key_capture("blaster")
+	check_eq(panel.get_draft()["keys"]["clone_trooper"], KEY_1, "Esc bricht die Tastenaufnahme ab")
+	panel.start_key_capture("clone_trooper")
 	panel.press_key_for_capture(KEY_SHIFT)
-	check_eq(panel.get_draft()["keys"]["blaster"], KEY_1, "Modifiktasten sind nicht belegbar")
-	panel.start_key_capture("blaster")
+	check_eq(panel.get_draft()["keys"]["clone_trooper"], KEY_1, "Modifiktasten sind nicht belegbar")
+	panel.start_key_capture("clone_trooper")
 	panel.press_key_for_capture(KEY_SPACE)
-	check_eq(panel.get_draft()["keys"]["blaster"], KEY_1, "Bereits belegte Taste wird abgelehnt")
-	check_eq(panel.get_capturing_action(), "blaster", "Nach abgelehnter Taste bleibt die Aufnahme aktiv")
+	check_eq(panel.get_draft()["keys"]["clone_trooper"], KEY_1, "Bereits belegte Taste wird abgelehnt")
+	check_eq(panel.get_capturing_action(), "clone_trooper", "Nach abgelehnter Taste bleibt die Aufnahme aktiv")
 	panel.press_cancel()
 	check(panel.is_open(), "Esc beendet zuerst nur die Tastenaufnahme")
 	check_eq(panel.get_capturing_action(), "")
@@ -456,14 +465,11 @@ func test_wave_ten_boss_victory_restart_and_pool_stability() -> void:
 	check_eq(_game.get_enemy_pool_created_count(), created_enemies, "Neustart nutzt den vorhandenen Gegnerpool weiter")
 	check_eq(_game.projectile_pool.created_count(), created_projectiles, "Neustart nutzt den vorhandenen Projektilpool weiter")
 	check(not _game.get_combat_fx().has_active_effects())
-	for spot in _game.map.build_spots:
-		check(not spot.is_occupied())
+	check_eq(_game.towers_root.get_child_count(), 0, "Türme sind nach dem Neustart entfernt")
 	# Welle 1 nach dem Neustart: gleiche Pools, keine neuen Knoten nötig.
 	_game.economy.earn(500)
-	var spot := _game.map.build_spots[0]
-	_game.hud.get_card("blaster").pressed.emit()
-	_game.select_spot(spot)
-	check(_game.try_build_selected_tower())
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check(_game.place_tower_at(Vector2(-15.0, 2.0), "clone_trooper"))
 	check(_game.start_wave())
 	_game.wave_manager.advance(1000.0)
 	check_eq(_game.get_active_enemy_count(), 10)
@@ -480,6 +486,7 @@ func test_wave_ten_boss_victory_restart_and_pool_stability() -> void:
 # --- Schneefall-Ebene (MultiMesh-Optimierung) ---------------------------------------
 
 func test_snow_overlay_uses_single_multimesh_and_follows_settings() -> void:
+	_begin_battle()
 	check(_game.snow.visible)
 	check_eq(_game.snow.get_flake_count(), 130)
 	var multimesh := _game.snow._multimesh as MultiMesh

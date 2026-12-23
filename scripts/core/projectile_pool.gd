@@ -32,13 +32,14 @@ func fire(origin: Vector3, target: Enemy, damage: float) -> Projectile:
 	return projectile
 
 
-## Typisierter Schuss: kind = "blaster" | "ion" | "artillery".
-## options: speed, level, ion_bonus, slow, slow_duration, splash, land_pos, travel_time, tower.
+## Typisierter Schuss: kind = "blaster" | "ion" | "sabre" (geworfenes Lichtschwert).
+## options: speed, level, ion_bonus, slow, slow_duration, splash, land_pos, travel_time,
+## armor_pierce, sabre_color, tower.
 func fire_typed(origin: Vector3, target: Enemy, damage: float, options: Dictionary) -> Projectile:
 	if _pool == null:
 		return null
 	var kind := str(options.get("kind", "blaster"))
-	if kind != "artillery" and target == null:
+	if kind != "sabre" and target == null:
 		return null
 	var projectile := _pool.acquire() as Projectile
 	projectile.launch_shot(origin, target, damage, projectile_speed, options)

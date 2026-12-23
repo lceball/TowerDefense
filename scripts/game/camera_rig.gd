@@ -7,7 +7,8 @@ extends Camera3D
 ## - Q/E drehen, R/F kippen (auch gedrückt halten), 0 / Doppelklick setzen zurück
 ## Standardblick (Start einer Schlacht): flacher Dreiviertelblick über das Spielfeld,
 ## bei dem Sonne, Himmel, Echo Base und Sternenzerstörer im Bild liegen.
-## Im Hauptmenü fährt die Kamera eine langsame Panoramafahrt über Hoth.
+## Im Hauptmenü steht die Kamera im Weltraum und schwenkt langsam über die
+## Raumschiffe und den Eisplaneten (SpaceBackdrop).
 
 signal transition_finished
 
@@ -23,21 +24,24 @@ const HOME_BACK := 40.69
 
 const PITCH_MIN := 0.13      # ca. 7,4° (noch flacher, Himmel und Sternenzerstörer größer im Bild)
 const PITCH_MAX := 1.22173   # 70° (steil)
-const ZOOM_IN_LIMIT := 1.9
+const ZOOM_IN_LIMIT := 6.5
 const ZOOM_OUT_LIMIT := 0.55
 const DIST_MIN := HOME_DISTANCE / ZOOM_IN_LIMIT
 const DIST_MAX := HOME_DISTANCE / ZOOM_OUT_LIMIT
 const PAN_HALF_X := 14.0
 const PAN_HALF_Z := 10.0
 
-const MENU_FOCUS := Vector3(10.0, 0.6, -1.5)
-const MENU_YAW := -0.37
-const MENU_PITCH := 0.18
-const MENU_DISTANCE := 46.0
-const MENU_FOV := 50.0
-const MENU_DRIFT_YAW := 0.045
-const MENU_DRIFT_PITCH := 0.009
-const MENU_DRIFT_DISTANCE := 0.8
+## Weltraum-Pose: knapp unter dem Geschehen, Blick leicht nach oben zu den
+## Raumschiffen; die Kamera steht bei y ≈ 903, weit über der Hoth-Karte.
+const MENU_FOCUS := Vector3(0.0, 906.0, -14.0)
+const MENU_YAW := -0.08
+const MENU_PITCH := -0.028
+const MENU_DISTANCE := 120.0
+const MENU_FOV := 52.0
+const MENU_DRIFT_YAW := 0.09
+const MENU_DRIFT_PITCH := 0.016
+const MENU_DRIFT_DISTANCE := 6.0
+const MENU_DRIFT_FOCUS := Vector3(1.8, 0.6, 0.0)
 
 const ROTATE_YAW_SPEED := 1.45
 const ROTATE_PITCH_SPEED := 0.85
@@ -214,7 +218,7 @@ func _menu_state(time: float) -> Dictionary:
 		"yaw": MENU_YAW + sin(time * 0.08) * MENU_DRIFT_YAW,
 		"pitch": MENU_PITCH + sin(time * 0.06 + 1.0) * MENU_DRIFT_PITCH,
 		"distance": MENU_DISTANCE + sin(time * 0.05 + 2.0) * MENU_DRIFT_DISTANCE,
-		"focus": MENU_FOCUS,
+		"focus": MENU_FOCUS + Vector3(sin(time * 0.07) * MENU_DRIFT_FOCUS.x, sin(time * 0.09 + 0.6) * MENU_DRIFT_FOCUS.y, 0.0),
 		"fov": MENU_FOV,
 	}
 

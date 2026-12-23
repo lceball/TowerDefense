@@ -159,7 +159,7 @@ func test_zoom_clamps_and_keeps_point_under_cursor() -> void:
 	check(_camera.get_target_focus().z > CameraRig.HOME_FOCUS.z + 0.2)
 	for i in 30:
 		_camera.zoom_at(center, 3.0)
-	check_almost_eq(_camera.get_target_distance(), CameraRig.DIST_MIN, 0.001, "Zoom-in-Grenze (1,9-fach)")
+	check_almost_eq(_camera.get_target_distance(), CameraRig.DIST_MIN, 0.001, "Zoom-in-Grenze (6,5-fach)")
 	for i in 30:
 		_camera.zoom_at(center, -3.0)
 	check_almost_eq(_camera.get_target_distance(), CameraRig.DIST_MAX, 0.001, "Zoom-out-Grenze (0,55-fach)")
@@ -207,8 +207,8 @@ func test_menu_panorama_and_smooth_transitions() -> void:
 	_camera.snap_to_menu()
 	check(_camera.is_menu_pose())
 	check(not _camera.is_transitioning())
-	check(_camera.get_pitch() < 0.3, "Menüansicht blickt flach über Hoth")
-	check(_camera.global_position.y > 5.0 and _camera.global_position.y < 15.0)
+	check(_camera.get_pitch() < 0.02, "Weltraum-Menü blickt leicht nach oben zu den Schiffen")
+	check(_camera.global_position.y > 850.0 and _camera.global_position.y < 950.0, "Menü-Kamera steht im Weltraum")
 	var yaw_start := _camera.get_yaw()
 	_camera._process(4.0)
 	check(absf(_camera.get_yaw() - yaw_start) > 0.001, "Menüansicht schwenkt langsam")
@@ -219,7 +219,8 @@ func test_menu_panorama_and_smooth_transitions() -> void:
 	check(_camera.is_transitioning())
 	_camera._process(0.4)
 	check(_camera.is_transitioning(), "Übergang läuft noch")
-	check(_camera.get_pitch() > 0.17 and _camera.get_pitch() < CameraRig.HOME_PITCH, "Kamera richtet sich stetig auf")
+	check(_camera.get_pitch() > CameraRig.MENU_PITCH and _camera.get_pitch() < CameraRig.HOME_PITCH, "Kamera richtet sich stetig auf")
+	check(_camera.global_position.y > CameraRig.HOME_FOCUS.y and _camera.global_position.y < 900.0, "Kamera sinkt aus dem Orbit zur Karte")
 	var transitions := [0]
 	_camera.transition_finished.connect(func() -> void: transitions[0] += 1)
 	_camera.complete_transition()

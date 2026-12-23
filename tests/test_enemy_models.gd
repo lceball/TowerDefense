@@ -131,9 +131,12 @@ func test_each_type_builds_a_detailed_distinct_model() -> void:
 			check_not_null(vis.get_part(part_name).get_node_or_null("Glow"), "%s/%s hat Leucht-Mesh" % [type, part_name])
 		triangles[type] = vis.get_triangle_count()
 		check(int(triangles[type]) > 1200, "%s ist kein primitives Platzhaltermodell (%d Dreiecke)" % [type, int(triangles[type])])
-		var snow := vis.get_snow_particles()
-		check_not_null(snow)
-		check(not snow.emitting, "Schneestaub startet aus")
+		check_null(vis.get_node_or_null("SnowKick"), "%s: kein Schneestaub-Knoten mehr" % type)
+		var particle_nodes := 0
+		for child in vis.get_children():
+			if child is CPUParticles3D or child is GPUParticles3D:
+				particle_nodes += 1
+		check_eq(particle_nodes, 0, "%s hat keine Partikelwolke unter den Füßen" % type)
 		# Kollisionsradius und Lebensbalken kommen aus denselben Modelldaten.
 		check_almost_eq(enemy.radius, GameData.px(float(EXPECTED[type]["radius"])), 0.0001)
 		check(enemy.get_visual().get_model_radius() <= enemy.radius + 0.2, "Modellradius passt zum Kollisionsradius")
@@ -192,7 +195,6 @@ func test_idle_animation_is_alive_and_type_specific() -> void:
 		check_eq(vis.get_animation_state(), "idle")
 		check(absf(scan_part.rotation.y - scan_a) > 0.02, "%s: Kopf/Wanne scannt in Idle" % type)
 		check(absf(root.position.y) < 0.03, "%s: Idle bleibt am Boden" % type)
-		check(not vis.get_snow_particles().emitting, "Idle wirbelt keinen Schnee auf")
 		var leg_name := "LegL"
 		if type == "atAt":
 			leg_name = "LegFL"
@@ -228,7 +230,6 @@ func test_walk_animation_moves_limbs_with_type_specific_gait() -> void:
 			if type == "atAt":
 				max_body_roll = maxf(max_body_roll, absf(vis.get_part("Body").rotation.z))
 		check_eq(vis.get_animation_state(), "move")
-		check(vis.get_snow_particles().emitting, "%s wirbelt beim Laufen Schnee auf" % type)
 		check(vis.get_walk_phase() > 1.0, "Schrittphase läuft weiter")
 		check(max_a - min_a > 0.25, "%s: Beine schwingen (%.2f rad)" % [type, max_a - min_a])
 		check(min_knee < -0.05, "%s: Knie/Schienbein beugt sich" % type)
@@ -237,10 +238,9 @@ func test_walk_animation_moves_limbs_with_type_specific_gait() -> void:
 			check(absf(leg_a.rotation.x - vis.get_part("LegBR").rotation.x) < 0.02, "AT-AT: diagonales Beinpaar gleichphasig")
 			check(max_body_roll > 0.005, "AT-AT: Rumpf wankt beim Gehen")
 		rates.append(vis.get_stride_rate())
-		# Zurück in Idle: Beine ruhen, Schneestaub hört auf.
+		# Zurück in Idle: Beine ruhen.
 		vis.advance(1.5, 0.0, false)
 		check_eq(vis.get_animation_state(), "idle")
-		check(not vis.get_snow_particles().emitting)
 		check(absf(leg_a.rotation.x) < 0.01, "%s: Bein kehrt in Ruheposition zurück" % type)
 	check(rates[0] > rates[1] and rates[1] > rates[2], "Schrittfrequenz: Truppler schneller als AT-ST, AT-ST schneller als AT-AT")
 
@@ -266,6 +266,18 @@ func test_movement_along_path_uses_pathfollow_and_animates() -> void:
 	# Bewegungsrichtung folgt der Pfadtangente.
 	var tangent := curve.sample_baked_with_rotation(enemy.progress).basis.z
 	check(tangent.length() > 0.5, "Pfadtangente gültig")
+
+
+func test_enemy_models_use_detailed_armor_materials() -> void:
+	for type in ["stormtrooper", "atSt", "atAt"]:
+		var enemy := _make_enemy(type)
+		var vis := enemy.get_visual()
+		var solid := vis.find_child("Solid", true, false) as MeshInstance3D
+		check_not_null(solid, "%s hat ein Panzer-Mesh" % type)
+		var mat := solid.material_override as ShaderMaterial
+		check(mat != null and mat.shader.resource_path.ends_with("hardsurface.gdshader"), "%s nutzt das Detail-Panzerungsmaterial" % type)
+		check(float(mat.get_shader_parameter("panel_scale")) > 0.0, "%s hat Panzerplatten und Nähte" % type)
+		check(float(mat.get_shader_parameter("snow_amount")) > 0.2, "%s bekommt Schnee auf Oberseiten" % type)
 
 
 func test_hit_reaction_flashes_and_recovers() -> void:
@@ -324,7 +336,6 @@ func test_death_animation_per_type_plays_and_finishes() -> void:
 		check(enemy.is_dying(), "%s: Todesanimation läuft" % type)
 		check_eq(vis.get_animation_state(), "death")
 		check_eq(finished_count[0], 0)
-		check(not vis.get_snow_particles().emitting)
 		check_eq(Targeting.select_first([enemy], origin, 20.0), null, "sterbender Gegner ist kein Ziel mehr")
 		var duration := enemy.get_death_duration()
 		check(duration > 0.3)

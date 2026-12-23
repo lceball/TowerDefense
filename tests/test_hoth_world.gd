@@ -34,19 +34,18 @@ func _begin_battle() -> void:
 
 # --- Welt und Spielvertrag -----------------------------------------------------
 
-func test_world_keeps_path_spots_and_flat_ground() -> void:
+func test_world_keeps_path_without_fixed_spots_and_flat_ground() -> void:
 	var map := _game.map
 	check_not_null(map)
 	check_eq(map.get_spawn_position(), HothWorld.WAYPOINTS[0], "Startpunkt bleibt am linken Pfadeingang")
 	check(map.path.curve.get_baked_length() > 40.0)
-	check_eq(map.build_spots.size(), 6, "sechs Bauplätze wie bisher")
-	check_almost_eq(map.build_spots[0].global_position.x, -10.5, 0.001)
-	check_almost_eq(map.build_spots[5].global_position.z, 5.6, 0.001)
+	check(not map.has_node("Spots"), "die sechs festen Bauplätze sind entfernt")
+	check(not ("build_spots" in map), "die Karte verwaltet keine Bauplätze mehr")
 	var terrain := map.get_terrain()
 	check_not_null(terrain)
-	# Spielfeld, Bauplätze und Echo Base stehen auf ebenem Boden (y = 0).
-	for spot in map.build_spots:
-		check_almost_eq(terrain.height_at(spot.global_position.x, spot.global_position.z), 0.0, 0.0001, "Bauplatz steht auf flachem Schnee")
+	# Spielfeld und Echo Base stehen auf ebenem Boden (y = 0).
+	for point in [Vector2(0.0, 0.0), Vector2(-12.0, 2.0), Vector2(10.0, -8.0), Vector2(5.0, 9.0)]:
+		check_almost_eq(terrain.height_at(point.x, point.y), 0.0, 0.0001, "Spielfeld ist ebener Schnee")
 	check_almost_eq(terrain.height_at(0.0, 0.0), 0.0, 0.0001)
 	check_almost_eq(terrain.height_at(20.0, 6.0), 0.0, 0.0001, "Echo-Base-Bereich ist eben")
 	# Außerhalb des Spielfelds steigt das Gelände zu Schneewehen und Hügeln an.
@@ -174,6 +173,7 @@ func test_sun_disc_is_visible_in_default_gameplay_view() -> void:
 
 
 func test_sky_sun_shadows_ssao_and_fog_are_configured() -> void:
+	_begin_battle()
 	var env_node := _game.get_node("WorldEnvironment") as HothEnvironment
 	check_not_null(env_node)
 	var env := env_node.environment
@@ -187,8 +187,8 @@ func test_sky_sun_shadows_ssao_and_fog_are_configured() -> void:
 	check_almost_eq(sun_dir.length(), 1.0, 0.001, "Sonnenrichtung ist normiert")
 	check(sun_dir.z < -0.9 and sun_dir.x > 0.2, "Sichtbare Sonne steht im Norden, leicht rechts")
 	check(sun_dir.y > 0.05 and sun_dir.y < 0.12, "Sichtbare Sonne steht tief über dem Horizont im Gebirgspass")
-	check(env.ssao_enabled, "Ambient Occlusion (SSAO) ist aktiv")
-	check(env.ssao_radius > 0.5 and env.ssao_intensity > 0.5)
+	check(not env.ssao_enabled, "SSAO ist im Standard (Hoch) für die Leistung aus")
+	check(env.ssao_radius > 0.5 and env.ssao_intensity > 0.5, "SSAO-Parameter sind vorbereitet")
 	check(env.glow_enabled)
 	check(env.fog_enabled)
 	check(env.fog_density > 0.0)
@@ -227,9 +227,9 @@ func test_star_destroyer_is_a_detailed_3d_silhouette_in_the_sky() -> void:
 	var hull_mesh := hull.mesh as ArrayMesh
 	var verts := hull_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
 	check(verts.size() > 120, "Rumpf besteht aus mehreren Facetten")
-	var hull_mat := hull_mesh.surface_get_material(0) as StandardMaterial3D
+	var hull_mat := hull_mesh.surface_get_material(0) as ShaderMaterial
 	check_not_null(hull_mat)
-	check(hull_mat.disable_fog, "Silhouette bleibt trotz Dunst klar sichtbar")
+	check(hull_mat.shader.resource_path.ends_with("hardsurface_nofog.gdshader"), "Rumpf nutzt das Detail-Material ohne Dunst")
 	# Die Nase zeigt quer über den Himmel (nicht direkt auf die Kamera).
 	var nose_dir := ship.global_transform.basis.x.normalized()
 	check(absf(nose_dir.x) > 0.6, "Schiff liegt quer im Himmel")
@@ -258,8 +258,19 @@ func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
 	check_not_null(road_mat, "Straße nutzt das neue Straßen-Shader")
 	check_not_null(road_mat.shader)
 	check(road_mat.shader.resource_path.ends_with("hoth_road.gdshader"))
+	check_almost_eq(float(road_mat.get_shader_parameter("road_width")), 1.96, 0.01, "Straßenbreite für die Relief-Normalen")
 	var road_arrays := (road.mesh as ArrayMesh).surface_get_arrays(0)
 	check(road_arrays[Mesh.ARRAY_TEX_UV] != null, "Straße hat UV-Koordinaten für die Textur")
+	var cl_preview := map.road_centerline_2d()
+	var road_verts := road_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	check(road_verts.size() > cl_preview.size() * 12, "Fahrbahn ist quergewölbt aus mehreren Längsstreifen")
+	var chunks := visual.get_node_or_null("RoadIceChunks") as MultiMeshInstance3D
+	check_not_null(chunks, "Eisbrocken säumen den Straßenrand")
+	check(chunks.multimesh.instance_count > 10)
+	var bank_plus := visual.get_node("SnowBank+1") as MeshInstance3D
+	var bank_arrays := (bank_plus.mesh as ArrayMesh).surface_get_arrays(0)
+	check(bank_arrays[Mesh.ARRAY_COLOR] != null, "Geschobene Schneewälle haben Vertexfarben")
+	check(bank_arrays[Mesh.ARRAY_TEX_UV] != null, "Schneewälle haben UVs")
 	# Runde Ecken: Die Mittellinie meidet die scharfen Wegpunkte deutlich und läuft
 	# in einem Bogen um jede Innenecke.
 	var centerline := map.road_centerline_2d()
@@ -352,9 +363,76 @@ func test_weather_particles_follow_snow_and_quality_settings() -> void:
 	q2.select(0)
 	q2.item_selected.emit(0)
 	panel.press_apply()
-	check(env.ssao_enabled)
+	check(not env.ssao_enabled, "Hoch lässt SSAO standardmäßig aus")
 	check(_game.sun.shadow_enabled)
 	check_eq(weather.get_active_snow_count(), 400)
+
+
+func test_individual_graphics_options_apply_and_switch_quality_to_custom() -> void:
+	_begin_battle()
+	var env := (_game.get_node("WorldEnvironment") as HothEnvironment).environment
+	# SSAO einzeln einschalten → Qualität wird Benutzerdefiniert.
+	_game.open_settings()
+	var panel := _game.settings_panel
+	panel.get_switch("ssao").toggle()
+	panel.press_apply()
+	check_eq(_game.settings.data["graphics"]["quality"], "custom")
+	check_eq(_game.settings.data["graphics"]["ssao"], true)
+	check(env.ssao_enabled, "SSAO lässt sich einzeln einschalten")
+	# Leuchteffekte einzeln ausschalten.
+	_game.open_settings()
+	panel = _game.settings_panel
+	panel.get_switch("glow").toggle()
+	panel.press_apply()
+	check(not env.glow_enabled, "Glow lässt sich einzeln ausschalten")
+	# Voreinstellung Hoch stellt Einzelwerte und Effekte wieder her.
+	_game.open_settings()
+	panel = _game.settings_panel
+	var q1 := panel.get_select("quality")
+	q1.select(0)
+	q1.item_selected.emit(0)
+	panel.press_apply()
+	check_eq(_game.settings.data["graphics"]["quality"], "high")
+	check_eq(_game.settings.data["graphics"]["ssao"], false)
+	check_eq(_game.settings.data["graphics"]["glow"], true)
+	check(env.glow_enabled and not env.ssao_enabled)
+	# MSAA 4×, 50 % 3D-Auflösung, Schatten aus → Benutzerdefiniert.
+	_game.open_settings()
+	panel = _game.settings_panel
+	var aa := panel.get_select("aa")
+	aa.select(3)
+	aa.item_selected.emit(3)
+	var scaling := panel.get_select("scaling")
+	scaling.select(0)
+	scaling.item_selected.emit(0)
+	var shadows := panel.get_select("shadows")
+	shadows.select(0)
+	shadows.item_selected.emit(0)
+	check_eq(panel.get_select("quality").selected, 3, "Abweichende Einzeloption zeigt Benutzerdefiniert")
+	check(not panel.get_quality_hint_text().is_empty(), "Hinweis erklärt die Stufe")
+	panel.press_apply()
+	var vp := _game.get_viewport()
+	check_eq(vp.msaa_3d, Viewport.MSAA_4X, "MSAA 4× wird angewendet")
+	check_eq(vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED, "FXAA ist bei MSAA aus")
+	check_almost_eq(vp.scaling_3d_scale, 0.5, 0.001, "3D-Auflösung 50 %")
+	check(not _game.sun.shadow_enabled, "Schatten aus")
+	check_eq(str(_game.settings.data["graphics"]["quality"]), "custom")
+	# FXAA einzeln einschalten (MSAA aus), Schatten Mittel.
+	_game.open_settings()
+	panel = _game.settings_panel
+	aa = panel.get_select("aa")
+	aa.select(1)
+	aa.item_selected.emit(1)
+	shadows = panel.get_select("shadows")
+	shadows.select(2)
+	shadows.item_selected.emit(2)
+	panel.press_apply()
+	check_eq(vp.msaa_3d, Viewport.MSAA_DISABLED, "FXAA schaltet MSAA aus")
+	check_eq(vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_FXAA)
+	check(_game.sun.shadow_enabled)
+	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
+	check_almost_eq(_game.sun.directional_shadow_max_distance, 74.0, 0.1, "Mittlere Schattenstufe reicht 74 m")
+	check_eq(str(_game.settings.data["graphics"]["quality"]), "custom")
 
 
 # --- Zusammenspiel mit dem Spiel ------------------------------------------------
@@ -365,13 +443,44 @@ func test_battle_starts_with_camera_zoom_to_gameplay_and_world_stays_interactive
 	check(_game.camera.is_transitioning(), "Beim Start fliegt die Kamera in den Standardblick")
 	_game.camera.complete_transition()
 	check_almost_eq(_game.camera.global_position.y, CameraRig.HOME_FOCUS.y + CameraRig.HOME_DISTANCE * sin(CameraRig.HOME_PITCH), 0.01)
-	var spot := _game.map.build_spots[0]
-	_game.hud.get_card("blaster").pressed.emit()
-	_game.select_spot(spot)
-	check(_game.try_build_selected_tower(), "Bauen funktioniert auf der Hoth-Welt")
-	check(spot.is_occupied())
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check(_game.place_tower_at(Vector2(-15.0, 2.0), "clone_trooper"), "Bauen funktioniert auf der Hoth-Welt")
+	check_eq(_game.towers_root.get_child_count(), 1)
 	check_eq(_game.economy.resources, 140)
 	# Rückkehr ins Hauptmenü fährt die Panoramakamera wieder an.
 	_game._return_to_menu()
 	check(_game.camera.is_menu_pose())
 	check(_game.camera.is_transitioning() or _game.camera.global_position.y < 15.0)
+
+
+func test_world_and_base_surfaces_use_detailed_procedural_materials() -> void:
+	_begin_battle()
+	var terrain := _game.map.get_terrain()
+	var mountain := terrain.get_node("MountainRing") as MeshInstance3D
+	var mountain_mat := mountain.mesh.surface_get_material(0) as ShaderMaterial
+	check(mountain_mat != null and mountain_mat.shader.resource_path.ends_with("hardsurface.gdshader"), "Gebirge nutzt das Detail-Material")
+	check(float(mountain_mat.get_shader_parameter("strata")) > 0.1, "Gebirge hat Gesteinsschichten")
+	var rocks := terrain.get_node("SnowRocks") as MultiMeshInstance3D
+	var rock_mat := rocks.multimesh.mesh.surface_get_material(0) as ShaderMaterial
+	check(rock_mat != null and rock_mat.shader.resource_path.ends_with("hardsurface.gdshader"), "Felsen nutzen das Detail-Material")
+	check(float(rock_mat.get_shader_parameter("strata")) > 0.1, "Felsen haben Risse und Schichtung")
+	var drifts := terrain.get_node("SnowDrifts") as MultiMeshInstance3D
+	check(drifts.multimesh.mesh.material is ShaderMaterial, "Schneewehen nutzen das Schnee-Detail-Material")
+	var base := _game.map.get_echo_base()
+	var block := base.get_node("MainBlock") as MeshInstance3D
+	var block_mat := block.material_override as ShaderMaterial
+	check(block_mat != null and block_mat.shader.resource_path.ends_with("hardsurface.gdshader"), "Echo Base nutzt das Beton-Detail-Material")
+	check(float(block_mat.get_shader_parameter("panel_scale")) > 0.0, "Betonwände haben Schalungsfugen")
+	var crate := base.get_node("CrateC") as MeshInstance3D
+	var crate_mat := crate.material_override as ShaderMaterial
+	check(crate_mat != null and crate_mat.get_shader_parameter("strata") != null, "Holzkisten nutzen das Holz-Detail-Material")
+	var posts := _game.map.get_node("PathVisual/GuidePosts") as MeshInstance3D
+	check(posts.material_override is ShaderMaterial, "Leitpfosten nutzen das Detail-Material")
+	var rails := _game.map.get_node("PathVisual/SnowBank+1") as MeshInstance3D
+	check(rails.material_override is ShaderMaterial, "Schneewälle nutzen das Schnee-Detail-Material")
+	var beacon := _game.map.get_node("Beacons/Beacon1/Base") as MeshInstance3D
+	check(beacon.material_override is ShaderMaterial, "Leuchtfeuer-Sockel nutzen das Metall-Detail-Material")
+	var ship := _game.map.get_star_destroyer()
+	var dome := ship.get_node("ShieldDomeL") as MeshInstance3D
+	var dome_mat := dome.material_override as ShaderMaterial
+	check(dome_mat != null and dome_mat.shader.resource_path.ends_with("hardsurface_nofog.gdshader"), "Schildkuppeln nutzen das Rumpf-Detail-Material")

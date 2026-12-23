@@ -1,9 +1,10 @@
 class_name Tower
 extends Node3D
 ## Verteidigungsturm mit prozeduralem 3D-Modell (TowerVisual). Typ und Stufe kommen aus
-## GameData (Blaster, Ionenkanone, Artillerie; bis Stufe 3). Der Turm sucht Ziele im
-## Angriffsbereich (mit Mindestreichweite für Artillerie), schwenkt den Kopf weich zum
-## Ziel und feuert über fire_requested. Ohne configure() gelten die alten Exportwerte.
+## GameData (zwei Klonkrieger mit Blaster, zwei Jedi mit Lichtschwert; bis Stufe 3).
+## Jedi kämpfen zuerst nur im Nahkampf; ab Stufe 2 werfen sie ihr Lichtschwert auf
+## Distanz. Der Turm sucht Ziele im Angriffsbereich, dreht die Figur weich zum Ziel
+## und feuert über fire_requested. Ohne configure() gelten die alten Exportwerte.
 
 signal fire_requested(origin: Vector3, target: Enemy, damage: float)
 
@@ -98,6 +99,8 @@ func _apply_level_stats() -> void:
 	damage = float(stats["damage"])
 	fire_rate = float(stats["fire_rate"])
 	min_range = float(stats.get("min_range", 0.0))
+	if _visual != null:
+		_visual.set_attack_period(1.0 / maxf(fire_rate, 0.001))
 
 
 func _ensure_visual() -> void:
@@ -106,7 +109,8 @@ func _ensure_visual() -> void:
 	_visual = TowerVisual.new()
 	_visual.name = "Visual"
 	add_child(_visual)
-	_visual.build(tower_type if not tower_type.is_empty() else "blaster", level)
+	_visual.build(tower_type if not tower_type.is_empty() else "clone_trooper", level)
+	_visual.set_attack_period(1.0 / maxf(fire_rate, 0.001))
 	_head = _visual.get_head()
 
 
@@ -187,18 +191,26 @@ func advance(delta: float) -> void:
 			_attack_cooldown = 1.0 / maxf(fire_rate, 0.001)
 			_ensure_visual()
 			shots += 1
-			# Blaster: 1 / 2 / 3 Geschosse je Schuss auf Stufe 1 / 2 / 3 (Original: fireTower),
-			# jeweils aus dem nächsten Lauf mit leichter seitlicher Streuung.
-			var count := GameData.blaster_shot_count(level) if tower_type == "blaster" else 1
-			var side := _fire_side_vector()
-			for i in count:
-				var origin := _visual.play_fire()
-				if count > 1:
-					var offset := (float(i) - float(count - 1) * 0.5) * 0.11
-					origin += side * offset
+			if _uses_sabre():
+				# Jedi: Nahkampf, wenn das Ziel in Reichweite der Klinge ist; sonst Wurf.
+				var throw := _should_throw(_target)
+				var origin := _visual.play_fire(throw)
 				fire_requested.emit(origin, _target, damage)
+			else:
+				# Klon-Soldat: 1 / 2 / 3 Blasterschüsse je Salve auf Stufe 1 / 2 / 3,
+				# jeweils aus dem Lauf mit leichter seitlicher Streuung.
+				var count := GameData.blaster_shot_count(level) if tower_type == "clone_trooper" else 1
+				var side := _fire_side_vector()
+				for i in count:
+					var origin := _visual.play_fire()
+					if count > 1:
+						var offset := (float(i) - float(count - 1) * 0.5) * 0.11
+						origin += side * offset
+					fire_requested.emit(origin, _target, damage)
 
 	if _visual != null:
+		if _uses_sabre():
+			_visual.set_engaged(_target != null)
 		_visual.advance(delta)
 	_update_upgrade_flash(delta)
 
@@ -221,7 +233,31 @@ func find_target() -> Enemy:
 	if not is_inside_tree():
 		return null
 	var candidates := get_tree().get_nodes_in_group(enemy_group)
+	if _uses_sabre():
+		var melee := float(stats.get("melee_range", 0.0))
+		# Zuerst Nahkampf: Gegner direkt an der Klinge haben Vorrang vor dem Wurf.
+		var near := Targeting.select_first(candidates, global_position, melee)
+		if near != null:
+			return near
+		if bool(stats.get("sabre_throw", false)):
+			return Targeting.select_first(candidates, global_position, attack_range, melee)
+		return null
 	return Targeting.select_first(candidates, global_position, attack_range, min_range)
+
+
+func _uses_sabre() -> bool:
+	return bool(stats.get("melee", false))
+
+
+## True, wenn das Ziel außerhalb der Nahkampfreichweite liegt und der Wurf freigeschaltet ist.
+func _should_throw(enemy: Enemy) -> bool:
+	if not bool(stats.get("sabre_throw", false)):
+		return false
+	if enemy == null or not is_instance_valid(enemy):
+		return false
+	var offset := enemy.global_position - global_position
+	offset.y = 0.0
+	return offset.length() > float(stats.get("melee_range", 0.0))
 
 
 func get_target() -> Enemy:
@@ -255,8 +291,18 @@ func _is_target_valid(target: Variant) -> bool:
 	if target == null or not is_instance_valid(target):
 		return false
 	var enemy := target as Enemy
-	if enemy == null:
+	if enemy == null or not enemy.is_alive():
 		return false
+	if _uses_sabre():
+		var offset := enemy.global_position - global_position
+		offset.y = 0.0
+		var distance_squared := offset.length_squared()
+		var melee := float(stats.get("melee_range", 0.0))
+		if distance_squared <= melee * melee:
+			return true
+		if not bool(stats.get("sabre_throw", false)):
+			return false
+		return distance_squared <= attack_range * attack_range and distance_squared >= melee * melee
 	return Targeting.is_in_range(enemy, global_position, attack_range, min_range)
 
 

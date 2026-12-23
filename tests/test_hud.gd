@@ -148,69 +148,77 @@ func test_speed_and_autostart_buttons_emit_signals_and_restyle() -> void:
 
 
 func test_build_cards_match_original_data() -> void:
-	_hud.set_hotkey_labels({"blaster": KEY_1, "ion": KEY_2, "artillery": KEY_3})
-	for type in ["blaster", "ion", "artillery"]:
+	_hud.set_hotkey_labels({"clone_trooper": KEY_1, "clone_heavy": KEY_2, "ahsoka": KEY_3, "anakin": KEY_4})
+	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
 		var card := _hud.get_card(type)
 		var def := GameData.tower(type)
 		check_not_null(card, "Baukarte für %s muss existieren" % type)
-		check_eq(card.custom_minimum_size, Vector2(204, 104))
+		check_eq(card.custom_minimum_size, Vector2(178, 112))
 		check(has_text(card, str(def["name"])))
 		check(has_text(card, "%d Credits" % int(def["cost"])))
 		check(has_text(card, str(def["desc"])))
 		check(has_text(card, "RW %d · Schaden %d" % [int(def["range"]), int(def["damage"])]))
-	check(has_text(_hud.get_card("blaster"), "1"))
-	check(has_text(_hud.get_card("ion"), "2"))
-	check(has_text(_hud.get_card("artillery"), "3"))
+	check(has_text(_hud.get_card("clone_trooper"), "1"))
+	check(has_text(_hud.get_card("clone_heavy"), "2"))
+	check(has_text(_hud.get_card("ahsoka"), "3"))
+	check(has_text(_hud.get_card("anakin"), "4"))
 	check(has_text(_hud, "Türme bauen"))
 	check(has_text(_hud, "Klick auf freie Schneefläche"))
-	# Karten sind echte Buttons mit Originalgröße und Schriftstufen.
-	var card_texts := collect_texts(_hud.get_card("blaster"))
-	check(card_texts.has("Blaster"))
+	# Karten sind echte Buttons mit Turmname, Kosten und Beschreibung.
+	var card_texts := collect_texts(_hud.get_card("clone_trooper"))
+	check(card_texts.has("Klon-Soldat"))
 	check(card_texts.has("60 Credits"))
 	check(card_texts.has("Schnell, günstig, stark gegen Sturmtruppler."))
+	var jedi_texts := collect_texts(_hud.get_card("ahsoka"))
+	check(jedi_texts.has("Ahsoka Tano"))
+	check(jedi_texts.has("120 Credits"))
+	check(jedi_texts.has("Nahkampf mit zwei Lichtschwertern. Ab Stufe 2 Wurf."))
 
 
 func test_build_state_selection_availability_and_events() -> void:
-	_hud.set_hotkey_labels({"blaster": KEY_1, "ion": KEY_2, "artillery": KEY_3})
+	_hud.set_hotkey_labels({"clone_trooper": KEY_1, "clone_heavy": KEY_2, "ahsoka": KEY_3, "anakin": KEY_4})
 	var chosen: Array = []
 	_hud.build_type_selected.connect(func(type: String) -> void: chosen.append(type))
-	var available: Array[String] = ["blaster"]
+	var available: Array[String] = ["clone_trooper"]
 	_hud.set_build_state(200, "", available)
-	check(not _hud.get_card("blaster").disabled)
-	check(not _hud.get_card("ion").disabled, "Ionenkanone kostet 110 und ist bei 200 Credits anklickbar")
-	check(not _hud.get_card("artillery").disabled)
-	check(not _hud.is_card_selected("blaster"))
-	check(_hud.get_card("ion").get_meta("unavailable_tooltip", false))
-	check(not _hud.get_card("blaster").get_meta("unavailable_tooltip", true))
+	check(not _hud.get_card("clone_trooper").disabled)
+	check(not _hud.get_card("clone_heavy").disabled, "Klon-Schwerer kostet 110 und ist bei 200 Credits anklickbar")
+	check(not _hud.get_card("ahsoka").disabled, "Ahsoka kostet 120 und ist bei 200 Credits anklickbar")
+	check(not _hud.get_card("anakin").disabled, "Anakin kostet 130 und ist bei 200 Credits anklickbar")
+	check(not _hud.is_card_selected("clone_trooper"))
+	check(_hud.get_card("clone_heavy").get_meta("unavailable_tooltip", false))
+	check(_hud.get_card("ahsoka").get_meta("unavailable_tooltip", false))
+	check(not _hud.get_card("clone_trooper").get_meta("unavailable_tooltip", true))
 
-	_hud.set_build_state(200, "blaster", available)
-	check(_hud.is_card_selected("blaster"))
-	check(not _hud.is_card_selected("ion"))
-	check_eq((_hud.get_card("blaster").get_theme_stylebox("normal") as GlassStyleBox).border_color, UIStyle.ACCENT)
+	_hud.set_build_state(200, "clone_trooper", available)
+	check(_hud.is_card_selected("clone_trooper"))
+	check(not _hud.is_card_selected("clone_heavy"))
+	check_eq((_hud.get_card("clone_trooper").get_theme_stylebox("normal") as GlassStyleBox).border_color, UIStyle.ACCENT)
 
 	_hud.set_build_state(55, "", available)
-	check(_hud.get_card("blaster").disabled, "Blaster ist bei 55 Credits deaktiviert")
-	check_almost_eq(_hud.get_card("blaster").modulate.a, 0.48)
-	check(_hud.get_card("ion").disabled)
-	check(_hud.get_card("artillery").disabled)
-	_hud.set_build_state(55, "blaster", available)
-	check(not _hud.get_card("blaster").disabled, "ausgewählte Karte bleibt wie im Original aktiv")
+	check(_hud.get_card("clone_trooper").disabled, "Klon-Soldat ist bei 55 Credits deaktiviert")
+	check_almost_eq(_hud.get_card("clone_trooper").modulate.a, 0.48)
+	check(_hud.get_card("clone_heavy").disabled)
+	check(_hud.get_card("ahsoka").disabled)
+	check(_hud.get_card("anakin").disabled)
+	_hud.set_build_state(55, "clone_trooper", available)
+	check(not _hud.get_card("clone_trooper").disabled, "ausgewählte Karte bleibt wie im Original aktiv")
 
-	for type in ["blaster", "ion", "artillery"]:
+	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
 		_hud.get_card(type).pressed.emit()
-	check_eq(chosen, ["blaster", "ion", "artillery"])
+	check_eq(chosen, ["clone_trooper", "clone_heavy", "ahsoka", "anakin"])
 	_hud.set_build_state(200, "", available)
-	check_eq(_hud.get_card("ion").tooltip_text, "Ionenkanone bauen – nicht verfügbar")
-	check_eq(_hud.get_card("blaster").tooltip_text, "Blaster bauen – Taste 1")
-	_hud.set_hotkey_labels({"blaster": KEY_K, "ion": KEY_2, "artillery": KEY_3})
-	check_eq(_hud.get_card("blaster").tooltip_text, "Blaster bauen – Taste K")
-	check(has_text(_hud.get_card("blaster"), "K"))
+	check_eq(_hud.get_card("clone_heavy").tooltip_text, "Klon-Schwerer bauen – nicht verfügbar")
+	check_eq(_hud.get_card("clone_trooper").tooltip_text, "Klon-Soldat bauen – Taste 1")
+	_hud.set_hotkey_labels({"clone_trooper": KEY_K, "clone_heavy": KEY_2, "ahsoka": KEY_3, "anakin": KEY_4})
+	check_eq(_hud.get_card("clone_trooper").tooltip_text, "Klon-Soldat bauen – Taste K")
+	check(has_text(_hud.get_card("clone_trooper"), "K"))
 
 
 func test_tower_dock_info_and_enabled_state() -> void:
-	_hud.show_tower_info("[b]Blaster[/b] · Stufe 1\nSchaden: 9", "Upgrade: Doppelblaster (70 Credits)", true, "Verkaufen (+36)", true)
-	check(_hud.get_tower_info_text().contains("Blaster"))
-	check_eq(_hud._upgrade_button.text, "Upgrade: Doppelblaster (70 Credits)")
+	_hud.show_tower_info("[b]Klon-Soldat[/b] · Stufe 1\nSchaden: 9", "Upgrade: Doppelschütze (70 Credits)", true, "Verkaufen (+36)", true)
+	check(_hud.get_tower_info_text().contains("Klon-Soldat"))
+	check_eq(_hud._upgrade_button.text, "Upgrade: Doppelschütze (70 Credits)")
 	check_eq(_hud._sell_button.text, "Verkaufen (+36)")
 	check(not _hud._upgrade_button.disabled)
 	check(not _hud._sell_button.disabled)
@@ -315,7 +323,7 @@ func test_play_enter_and_hide_immediately() -> void:
 func test_font_sizes_follow_gui_scale() -> void:
 	# Baukarte: Name 14 px, Beschreibung 12 px, Fuß 11 px; Stat-Wert 20 px.
 	var card_sizes: Array = []
-	_label_sizes(_hud.get_card("blaster"), card_sizes)
+	_label_sizes(_hud.get_card("clone_trooper"), card_sizes)
 	check(card_sizes.has(14), "Kartenname 14 px")
 	check(card_sizes.has(12), "Beschreibung 12 px")
 	check(card_sizes.has(11), "Tastenkapsel und Fuß 11 px")

@@ -154,11 +154,12 @@ func test_hit_damage_original_formula_with_ion_bonus_and_armor() -> void:
 
 
 func test_ion_bonus_comes_from_upgrade_levels() -> void:
-	check_almost_eq(float(GameData.tower_stats("ion", 1)["ion_bonus"]), 2.0)
-	check_almost_eq(float(GameData.tower_stats("ion", 2)["ion_bonus"]), 3.0)
-	check_almost_eq(float(GameData.tower_stats("ion", 3)["ion_bonus"]), 4.5)
-	check_almost_eq(float(GameData.tower_stats("blaster", 3)["ion_bonus"]), 0.0)
-	check_almost_eq(float(GameData.tower_stats("artillery", 3)["ion_bonus"]), 0.0)
+	check_almost_eq(float(GameData.tower_stats("clone_heavy", 1)["ion_bonus"]), 2.0)
+	check_almost_eq(float(GameData.tower_stats("clone_heavy", 2)["ion_bonus"]), 3.0)
+	check_almost_eq(float(GameData.tower_stats("clone_heavy", 3)["ion_bonus"]), 4.5)
+	check_almost_eq(float(GameData.tower_stats("clone_trooper", 3)["ion_bonus"]), 0.0)
+	check_almost_eq(float(GameData.tower_stats("ahsoka", 3)["ion_bonus"]), 0.0)
+	check_almost_eq(float(GameData.tower_stats("anakin", 3)["ion_bonus"]), 0.0)
 
 
 func test_blaster_projectile_applies_armor_and_damages_once() -> void:
@@ -288,11 +289,11 @@ func test_slow_does_not_apply_to_dying_enemy() -> void:
 	check_almost_eq(enemy.get_slow_time_left(), 0.0, 0.001)
 
 
-# --- Artillerie und Flächenschaden ----------------------------------------------
+# --- Lichtschwertwurf und Flächenschaden ---------------------------------------
 
-func test_artillery_aim_predicts_movement_slow_and_path_end() -> void:
+func test_sabre_aim_predicts_movement_slow_and_path_end() -> void:
 	var trooper := _make_enemy("stormtrooper", 10.0)
-	var speed := float(GameData.tower_stats("artillery", 1)["projectile_speed"])
+	var speed := float(GameData.tower_stats("ahsoka", 2)["projectile_speed"])
 	var aim := Combat.artillery_aim(Vector3.ZERO, trooper, speed)
 	var expected_travel := maxf(0.1, 10.0 / speed)
 	check_almost_eq(float(aim["travel_time"]), expected_travel, 0.001)
@@ -316,37 +317,41 @@ func test_artillery_aim_predicts_movement_slow_and_path_end() -> void:
 	check_almost_eq((point_blank["land_pos"] as Vector3).z, 1.725 * 0.1, 0.01, "Landepunkt liegt auf dem Pfad bei Fortschritt + Vorhalt")
 
 
-func test_artillery_projectile_flies_arc_and_explodes_at_aim_point() -> void:
+func test_sabre_projectile_flies_arc_and_explodes_at_aim_point() -> void:
 	var pool := _make_pool()
 	var target := _make_enemy("stormtrooper", 12.0)
 	var exploded_positions: Array[Vector3] = []
 	pool.projectile_exploded.connect(func(_p: Projectile, pos: Vector3) -> void: exploded_positions.append(pos))
 	var land := Vector3(1.5, 0.0, 15.0)
-	var shell := pool.fire_typed(Vector3(0, 1.6, 0), target, 36.0, {
-		"kind": "artillery", "speed": 9.75, "level": 1, "splash": 2.25, "land_pos": land, "travel_time": 0.6,
+	var sabre := pool.fire_typed(Vector3(0, 1.0, 0), target, 39.0, {
+		"kind": "sabre", "speed": 11.25, "level": 2, "splash": 1.575, "land_pos": land, "travel_time": 0.6,
+		"armor_pierce": 0.6, "sabre_color": Color(0.72, 1.0, 0.40),
 	})
-	check(shell.is_artillery())
-	check_null(shell.get_target(), "Artillerie fliegt auf den Zielpunkt, nicht auf den Gegner")
-	check_eq(shell.get_splash(), 2.25)
-	check(shell.get_node_or_null("TargetMarker") != null, "Zielmarkierung vorhanden")
+	check(sabre.is_sabre())
+	check_null(sabre.get_target(), "Lichtschwertwurf fliegt auf den Zielpunkt, nicht auf den Gegner")
+	check_almost_eq(sabre.get_splash(), 1.575, 0.001)
+	check_almost_eq(sabre.get_armor_pierce(), 0.6, 0.001)
+	check_eq(sabre.get_sabre_color(), Color(0.72, 1.0, 0.40))
+	check(sabre.get_node_or_null("TargetMarker") != null, "Zielmarkierung vorhanden")
+	check(sabre.get_node_or_null("SabreThrow") != null, "geworfenes Lichtschwert hat ein Modell")
 	var samples := [0.15, 0.15]
 	for dt in samples:
-		shell.advance(dt)
-		check(shell.is_active())
-		check(shell.global_position.y > 1.6, "Granate steigt auf der Bogenbahn")
-	var mid := shell.global_position
-	check(mid.y > 2.0, "Scheitelpunkt liegt hoch über dem Boden")
+		sabre.advance(dt)
+		check(sabre.is_active())
+		check(sabre.global_position.y > 1.0, "Lichtschwert steigt auf der Bogenbahn")
+	var mid := sabre.global_position
+	check(mid.y > 1.4, "Scheitelpunkt liegt über dem Boden")
 	check_eq(exploded_positions.size(), 0)
-	_advance_projectile(shell)
+	_advance_projectile(sabre)
 	check_eq(exploded_positions.size(), 1, "Einschlag genau einmal")
 	check_almost_eq(exploded_positions[0].distance_to(land), 0.0, 0.001)
-	check(not shell.is_active())
+	check(not sabre.is_active())
 	check_eq(pool.active_count(), 0)
-	shell.advance(1.0)
+	sabre.advance(1.0)
 	check_eq(exploded_positions.size(), 1)
 
 
-func test_artillery_splash_hits_all_living_enemies_in_radius_once() -> void:
+func test_sabre_splash_hits_all_living_enemies_in_radius_once() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
 	var center := Vector3(1.5, 0.0, -3.5)
@@ -374,37 +379,39 @@ func test_artillery_splash_hits_all_living_enemies_in_radius_once() -> void:
 
 	var credits_before := _game.economy.resources
 	var tower := TOWER_SCENE.instantiate() as Tower
-	tower.configure("artillery")
+	tower.configure("ahsoka")
+	tower.upgrade()
 	root.add_child(tower)
 	tower.set_physics_process(false)
 	_extra.append(tower)
-	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.6, 0), near_b, 36.0, {
-		"kind": "artillery", "speed": 9.75, "level": 1, "splash": 2.25, "land_pos": center, "travel_time": 0.3, "tower": tower,
+	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), near_b, 39.0, {
+		"kind": "sabre", "speed": 11.25, "level": 2, "splash": 1.575, "land_pos": center, "travel_time": 0.3, "tower": tower,
+		"sabre_color": Color(0.72, 1.0, 0.40),
 	})
 	check_not_null(shell)
 	_advance_projectile(shell)
-	check(near_a.is_alive(), "36 Schaden gegen 100 LP: Gegner lebt noch")
-	check_almost_eq(near_a.health, 64.0, 0.001)
-	check_almost_eq(near_b.health, 64.0, 0.001)
-	check_almost_eq(near_c.health, 64.0, 0.001)
+	check(near_a.is_alive(), "39 Schaden gegen 100 LP: Gegner lebt noch")
+	check_almost_eq(near_a.health, 61.0, 0.001)
+	check_almost_eq(near_b.health, 61.0, 0.001)
+	check_almost_eq(near_c.health, 61.0, 0.001)
 	check_almost_eq(outside.health, 100.0, 0.001, "außerhalb des Radius kein Schaden")
-	check_eq(fx.explosions_played, 1, "eine Artillerieexplosion")
+	check_eq(fx.explosions_played, 1, "ein Lichtschwert-Einschlag")
 	var last := fx.get_last_explosion()
 	check_not_null(last)
-	check_eq(last.get_kind(), "artillery")
-	check_almost_eq(last.get_radius(), 2.25, 0.001)
-	check_almost_eq(last.get_color().r, 1.0, 0.01)
-	check_almost_eq(last.get_color().g, 0.482, 0.01)
-	check_eq(fx.scorches_played, 1, "Brandfleck am Einschlagpunkt")
-	check_eq(fx.active_scorch_count(), 1)
+	check_eq(last.get_kind(), "sabre")
+	check_almost_eq(last.get_radius(), 1.575, 0.001)
+	check_almost_eq(last.get_color().r, 0.72, 0.01)
+	check_almost_eq(last.get_color().g, 1.0, 0.01)
+	check_eq(fx.scorches_played, 0, "Lichtschwert hinterlässt keinen Brandfleck")
+	check_eq(fx.active_scorch_count(), 0)
 	check_eq(credits_before, _game.economy.resources, "keine Belohnung ohne Abschuss")
 	check_eq(tower.kills, 0)
 	# Keine zweite Anwendung desselben Einschlags.
 	shell.advance(1.0)
-	check_almost_eq(near_b.health, 64.0, 0.001)
+	check_almost_eq(near_b.health, 61.0, 0.001)
 
 
-func test_artillery_splash_kills_respect_armor_and_reward_once() -> void:
+func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
 	var center := Vector3(1.5, 0.0, -3.5)
@@ -422,18 +429,20 @@ func test_artillery_splash_kills_respect_armor_and_reward_once() -> void:
 	walker.health = 150.0
 	var credits_before := _game.economy.resources
 	var tower := TOWER_SCENE.instantiate() as Tower
-	tower.configure("artillery")
+	tower.configure("ahsoka")
+	tower.upgrade()
 	root.add_child(tower)
 	tower.set_physics_process(false)
 	_extra.append(tower)
-	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.6, 0), trooper, 36.0, {
-		"kind": "artillery", "speed": 9.75, "level": 1, "splash": 2.25, "land_pos": center, "travel_time": 0.2, "tower": tower,
+	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), trooper, 39.0, {
+		"kind": "sabre", "speed": 11.25, "level": 2, "splash": 1.575, "land_pos": center, "travel_time": 0.2, "tower": tower,
+		"armor_pierce": 0.6,
 	})
 	_advance_projectile(shell)
-	check(not trooper.is_alive(), "Sturmtruppler (34 LP) stirbt durch 36 Schaden")
-	check_almost_eq(walker.health, 150.0 - 33.0, 0.001, "AT-ST: 36 - 3 Panzerung")
-	check_almost_eq(boss.health, 3600.0 - 30.0, 0.001, "AT-AT: 36 - 6 Panzerung")
-	check_eq(tower.kills, 1, "Abschuss wird dem Artillerieturm gutgeschrieben")
+	check(not trooper.is_alive(), "Sturmtruppler (34 LP) stirbt durch 39 Schaden")
+	check_almost_eq(walker.health, 150.0 - 37.8, 0.001, "AT-ST: Panzerung 3 * 0,4 = 1,2; 39 - 1,2 = 37,8")
+	check_almost_eq(boss.health, 3600.0 - 36.6, 0.001, "AT-AT: Panzerung 6 * 0,4 = 2,4; 39 - 2,4 = 36,6")
+	check_eq(tower.kills, 1, "Abschuss wird dem Jedi-Turm gutgeschrieben")
 	check_eq(_game.economy.resources, credits_before + 12, "Belohnung genau einmal")
 	check_eq(fx.deaths_played, 1)
 	check_eq(fx.get_death_kinds_played(), ["trooper"] as Array[String])
@@ -441,18 +450,19 @@ func test_artillery_splash_kills_respect_armor_and_reward_once() -> void:
 	# Der sterbende Truppler bleibt im Radius, darf aber keinen Schaden oder Ruhm mehr erhalten.
 	check(trooper.is_dying())
 	var credits_after := _game.economy.resources
-	var shell2 := _game.projectile_pool.fire_typed(Vector3(0, 1.6, 0), walker, 36.0, {
-		"kind": "artillery", "speed": 9.75, "level": 1, "splash": 2.25, "land_pos": center, "travel_time": 0.2, "tower": tower,
+	var shell2 := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), walker, 39.0, {
+		"kind": "sabre", "speed": 11.25, "level": 2, "splash": 1.575, "land_pos": center, "travel_time": 0.2, "tower": tower,
+		"armor_pierce": 0.6,
 	})
 	_advance_projectile(shell2)
-	check_almost_eq(walker.health, 117.0 - 33.0, 0.001)
-	check_almost_eq(boss.health, 3570.0 - 30.0, 0.001)
+	check_almost_eq(walker.health, 112.2 - 37.8, 0.001)
+	check_almost_eq(boss.health, 3563.4 - 36.6, 0.001)
 	check_eq(trooper.health, 0.0)
 	check_eq(fx.deaths_played, 1, "sterbender Gegner löst keinen zweiten Tod aus")
 	check_eq(_game.economy.resources, credits_after, "keine zweite Belohnung für den sterbenden Truppler")
 
 
-func test_artillery_upgraded_splash_radius_and_damage_in_game() -> void:
+func test_sabre_upgraded_splash_radius_and_damage_in_game() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
 	var center := Vector3(1.5, 0.0, -3.5)
@@ -462,22 +472,23 @@ func test_artillery_upgraded_splash_radius_and_damage_in_game() -> void:
 	borderline.set_physics_process(false)
 	var center_p := _map_progress_at(1.5, -3.5)
 	inner.progress = center_p + 0.5          # 0,5 m vom Zentrum
-	borderline.progress = center_p + 2.75    # 2,75 m vom Zentrum: Stufe 1 (2,25 m) verfehlt, Stufe 3 (2,976 m) trifft
+	borderline.progress = center_p + 1.65    # Stufe 2 (1,575 m) verfehlt, Stufe 3 (1,811 m) trifft
 	inner.max_health = 200.0
 	inner.health = 200.0
 	borderline.max_health = 200.0
 	borderline.health = 200.0
-	var splash_l3 := float(GameData.tower_stats("artillery", 3)["splash"])
-	check(splash_l3 > 2.75, "Stufe 3: Radius 60 * 1,15^2 px")
-	check(splash_l3 < 3.1)
-	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.6, 0), inner, 81.0, {
-		"kind": "artillery", "speed": 9.75, "level": 3, "splash": splash_l3, "land_pos": center, "travel_time": 0.2,
+	var splash_l3 := float(GameData.tower_stats("ahsoka", 3)["splash"])
+	check(splash_l3 > 1.65, "Stufe 3: Radius 42 * 1,15 px")
+	check(splash_l3 < 1.9)
+	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), inner, 81.0, {
+		"kind": "sabre", "speed": 11.25, "level": 3, "splash": splash_l3, "land_pos": center, "travel_time": 0.2,
+		"armor_pierce": 0.6,
 	})
 	_advance_projectile(shell)
 	check_almost_eq(inner.health, 200.0 - 81.0, 0.001)
 	check_almost_eq(borderline.health, 200.0 - 81.0, 0.001, "größerer Radius der Stufe 3 trifft weiter entfernten Gegner")
 	check_almost_eq(fx.get_last_explosion().get_radius(), splash_l3, 0.001)
-	check_eq(fx.get_last_explosion().get_kind(), "artillery")
+	check_eq(fx.get_last_explosion().get_kind(), "sabre")
 
 
 # --- Projektiltypen im Spiel ----------------------------------------------------
@@ -485,16 +496,16 @@ func test_artillery_upgraded_splash_radius_and_damage_in_game() -> void:
 func test_game_routes_tower_types_to_distinct_projectiles() -> void:
 	_start_game()
 	_game.economy.earn(400)
-	var types := ["blaster", "ion", "artillery"]
+	var types := ["clone_trooper", "clone_heavy", "ahsoka"]
+	var points: Array[Vector2] = [Vector2(-15.0, 2.0), Vector2(-12.0, 2.0), Vector2(-9.0, 2.0)]
 	var towers: Array[Tower] = []
 	for i in types.size():
-		var spot: BuildSpot = _game.map.build_spots[i]
 		_game.hud.get_card(types[i]).pressed.emit()
-		_game.select_spot(spot)
-		check(_game.try_build_selected_tower(), "Turm %s baubar" % types[i])
-		_game.select_spot(null)
-		towers.append(spot.tower)
+		check(_game.place_tower_at(points[i], types[i]), "Turm %s baubar" % types[i])
+		towers.append(_game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower)
 	check_eq(towers.size(), 3)
+	# Ahsoka wirft ihr Lichtschwert erst ab Stufe 2.
+	check(towers[2].upgrade(), "Ahsoka auf Stufe 2 aufwerten")
 	var target := _game.spawn_enemy("atAt", 1, 1.0, 1.0, 0)
 	target.set_physics_process(false)
 	target.progress = 36.4
@@ -514,7 +525,7 @@ func test_game_routes_tower_types_to_distinct_projectiles() -> void:
 	for p in projectiles:
 		kinds.append(p.get_kind())
 	kinds.sort()
-	check_eq(kinds, ["artillery", "blaster", "ion"] as Array[String], "jeder Turm nutzt seinen eigenen Projektiltyp")
+	check_eq(kinds, ["blaster", "ion", "sabre"] as Array[String], "jeder Turm nutzt seinen eigenen Projektiltyp")
 	for p in projectiles:
 		match p.get_kind():
 			"blaster":
@@ -527,10 +538,12 @@ func test_game_routes_tower_types_to_distinct_projectiles() -> void:
 				check_almost_eq(p.get_ion_bonus(), 2.0, 0.001)
 				check_almost_eq(p.get_slow_factor(), 0.55, 0.001)
 				check_almost_eq(p.get_slow_duration(), 2.0, 0.001)
-			"artillery":
-				check(p.is_artillery())
-				check_almost_eq(p.get_speed(), GameData.px(260.0), 0.001)
-				check_almost_eq(p.get_splash(), GameData.px(60.0), 0.001)
+			"sabre":
+				check(p.is_sabre())
+				check_almost_eq(p.get_speed(), GameData.px(300.0), 0.001)
+				check_almost_eq(p.get_splash(), GameData.px(42.0), 0.001)
+				check_almost_eq(p.get_armor_pierce(), 0.6, 0.001)
+				check_eq(p.get_sabre_color(), Color(0.72, 1.0, 0.40))
 				check(p.get_travel_time() >= 0.1)
 				check(p.get_target() == null)
 	_game.projectile_pool.cancel_all()
@@ -540,12 +553,9 @@ func test_game_routes_tower_types_to_distinct_projectiles() -> void:
 func test_blaster_and_ion_hits_create_matching_effects_and_credit_kills() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
-	var tower_spot: BuildSpot = _game.map.build_spots[0]
-	_game.hud.get_card("blaster").pressed.emit()
-	_game.select_spot(tower_spot)
-	check(_game.try_build_selected_tower())
-	_game.select_spot(null)
-	var tower: Tower = tower_spot.tower
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check(_game.place_tower_at(Vector2(-15.0, 2.0), "clone_trooper"))
+	var tower := _game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower
 	var origin := Vector3(1.5, 1.5, -1.0)
 
 	var trooper := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
@@ -591,7 +601,7 @@ func test_blaster_and_ion_hits_create_matching_effects_and_credit_kills() -> voi
 		killer.advance(1.0 / 60.0)
 	check(not trooper.is_alive())
 	check(trooper.is_dying())
-	check_eq(tower.kills, 1, "Abschuss wird dem Blasterturm gutgeschrieben")
+	check_eq(tower.kills, 1, "Abschuss wird dem Klon-Soldaten gutgeschrieben")
 	check_eq(_game.economy.resources, credits_before + 12)
 	check_eq(fx.deaths_played, 1)
 	check_eq(fx.get_death_kinds_played(), ["trooper"] as Array[String])

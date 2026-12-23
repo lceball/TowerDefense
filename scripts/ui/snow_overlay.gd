@@ -13,6 +13,7 @@ const FLAKE_QUAD_FACTOR := 1.45   # halbe Kantenlänge der Flocke je Radius (wei
 
 var _settings: GameSettings = null
 var _count: int = 0
+var _suppressed: bool = false
 var _multimesh: MultiMesh = null
 var _flake_texture: GradientTexture2D = null
 
@@ -38,9 +39,24 @@ func refresh() -> void:
 		snow = str(_settings.data["graphics"]["snow"])
 		quality = str(_settings.data["graphics"]["quality"])
 	_count = GameSettings.snow_flake_count(snow, quality)
-	visible = _count > 0
+	visible = _count > 0 and not _suppressed
 	_sync_multimesh()
 	queue_redraw()
+
+
+## Blendet den Schneefall aus, ohne die Einstellung zu ändern (Weltraum-Hauptmenü).
+func set_space_suppressed(suppressed: bool) -> void:
+	if _suppressed == suppressed:
+		return
+	_suppressed = suppressed
+	visible = _count > 0 and not _suppressed
+	if not _suppressed and _count > 0:
+		_update_flakes()
+	queue_redraw()
+
+
+func is_space_suppressed() -> bool:
+	return _suppressed
 
 
 func get_flake_count() -> int:
@@ -48,7 +64,7 @@ func get_flake_count() -> int:
 
 
 func _process(_delta: float) -> void:
-	if _count > 0:
+	if _count > 0 and not _suppressed:
 		_update_flakes()
 		queue_redraw()
 
@@ -119,7 +135,7 @@ func _flake_position(i: int, t: float, view: Vector2) -> Vector2:
 
 
 func _draw() -> void:
-	if _count <= 0 or _multimesh == null or _flake_texture == null:
+	if _count <= 0 or _suppressed or _multimesh == null or _flake_texture == null:
 		return
 	if size.x <= 0.0 or size.y <= 0.0:
 		return

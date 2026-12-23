@@ -1,8 +1,9 @@
 class_name EnemyVisual
 extends Node3D
+const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
 ## Laufzeitdarstellung eines Gegners: baut das prozedurale Modell aus dem Cache von
 ## EnemyModels auf, hält eigene Materialien (Trefferblitz, Pulsieren), spielt die
-## Animationen Idle, Bewegung, Trefferreaktion und Tod und erzeugt Schneestaub.
+## Animationen Idle, Bewegung, Trefferreaktion und Tod.
 ## Zustände: "idle", "move", "death"; Trefferreaktion überlagert Idle/Bewegung als "hit".
 
 const HIT_DURATION := 0.24
@@ -17,11 +18,9 @@ var _spec: Dictionary = {}
 var _root: Node3D = null
 var _parts: Dictionary = {}
 var _rest: Dictionary = {}
-var _solid_mat: StandardMaterial3D = null
+var _solid_mat: ShaderMaterial = null
 var _glow_mat: StandardMaterial3D = null
 var _base_speed: float = 2.0
-var _snow_moving: bool = false
-var _snow: CPUParticles3D = null
 var _slow_ring: MeshInstance3D = null
 var _slow_mat: StandardMaterial3D = null
 var _slowed: bool = false
@@ -73,7 +72,6 @@ func build(type: String, variant_id: int = 0) -> void:
 		_rest[node.name] = part_def["pivot"]
 		_add_mesh(node, "Solid", part_def.get("solid"), _solid_mat, true)
 		_add_mesh(node, "Glow", part_def.get("glow"), _glow_mat, false)
-	_create_snow()
 	_create_slow_fx()
 	reset()
 
@@ -82,7 +80,6 @@ func _clear() -> void:
 	_parts.clear()
 	_rest.clear()
 	_root = null
-	_snow = null
 	_slow_ring = null
 	_slow_mat = null
 	for child in get_children():
@@ -91,16 +88,11 @@ func _clear() -> void:
 
 
 func _create_materials() -> void:
-	_solid_mat = StandardMaterial3D.new()
-	_solid_mat.vertex_color_use_as_albedo = true
-	_solid_mat.vertex_color_is_srgb = true
-	_solid_mat.metallic = 0.22
-	_solid_mat.roughness = 0.52
-	_solid_mat.metallic_specular = 0.55
-	_solid_mat.rim_enabled = true
-	_solid_mat.rim = 0.22
-	_solid_mat.rim_tint = 0.35
-	_solid_mat.emission_enabled = false
+	# Detail-Material je Gegnertyp: Sturmtruppler tragen feine Rüstungsnähte,
+	# AT-ST/AT-AT schwere Paneele mit Schmutz, Frost und Schnee auf dem Dach.
+	var preset := "trooper" if enemy_type == "stormtrooper" else "walker"
+	var seed_value := float(abs(hash(enemy_type + str(variant))) % 11) * 0.37
+	_solid_mat = SurfaceLibrary.create(preset, {"panel_seed": seed_value})
 	_glow_mat = StandardMaterial3D.new()
 	_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_glow_mat.vertex_color_use_as_albedo = true
@@ -117,41 +109,6 @@ func _add_mesh(parent: Node3D, node_name: String, mesh: Variant, material: Mater
 	mi.material_override = material
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
-
-
-func _create_snow() -> void:
-	_snow = CPUParticles3D.new()
-	_snow.name = "SnowKick"
-	_snow.emitting = false
-	_snow.amount = int(_spec.get("snow_amount", 6))
-	_snow.lifetime = 0.55
-	_snow.local_coords = true
-	_snow.position = _spec.get("snow_pos", Vector3(0.0, 0.05, 0.25))
-	_snow.direction = Vector3(0.0, 1.0, 0.0)
-	_snow.spread = 38.0
-	_snow.gravity = Vector3(0.0, -2.4, 0.0)
-	_snow.initial_velocity_min = 0.35
-	_snow.initial_velocity_max = 0.95
-	_snow.damping_min = 0.6
-	_snow.damping_max = 1.2
-	_snow.scale_amount_min = 0.05
-	_snow.scale_amount_max = 0.15
-	_snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	_snow.emission_sphere_radius = float(_spec.get("snow_radius", 0.12))
-	var puff := SphereMesh.new()
-	puff.radius = 1.0
-	puff.height = 2.0
-	puff.radial_segments = 6
-	puff.rings = 3
-	var puff_mat := StandardMaterial3D.new()
-	puff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	puff_mat.vertex_color_use_as_albedo = true
-	puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	puff_mat.albedo_color = Color(0.94, 0.97, 1.0, 1.0)
-	puff.material = puff_mat
-	_snow.mesh = puff
-	_snow.color = Color(0.94, 0.97, 1.0, 0.72)
-	add_child(_snow)
 
 
 ## Zeigt einen pulsing Eisring am Boden, solange der Gegner verlangsamt ist.
@@ -212,7 +169,6 @@ func reset() -> void:
 	_death_finished = false
 	_death_side = -1.0 if variant % 2 == 1 else 1.0
 	_slowed = false
-	_snow_moving = false
 	if _slow_ring != null:
 		_slow_ring.visible = false
 	if _root != null:
@@ -224,9 +180,6 @@ func reset() -> void:
 		node.position = _rest[part_name]
 		node.rotation = Vector3.ZERO
 		node.scale = Vector3.ONE
-	if _snow != null:
-		_snow_moving = false
-		_snow.emitting = false
 	_update_materials()
 
 
@@ -252,9 +205,6 @@ func play_death() -> float:
 	_hit_time = 0.0
 	_flash_time = 0.0
 	_death_duration = float(DEATH_DURATIONS.get(enemy_type, 0.65))
-	if _snow != null:
-		_snow_moving = false
-		_snow.emitting = false
 	_slowed = false
 	if _slow_ring != null:
 		_slow_ring.visible = false
@@ -284,10 +234,6 @@ func advance(delta: float, move_speed: float = 0.0, moving: bool = false) -> voi
 	if is_moving:
 		_speed_ratio = clampf(move_speed / maxf(_base_speed, 0.01), 0.35, 1.6)
 		_walk_phase += delta * get_stride_rate() * _speed_ratio
-	if _snow != null and _snow_moving != is_moving:
-		# Property nur bei Zustandswechsel setzen (nicht jeden Frame).
-		_snow_moving = is_moving
-		_snow.emitting = is_moving
 	_apply_locomotion_pose()
 	_update_materials()
 
@@ -467,14 +413,15 @@ func _update_materials() -> void:
 	var flash := clampf(_flash_time / HIT_FLASH_DURATION, 0.0, 1.0)
 	var slow_tint := _slowed and _state != "death"
 	if _solid_mat != null:
-		_solid_mat.emission_enabled = flash > 0.001 or slow_tint
 		if flash > 0.001:
-			_solid_mat.emission = Color(0.50, 0.74, 1.0)
-			_solid_mat.emission_energy_multiplier = 0.42 * flash + (0.0 if not slow_tint else 0.12)
+			_solid_mat.set_shader_parameter("hit_color", Color(0.50, 0.74, 1.0))
+			_solid_mat.set_shader_parameter("hit_energy", 0.42 * flash + (0.0 if not slow_tint else 0.12))
 		elif slow_tint:
 			# Eisiger Überzug: dezentes blaues Glühen, das langsam pulsiert (Modellstruktur bleibt sichtbar).
-			_solid_mat.emission = Color(0.25, 0.68, 1.0)
-			_solid_mat.emission_energy_multiplier = 0.055 + 0.035 * (0.5 + 0.5 * sin(_time * 5.2 + _phase))
+			_solid_mat.set_shader_parameter("hit_color", Color(0.25, 0.68, 1.0))
+			_solid_mat.set_shader_parameter("hit_energy", 0.055 + 0.035 * (0.5 + 0.5 * sin(_time * 5.2 + _phase)))
+		else:
+			_solid_mat.set_shader_parameter("hit_energy", 0.0)
 	var mult := 0.88 + 0.16 * (0.5 + 0.5 * sin(_time * 2.6 + _phase)) + flash * 0.55
 	if _state == "death" and _death_duration > 0.0:
 		var t := clampf(_death_time / _death_duration, 0.0, 1.0)
@@ -560,10 +507,6 @@ func get_root_node() -> Node3D:
 	return _root
 
 
-func get_snow_particles() -> CPUParticles3D:
-	return _snow
-
-
 func is_slow_effect_visible() -> bool:
 	return _slow_ring != null and _slow_ring.visible
 
@@ -577,6 +520,7 @@ func get_glow_multiplier() -> float:
 
 
 func get_solid_emission_energy() -> float:
-	if _solid_mat == null or not _solid_mat.emission_enabled:
+	if _solid_mat == null:
 		return 0.0
-	return _solid_mat.emission_energy_multiplier
+	var value: Variant = _solid_mat.get_shader_parameter("hit_energy")
+	return float(value) if value != null else 0.0

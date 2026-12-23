@@ -36,21 +36,25 @@ static func is_inside_board(point: Vector2, half_extents: Vector2 = GameData.BOA
 
 ## Prüft alle Platzierungsregeln. Leerer Text bedeutet: Platz ist frei.
 ## Sonst steht dort der Grund (für Meldungen und Tests).
-static func check(point: Vector2, tower_positions: Array[Vector2], corners: Array[Vector2], base_point: Vector2, half_extents: Vector2 = GameData.BOARD_HALF) -> String:
+## blocked_rects sind zusätzliche Sperrflächen auf dem Spielfeld (x, z, Breite, Tiefe).
+static func check(point: Vector2, tower_positions: Array[Vector2], corners: Array[Vector2], base_point: Vector2, half_extents: Vector2 = GameData.BOARD_HALF, blocked_rects: Array[Rect2] = []) -> String:
 	if not is_inside_board(point, half_extents):
 		return REASON_OUTSIDE
 	if dist_to_path(point, corners) < GameData.PATH_CLEARANCE:
 		return REASON_PATH
 	if point.distance_to(base_point) < GameData.BASE_CLEARANCE:
 		return REASON_BASE
+	for rect in blocked_rects:
+		if rect.has_point(point):
+			return REASON_BASE
 	for tower_position in tower_positions:
 		if point.distance_to(tower_position) < GameData.TOWER_SPACING:
 			return REASON_TOWER
 	return ""
 
 
-static func can_place(point: Vector2, tower_positions: Array[Vector2], corners: Array[Vector2], base_point: Vector2, half_extents: Vector2 = GameData.BOARD_HALF) -> bool:
-	return check(point, tower_positions, corners, base_point, half_extents).is_empty()
+static func can_place(point: Vector2, tower_positions: Array[Vector2], corners: Array[Vector2], base_point: Vector2, half_extents: Vector2 = GameData.BOARD_HALF, blocked_rects: Array[Rect2] = []) -> bool:
+	return check(point, tower_positions, corners, base_point, half_extents, blocked_rects).is_empty()
 
 
 ## Index des Turms unter dem Klickpunkt oder -1 (spiel.js: towerAtPoint).

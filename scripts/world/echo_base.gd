@@ -1,5 +1,6 @@
 class_name EchoBase
 extends Node3D
+const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
 ## Echo Base als echtes 3D-Gebäude: Bunker mit Hangartor, Schildgenerator,
 ## drehbarer Radarschüssel, Antennenmast, Generatorenhof, Frachtkisten und Fahne.
 ## Lokale Achsen: -x zeigt zum Pfad (Hangartor), +x ist das Generatorheck,
@@ -35,13 +36,29 @@ func _process(delta: float) -> void:
 
 # --- Bausteine ----------------------------------------------------------------
 
-func _mat(key: String, color: Color, metallic: float = 0.0, roughness: float = 0.72) -> StandardMaterial3D:
+func _mat(key: String, color: Color, metallic: float = 0.0, roughness: float = 0.72) -> ShaderMaterial:
 	if _materials.has(key):
-		return _materials[key] as StandardMaterial3D
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.metallic = metallic
-	m.roughness = roughness
+		return _materials[key] as ShaderMaterial
+	# Werkstoff wählen: Beton mit Schalungsfugen, Metall mit Platten und Rost,
+	# Holz mit Bretterfugen oder weicher Schnee.
+	var preset := "concrete"
+	if key == "snow":
+		preset = "snow"
+	elif key.find("wood") >= 0 or key == "crate_dark":
+		preset = "wood"
+	elif metallic >= 0.24 or key == "crate_stripe" or key.find("steel") >= 0:
+		preset = "base_metal"
+	var overrides := {"roughness_base": roughness}
+	if preset == "base_metal":
+		overrides["metallic_base"] = clampf(metallic, 0.25, 0.9)
+		overrides["panel_seed"] = float(abs(hash(key)) % 7) * 0.53
+	elif preset == "snow":
+		overrides["self_light"] = 0.05
+	elif preset == "concrete":
+		overrides["panel_seed"] = float(abs(hash(key)) % 5) + 0.4
+	else:
+		overrides["panel_seed"] = float(abs(hash(key)) % 5) * 0.6
+	var m := SurfaceLibrary.colored(preset, color, overrides)
 	_materials[key] = m
 	return m
 
@@ -127,7 +144,7 @@ func _build_bunker() -> void:
 	var concrete := _mat("concrete", Color(0.46, 0.56, 0.68), 0.05, 0.76)
 	var concrete_dark := _mat("concrete_dark", Color(0.34, 0.44, 0.56), 0.08, 0.78)
 	var lip := _mat("lip", Color(0.62, 0.72, 0.84), 0.12, 0.6)
-	var snow := _mat("snow", Color(0.94, 0.97, 1.0), 0.0, 0.9)
+	var snow := _mat("snow", Color(0.78, 0.85, 0.94), 0.0, 0.9)
 
 	# Fundament, Hauptblock, Dachplatte
 	_box(self, "Plinth", Vector3(4.8, 0.36, -0.1), Vector3(9.6, 0.72, 11.2), plinth)
@@ -289,12 +306,12 @@ func _build_roof_gear() -> void:
 	_radar_pivot.name = "RadarPivot"
 	_radar_pivot.position = Vector3(0.0, 2.6, 0.0)
 	radar.add_child(_radar_pivot)
-	var dish_mat := StandardMaterial3D.new()
-	dish_mat.vertex_color_use_as_albedo = true
-	dish_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	dish_mat.metallic = 0.45
-	dish_mat.roughness = 0.34
-	dish_mat.metallic_specular = 0.6
+	var dish_mat := SurfaceLibrary.create("base_metal", {
+		"use_vertex_color": true, "vertex_color_srgb": false, "world_space": false,
+		"panel_scale": 2.2, "panel_seed": 4.0, "wear": 0.35, "grime": 0.4,
+		"snow_amount": 0.35, "frost": 0.4, "roughness_base": 0.34, "metallic_base": 0.5,
+		"bump_height": 0.02, "ground_grime": 0.0,
+	}, false, true)
 	var dish_mesh := HothGeometry.build_dish_mesh(24, 4)
 	dish_mesh.surface_set_material(0, dish_mat)
 	var dish_rig := Node3D.new()

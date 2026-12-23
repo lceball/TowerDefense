@@ -9,8 +9,10 @@ enum Mode { MENU, PLAYING }
 const STARTING_RESOURCES := GameData.START_CREDITS
 const STARTING_LIVES := GameData.START_LIVES
 const ENEMY_POOL_INITIAL := 16
-const BUILD_SPOT_COLLISION_MASK := 1 << 0  # physics layer 1: BuildSpots
+const TOWER_COLLISION_MASK := 1 << 0  # physics layer 1: Towers
 const CLICK_RAY_LENGTH := 200.0
+## Echo Base belegt die Ostseite des Spielfelds; dort darf kein Turm stehen (x, z, Breite, Tiefe).
+const ECHO_BASE_BLOCKER := Rect2(13.6, -2.4, 5.0, 11.6)
 const DRAG_THRESHOLD := 5.0
 const DOUBLE_CLICK_MS := 320
 const DOUBLE_CLICK_DIST := 8.0
@@ -20,6 +22,9 @@ const TOWER_SCENE := preload("res://scenes/towers/tower_basic.tscn")
 const ENEMY_SCENE := preload("res://scenes/enemies/enemy_basic.tscn")
 const PAUSE_MENU_SCRIPT := preload("res://scripts/ui/pause_menu.gd")
 const GUIDE_PANEL_SCRIPT := preload("res://scripts/ui/guide_panel.gd")
+const PLACEMENT_PREVIEW_SCRIPT := preload("res://scripts/entities/placement_preview.gd")
+const SPACE_BACKDROP_SCRIPT := preload("res://scripts/world/space_backdrop.gd")
+const CAMPAIGN_SCREEN_SCRIPT := preload("res://scripts/ui/campaign_screen.gd")
 
 @onready var map: HothWorld = $HothWorld
 @onready var camera: CameraRig = $Camera
@@ -37,11 +42,14 @@ var settings: GameSettings = GameSettings.new()
 var mode: int = Mode.MENU
 var pause_menu: CanvasLayer = null
 var guide_panel: CanvasLayer = null
+var campaign_screen: CAMPAIGN_SCREEN_SCRIPT = null
 
 var _enemy_pool: NodePool
 var _combat_fx: CombatFX = null
+var _placement_preview: Node3D = null
+var _space_backdrop: Node3D = null
+var _space_mode: bool = false
 var _trooper_spawn_counter: int = 0
-var _selected_spot: BuildSpot = null
 var _game_over: bool = false
 var _victory: bool = false
 var _build_type: String = ""
@@ -74,6 +82,14 @@ func _ready() -> void:
 	_combat_fx = CombatFX.new()
 	_combat_fx.name = "CombatFX"
 	add_child(_combat_fx)
+	_placement_preview = PLACEMENT_PREVIEW_SCRIPT.new()
+	_placement_preview.name = "PlacementPreview"
+	_placement_preview.visible = false
+	add_child(_placement_preview)
+	_space_backdrop = SPACE_BACKDROP_SCRIPT.new()
+	_space_backdrop.name = "SpaceBackdrop"
+	_space_backdrop.visible = false
+	add_child(_space_backdrop)
 	projectile_pool.projectile_hit.connect(_on_projectile_hit)
 	projectile_pool.projectile_exploded.connect(_on_projectile_exploded)
 
@@ -99,7 +115,7 @@ func _ready() -> void:
 	hud.new_game_pressed.connect(start_new_game)
 	hud.main_menu_pressed.connect(_return_to_menu)
 
-	main_menu.start_pressed.connect(start_new_game)
+	main_menu.start_pressed.connect(_open_campaign)
 	main_menu.settings_pressed.connect(func() -> void: open_settings())
 	main_menu.help_pressed.connect(func() -> void: open_guide_from_menu())
 	main_menu.quit_pressed.connect(_on_quit_pressed)
@@ -117,6 +133,12 @@ func _ready() -> void:
 	guide_panel.name = "GuidePanel"
 	add_child(guide_panel)
 	guide_panel.closed.connect(_on_guide_closed)
+
+	campaign_screen = CAMPAIGN_SCREEN_SCRIPT.new()
+	campaign_screen.name = "CampaignScreen"
+	add_child(campaign_screen)
+	campaign_screen.map_selected.connect(_on_campaign_map_selected)
+	campaign_screen.back_pressed.connect(_on_campaign_back)
 
 	settings_panel.applied.connect(_on_settings_applied)
 	settings_panel.cancelled.connect(_on_settings_cancelled)
@@ -149,12 +171,42 @@ func is_victory() -> bool:
 	return _victory
 
 
+## Öffnet nach „Spiel starten“ die Planetenauswahl über dem Hauptmenü.
+func _open_campaign() -> void:
+	if mode != Mode.MENU or campaign_screen == null or campaign_screen.is_open():
+		return
+	if settings_panel.is_open() or is_guide_open():
+		return
+	main_menu.close_animated()
+	campaign_screen.open()
+
+
+## Kartenauswahl abgeschlossen: vorerst führt nur Hoth / Echo Base in die Schlacht.
+func _on_campaign_map_selected(planet_id: String, map_id: String) -> void:
+	if planet_id == "hoth" and map_id == "echo_base":
+		start_new_game()
+
+
+## Zurück aus der Planetenauswahl ins Hauptmenü.
+func _on_campaign_back() -> void:
+	if campaign_screen != null:
+		campaign_screen.close_instant()
+	if mode == Mode.MENU:
+		main_menu.open(true)
+
+
+## True, solange die Planeten- oder Kartenauswahl sichtbar ist.
+func is_campaign_open() -> bool:
+	return campaign_screen != null and campaign_screen.is_open()
+
+
 ## Startet eine neue Schlacht (aus dem Hauptmenü oder vom End-Overlay).
 func start_new_game() -> void:
 	if not is_inside_tree():
 		return
 	_clear_transient_state()
 	_reset_world()
+	_set_space_mode(false)
 	mode = Mode.PLAYING
 	camera.go_to_gameplay(true)
 	_autostart = settings.data["gameplay"]["auto_start_new"] == true
@@ -170,10 +222,34 @@ func _enter_menu(initial: bool = false) -> void:
 	mode = Mode.MENU
 	_clear_transient_state()
 	_reset_world()
+	_set_space_mode(true)
 	hud.hide_immediately()
 	main_menu.open(not initial)
 	camera.go_to_menu(not initial)
 	_update_time_scale()
+
+
+## Weltraum-Hauptbildschirm ein/aus: zeigt die Raumschiff-Kulisse, schaltet den
+## Himmel auf Sternenmodus und blendet den Schneefall aus.
+func _set_space_mode(enabled: bool) -> void:
+	if _space_mode == enabled:
+		return
+	_space_mode = enabled
+	if _space_backdrop != null:
+		_space_backdrop.visible = enabled
+	var env := map.get_environment()
+	if env != null:
+		env.set_space_mode(enabled)
+	if snow != null:
+		snow.set_space_suppressed(enabled)
+
+
+func is_space_menu() -> bool:
+	return _space_mode
+
+
+func get_space_backdrop() -> Node3D:
+	return _space_backdrop
 
 
 func _return_to_menu() -> void:
@@ -198,6 +274,8 @@ func _clear_transient_state() -> void:
 		pause_menu.close()
 	if guide_panel != null:
 		guide_panel.close()
+	if campaign_screen != null:
+		campaign_screen.close_instant()
 
 
 func _reset_pointer_state() -> void:
@@ -220,11 +298,8 @@ func _reset_world() -> void:
 	for child in towers_root.get_children():
 		towers_root.remove_child(child)
 		child.free()
-	for spot in map.build_spots:
-		spot.release()
-	if _selected_spot != null and is_instance_valid(_selected_spot):
-		_selected_spot.set_highlighted(false)
-	_selected_spot = null
+	if _placement_preview != null:
+		_placement_preview.hide_preview()
 	_build_type = ""
 	_trooper_spawn_counter = 0
 	_game_over = false
@@ -265,17 +340,32 @@ func _show_all_hp() -> bool:
 
 func _hotkey_dict() -> Dictionary:
 	var keys: Dictionary = settings.data["keys"]
-	return {"blaster": int(keys["blaster"]), "ion": int(keys["ion"]), "artillery": int(keys["artillery"])}
+	return {
+		"clone_trooper": int(keys["clone_trooper"]),
+		"clone_heavy": int(keys["clone_heavy"]),
+		"ahsoka": int(keys["ahsoka"]),
+		"anakin": int(keys["anakin"]),
+	}
 
 
 # --- Einstellungen ------------------------------------------------------------
 
+## Wendet Kantenglättung, 3D-Auflösung und Schatten auf das laufende Fenster an.
+func apply_graphics_settings(effective: Dictionary) -> void:
+	var vp := get_viewport()
+	var aa := str(effective.get("aa", "fxaa"))
+	vp.msaa_3d = Viewport.MSAA_4X if aa == "msaa4" else (Viewport.MSAA_2X if aa == "msaa2" else Viewport.MSAA_DISABLED)
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == "fxaa" else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.use_taa = false
+	vp.scaling_3d_scale = clampf(float(effective.get("scaling", 1.0)), 0.25, 2.0)
+	sun.shadow_enabled = str(effective.get("shadows", "high")) != "off"
+
+
 func _on_settings_changed() -> void:
-	var preset := GameSettings.quality_preset(str(settings.data["graphics"]["quality"]))
-	get_viewport().msaa_3d = int(preset["msaa"])
-	sun.shadow_enabled = preset["shadows"] == true
+	var graphics: Dictionary = settings.data["graphics"]
+	apply_graphics_settings(GameSettings.effective_graphics(graphics))
 	snow.refresh()
-	map.apply_quality(str(settings.data["graphics"]["quality"]), str(settings.data["graphics"]["snow"]))
+	map.apply_graphics(graphics)
 	camera.set_camera_options(float(settings.data["gameplay"]["camera_sensitivity"]), settings.data["gameplay"]["camera_inertia"] == true)
 	hud.set_sound_muted(settings.is_muted())
 	hud.set_hotkey_labels(_hotkey_dict())
@@ -487,7 +577,9 @@ func _on_autostart_toggled(enabled: bool) -> void:
 
 func _process(delta: float) -> void:
 	if mode != Mode.PLAYING or _game_over:
+		update_placement_preview(Vector2.ZERO)
 		return
+	update_placement_preview(get_viewport().get_mouse_position())
 	if _paused_for_settings:
 		_update_pause_badge()
 		return
@@ -543,10 +635,12 @@ func _handle_mouse_press(mouse: InputEventMouseButton) -> void:
 			_right_dragged = false
 			_right_press_pos = mouse.position
 			camera.begin_drag()
-			# Rechtsklick hebt die Bauauswahl auf (Rechtsziehen verschiebt danach die Ansicht).
-			if not _game_over and (_build_type != "" or _selected_spot != null):
+			# Rechtsklick hebt Bau- und Turmauswahl auf (Rechtsziehen verschiebt danach die Ansicht).
+			if not _game_over and (_build_type != "" or _selected_tower != null):
 				_build_type = ""
-				select_spot(null)
+				if _placement_preview != null:
+					_placement_preview.hide_preview()
+				set_selected_tower(null)
 				_refresh_build_state()
 		MOUSE_BUTTON_MIDDLE:
 			_middle_down = true
@@ -648,9 +742,10 @@ func _handle_escape() -> void:
 		return
 	if _build_type != "":
 		_build_type = ""
+		if _placement_preview != null:
+			_placement_preview.hide_preview()
 		_refresh_build_state()
-	elif _selected_tower != null or _selected_spot != null:
-		select_spot(null)
+	elif _selected_tower != null:
 		set_selected_tower(null)
 	elif hud.is_help_visible():
 		hud.set_help_visible(false)
@@ -664,7 +759,7 @@ func _handle_action(id: String) -> void:
 			open_settings()
 		return
 	match id:
-		"blaster", "ion", "artillery":
+		"clone_trooper", "clone_heavy", "ahsoka", "anakin":
 			_on_build_type_requested(id)
 		"upgrade":
 			_on_upgrade_pressed()
@@ -691,27 +786,114 @@ func _handle_world_click(screen_position: Vector2) -> void:
 		return
 	if hud.is_pointer_over_ui(screen_position):
 		return
-	var origin := camera.project_ray_origin(screen_position)
-	var direction := camera.project_ray_normal(screen_position)
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * CLICK_RAY_LENGTH, BUILD_SPOT_COLLISION_MASK)
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	var spot: BuildSpot = hit.get("collider") as BuildSpot if not hit.is_empty() else null
 	if _build_type != "":
-		if spot == null or spot.is_occupied():
+		var point = _ground_point(screen_position)
+		if point == null:
 			hud.toast(MSG_NO_SPACE)
 			return
-		select_spot(spot)
-		_place_tower_on_spot(spot, _build_type)
+		place_tower_at(point, _build_type)
+		update_placement_preview(screen_position)
 		return
-	if spot != null:
-		select_spot(spot)
-		if spot.is_occupied():
-			set_selected_tower(spot.tower)
+	var hit_tower := _tower_under_pointer(screen_position)
+	if hit_tower != null:
+		set_selected_tower(hit_tower)
+		return
+	var ground = _ground_point(screen_position)
+	if ground != null:
+		var tower_nodes := _tower_nodes()
+		var index := PlacementRules.tower_index_at(ground, _tower_positions(), GameData.PICK_RADIUS)
+		if index >= 0:
+			set_selected_tower(tower_nodes[index])
+			return
+	set_selected_tower(null)
+
+
+## Schnittpunkt des Mausstrahls mit dem Spielfeldboden (y = 0) als Punkt (x, z).
+## Gibt null zurück, wenn der Strahl in den Himmel zeigt.
+func _ground_point(screen_position: Vector2) -> Variant:
+	var origin := camera.project_ray_origin(screen_position)
+	var direction := camera.project_ray_normal(screen_position)
+	if direction.y >= -0.0001:
+		return null
+	var distance := -origin.y / direction.y
+	if distance < 0.0:
+		return null
+	var hit := origin + direction * distance
+	return Vector2(hit.x, hit.z)
+
+
+## Turm unter dem Mauszeiger über die Klickfläche des Turmmodells (Physik-Ebene 1).
+func _tower_under_pointer(screen_position: Vector2) -> Tower:
+	var origin := camera.project_ray_origin(screen_position)
+	var direction := camera.project_ray_normal(screen_position)
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * CLICK_RAY_LENGTH, TOWER_COLLISION_MASK)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return null
+	var body := hit.get("collider") as Node
+	if body == null:
+		return null
+	return body.get_parent() as Tower
+
+
+func _tower_nodes() -> Array[Tower]:
+	var result: Array[Tower] = []
+	for child in towers_root.get_children():
+		var tower := child as Tower
+		if tower != null:
+			result.append(tower)
+	return result
+
+
+func _tower_positions() -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	for tower in _tower_nodes():
+		result.append(Vector2(tower.global_position.x, tower.global_position.z))
+	return result
+
+
+## Grund für eine ungültige Baufläche an point (x, z); leer = frei bebaubar.
+func placement_reason(point: Vector2) -> String:
+	var corners: Array[Vector2] = map.path_points_2d()
+	var base := map.get_echo_base()
+	var base_point := Vector2(base.position.x, base.position.z) if base != null else GameData.base_point_world()
+	var blockers: Array[Rect2] = [ECHO_BASE_BLOCKER]
+	return PlacementRules.check(point, _tower_positions(), corners, base_point, GameData.BOARD_HALF, blockers)
+
+
+## True, wenn auf dem Spielfeld an point (x, z) ein Turm gebaut werden darf.
+func can_place_at(point: Vector2) -> bool:
+	return placement_reason(point).is_empty()
+
+
+## Vorschau beim Bauen (Modell, Reichweite, gültig/ungültig).
+func get_placement_preview() -> Node3D:
+	return _placement_preview
+
+
+## Aktualisiert die Platzierungsvorschau für eine Mausposition (Bildschirm-Pixel).
+## Sie erscheint nur im Baumenue über dem Spielfeld und verschwindet über dem HUD, im
+## Himmel und außerhalb des Spielfelds.
+func update_placement_preview(screen_position: Vector2) -> void:
+	if _placement_preview == null:
+		return
+	var hide := mode != Mode.PLAYING or _game_over or _build_type == ""
+	if not hide and camera != null and not _left_dragged and not is_paused():
+		if hud.is_pointer_over_ui(screen_position):
+			hide = true
 		else:
-			set_selected_tower(null)
-	else:
-		select_spot(null)
-		set_selected_tower(null)
+			var point: Variant = _ground_point(screen_position)
+			if point == null or absf(point.x) > GameData.BOARD_HALF.x or absf(point.y) > GameData.BOARD_HALF.y:
+				hide = true
+			else:
+				_placement_preview.configure(_build_type)
+				_placement_preview.show_at(point, can_place_at(point))
+	if hide:
+		_placement_preview.hide_preview()
+
+
+func is_paused() -> bool:
+	return _paused_for_settings or _paused_for_menu or _paused_for_guide or _auto_paused
 
 
 # --- Public game actions (also used by tests) ------------------------------
@@ -729,16 +911,6 @@ func _on_wave_button_pressed() -> void:
 	start_wave()
 
 
-func select_spot(spot: BuildSpot) -> void:
-	if mode != Mode.PLAYING or _game_over:
-		return
-	if _selected_spot != null and is_instance_valid(_selected_spot):
-		_selected_spot.set_highlighted(false)
-	_selected_spot = spot
-	if _selected_spot != null:
-		_selected_spot.set_highlighted(true)
-
-
 ## Wählt einen gebauten Turm aus (Reichweitenring, Auswahlring, Turm-Dock).
 func set_selected_tower(tower: Tower) -> void:
 	if _selected_tower != null and is_instance_valid(_selected_tower) and _selected_tower != tower:
@@ -749,10 +921,6 @@ func set_selected_tower(tower: Tower) -> void:
 	else:
 		_selected_tower = null
 	_refresh_tower_dock()
-
-
-func get_selected_spot() -> BuildSpot:
-	return _selected_spot
 
 
 func get_selected_tower() -> Tower:
@@ -785,18 +953,17 @@ func _on_build_type_requested(type: String) -> void:
 	_refresh_build_state()
 
 
-func try_build_selected_tower() -> bool:
-	if mode != Mode.PLAYING or _game_over or _selected_spot == null or _build_type.is_empty():
+## Baut einen Turm an einem freien Punkt (x, z) auf dem Spielfeld.
+## Abgelehnt werden Stellen auf der Straße, außerhalb des Spielfelds, in Echo Base,
+## zu nah an einem anderen Turm oder bei zu wenig Credits.
+func place_tower_at(point: Vector2, type: String) -> bool:
+	if mode != Mode.PLAYING or _game_over:
 		return false
-	return _place_tower_on_spot(_selected_spot, _build_type)
-
-
-func _place_tower_on_spot(spot: BuildSpot, type: String) -> bool:
-	if spot == null or spot.is_occupied():
-		hud.toast(MSG_NO_SPACE)
-		return false
-	if not _available_tower_types.has(type) or GameData.tower(type).is_empty():
+	if type.is_empty() or not _available_tower_types.has(type) or GameData.tower(type).is_empty():
 		hud.toast("Dieser Turmtyp ist nicht verfügbar.")
+		return false
+	if not can_place_at(point):
+		hud.toast(MSG_NO_SPACE)
 		return false
 	var def: Dictionary = GameData.tower(type)
 	var cost := int(def["cost"])
@@ -806,11 +973,10 @@ func _place_tower_on_spot(spot: BuildSpot, type: String) -> bool:
 	var tower := TOWER_SCENE.instantiate() as Tower
 	tower.configure(type)
 	towers_root.add_child(tower)
-	tower.position = spot.global_position
-	tower.rotation.y = atan2(spot.global_position.x, spot.global_position.z)
+	tower.position = Vector3(point.x, 0.0, point.y)
+	tower.rotation.y = atan2(point.x, point.y)
 	tower.set_think_phase(float(towers_root.get_child_count() % 6) * 0.017)
 	tower.fire_requested.connect(_on_tower_fired.bind(tower))
-	spot.occupy(tower)
 	_set_selected_tower_quiet(null)
 	if economy.resources < cost:
 		_build_type = ""
@@ -845,26 +1011,15 @@ func _on_sell_pressed() -> void:
 		return
 	var tower := _selected_tower
 	var refund := tower.get_sell_value()
-	var spot: BuildSpot = _find_spot_of_tower(tower)
 	set_selected_tower(null)
-	if _selected_spot != null and is_instance_valid(_selected_spot) and _selected_spot.tower == tower:
-		_selected_spot.set_highlighted(false)
-		_selected_spot = null
-	if spot != null:
-		spot.release()
 	towers_root.remove_child(tower)
 	tower.queue_free()
 	economy.earn(refund)
 	hud.toast("Turm verkauft: +%d Credits" % refund)
 	_refresh_tower_dock()
 	_refresh_build_state()
-
-
-func _find_spot_of_tower(tower: Tower) -> BuildSpot:
-	for spot in map.build_spots:
-		if spot.tower == tower:
-			return spot
-	return null
+	if _placement_preview != null:
+		_placement_preview.hide_preview()
 
 
 func _on_sound_pressed() -> void:
@@ -929,8 +1084,15 @@ func _refresh_tower_dock() -> void:
 		var upgrades: Array = def["upgrades"]
 		if lvl - 2 < upgrades.size():
 			html += "\n[color=#9fb4cc]%s[/color]" % str(upgrades[lvl - 2]["name"])
+	if bool(st.get("melee", false)):
+		if bool(st.get("sabre_throw", false)):
+			html += "\n[color=#9fb4cc]Lichtschwertwurf freigeschaltet[/color]"
+		else:
+			html += "\n[color=#9fb4cc]Nur Nahkampf mit Lichtschwert[/color]"
 	var range_px := int(round(float(st["range"]) / GameData.PX))
 	var min_px := int(round(float(st.get("min_range", 0.0)) / GameData.PX))
+	if min_px >= range_px or bool(st.get("melee", false)):
+		min_px = 0
 	html += "\nSchaden: %s · " % _fmt_stat(float(st["damage"]))
 	if min_px > 0:
 		html += "RW: %d–%d" % [min_px, range_px]
@@ -1085,20 +1247,56 @@ func _on_tower_fired(origin: Vector3, target: Enemy, damage: float, tower: Tower
 		return
 	var type := tower.get_type()
 	var st: Dictionary = tower.stats
-	var options := {"kind": type if not type.is_empty() else "blaster", "level": tower.get_level(), "tower": tower}
+	var kind := str(st.get("weapon_kind", "blaster"))
+	if kind == "melee" or kind == "sabre":
+		# Jedi: Nahkampf, solange das Ziel in Reichweite der Klinge ist; sonst Wurf.
+		var offset := target.global_position - tower.global_position
+		offset.y = 0.0
+		if offset.length() <= float(st.get("melee_range", 0.0)):
+			_resolve_sabre_melee(tower, target, st)
+			return
+		if kind != "sabre":
+			return
+		var speed := float(st.get("projectile_speed", projectile_pool.projectile_speed))
+		var aim := Combat.artillery_aim(tower.global_position, target, speed)
+		var throw_options := {
+			"kind": "sabre",
+			"level": tower.get_level(),
+			"tower": tower,
+			"speed": speed,
+			"splash": float(st.get("splash", 0.0)),
+			"armor_pierce": float(st.get("armor_pierce", 0.0)),
+			"sabre_color": _sabre_color_for(type),
+			"land_pos": aim["land_pos"],
+			"travel_time": aim["travel_time"],
+		}
+		projectile_pool.fire_typed(origin, target, damage, throw_options)
+		return
+	var options := {"kind": kind, "level": tower.get_level(), "tower": tower}
 	if st.has("projectile_speed"):
 		options["speed"] = float(st["projectile_speed"])
-	if type == "ion":
+	if kind == "ion":
 		options["ion_bonus"] = float(st.get("ion_bonus", 0.0))
 		options["slow"] = float(st.get("slow", 0.0))
 		options["slow_duration"] = float(st.get("slow_duration", 0.0))
-	elif type == "artillery":
-		options["splash"] = float(st.get("splash", 0.0))
-		var speed := float(options.get("speed", projectile_pool.projectile_speed))
-		var aim := Combat.artillery_aim(origin, target, speed)
-		options["land_pos"] = aim["land_pos"]
-		options["travel_time"] = aim["travel_time"]
 	projectile_pool.fire_typed(origin, target, damage, options)
+
+
+## Klingenfarbe der Jedi für Hieb, Wurf und Einschlag.
+func _sabre_color_for(type: String) -> Color:
+	if type == "ahsoka":
+		return Color(0.72, 1.0, 0.40)
+	return Color(0.28, 0.62, 1.0)
+
+
+## Sofortiger Nahkampftreffer mit dem Lichtschwert: Panzerung zählt nur teilweise.
+func _resolve_sabre_melee(tower: Tower, target: Enemy, st: Dictionary) -> void:
+	var pierce := clampf(float(st.get("armor_pierce", 0.0)), 0.0, 1.0)
+	var applied := GameData.hit_damage(tower.damage, target.get_armor() * (1.0 - pierce))
+	target.take_damage(applied)
+	_combat_fx.play_hit(_combat_impact_point(target), false, 1.25, _sabre_color_for(tower.get_type()))
+	if not target.is_alive():
+		_credit_kill(tower, 1)
 
 
 ## Treffer eines zielsuchenden Projektils: Schaden ist bereits im Projektil angewendet.
@@ -1111,19 +1309,24 @@ func _on_projectile_hit(projectile: Projectile, target: Enemy, _damage: float) -
 		_credit_kill(projectile.get_tower(), 1)
 
 
-## Einschlag einer Artilleriegranate: voller Schaden für jeden lebenden Gegner im Radius.
+## Einschlag eines geworfenen Lichtschwerts: Schaden für jeden lebenden Gegner im Radius.
+## Die Klinge durchdringt einen Großteil der Panzerung (armor_pierce).
 func _on_projectile_exploded(projectile: Projectile, position: Vector3) -> void:
 	if _game_over:
 		return
 	var splash := projectile.get_splash()
 	var hits := Combat.splash_targets(get_active_enemies(), position, splash)
+	var armor_factor := 1.0 - clampf(projectile.get_armor_pierce(), 0.0, 1.0)
 	var kills := 0
 	for enemy in hits:
-		var applied := GameData.hit_damage(projectile.get_damage(), enemy.get_armor())
+		var applied := GameData.hit_damage(projectile.get_damage(), enemy.get_armor() * armor_factor)
 		enemy.take_damage(applied)
 		if not enemy.is_alive():
 			kills += 1
-	_combat_fx.play_artillery_explosion(position, maxf(splash, 0.8))
+	if projectile.is_sabre():
+		_combat_fx.play_sabre_explosion(position, maxf(splash, 0.8), projectile.get_sabre_color())
+	else:
+		_combat_fx.play_artillery_explosion(position, maxf(splash, 0.8))
 	if kills > 0:
 		_credit_kill(projectile.get_tower(), kills)
 
@@ -1191,11 +1394,10 @@ func _finish_battle(victory: bool) -> void:
 	_game_over = true
 	_victory = victory
 	_auto_timer = 0.0
-	if _selected_spot != null and is_instance_valid(_selected_spot):
-		_selected_spot.set_highlighted(false)
-	_selected_spot = null
 	set_selected_tower(null)
 	_build_type = ""
+	if _placement_preview != null:
+		_placement_preview.hide_preview()
 	if not victory:
 		wave_manager.abort()
 		_release_all_enemies()

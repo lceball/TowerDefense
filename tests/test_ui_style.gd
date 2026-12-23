@@ -6,7 +6,7 @@ func after_each() -> void:
 	UIStyle.clear_font_cache()
 
 
-func test_palette_matches_the_original_css() -> void:
+func test_palette_matches_design_tokens() -> void:
 	check_eq(UIStyle.BG, Color("#0b1018"))
 	check_eq(UIStyle.TEXT, Color("#e8eef5"))
 	check_eq(UIStyle.TEXT_SOFT, Color("#b8c9da"))
@@ -23,10 +23,10 @@ func test_palette_matches_the_original_css() -> void:
 	check_eq(UIStyle.PRIMARY_BOTTOM, Color("#1b5584"))
 	check_almost_eq(UIStyle.DOCK_TOP.a, 0.90, 0.001)
 	check_almost_eq(UIStyle.DOCK_BOTTOM.a, 0.86, 0.001)
-	check_almost_eq(UIStyle.DOCK_BORDER.a, 0.28, 0.001)
-	check_almost_eq(UIStyle.DOCK_BORDER.r, 124.0 / 255.0, 0.001)
-	check_almost_eq(UIStyle.DOCK_BORDER.g, 168.0 / 255.0, 0.001)
-	check_almost_eq(UIStyle.DOCK_BORDER.b, 212.0 / 255.0, 0.001)
+	check_almost_eq(UIStyle.DOCK_BORDER.a, 0.34, 0.001)
+	check_almost_eq(UIStyle.DOCK_BORDER.r, 140.0 / 255.0, 0.001)
+	check_almost_eq(UIStyle.DOCK_BORDER.g, 186.0 / 255.0, 0.001)
+	check_almost_eq(UIStyle.DOCK_BORDER.b, 230.0 / 255.0, 0.001)
 	check_eq(UIStyle.OVERLAY_BG, Color("#141e2c"))
 	check_eq(UIStyle.OVERLAY_BORDER, Color("#3a5675"))
 
@@ -54,7 +54,7 @@ func test_fonts_are_system_fonts_named_like_the_original() -> void:
 func test_glass_styleboxes_carry_the_original_values() -> void:
 	var dock := UIStyle.dock_box()
 	check(dock is GlassStyleBox)
-	check_almost_eq(dock.corner_radius, 14.0)
+	check_almost_eq(dock.corner_radius, 16.0)
 	check_almost_eq(dock.border_width, 1.0)
 	check_eq(dock.border_color, UIStyle.DOCK_BORDER)
 	check_almost_eq(dock.fill_top.a, 0.90, 0.001)
@@ -76,7 +76,7 @@ func test_glass_styleboxes_carry_the_original_values() -> void:
 	check_almost_eq(primary.accent_left_width, 3.0)
 	check_eq(primary.fill_top, UIStyle.PRIMARY_TOP)
 	check_eq(primary.fill_bottom, UIStyle.PRIMARY_BOTTOM)
-	check_almost_eq(primary.corner_radius, 12.0)
+	check_almost_eq(primary.corner_radius, 14.0)
 
 	var quiet := UIStyle.menu_button_box(false, false, false, true)
 	check_eq(quiet.accent_left_color.a, 0.0)
@@ -87,7 +87,13 @@ func test_glass_styleboxes_carry_the_original_values() -> void:
 	var selected := UIStyle.card_selected_box()
 	check_eq(selected.border_color, UIStyle.ACCENT)
 	check(selected.glow_size > 0.0 and selected.glow_color.a > 0.0)
-	check_almost_eq(selected.corner_radius, 10.0)
+	check_almost_eq(selected.corner_radius, 12.0)
+	check_eq(selected.accent_top_color, UIStyle.ACCENT, "ausgewählte Karte hat den gelben Balken oben")
+	var typed_card := UIStyle.card_box(Color("#58c7ff"))
+	check_eq(typed_card.border_color, UIStyle.CARD_BORDER)
+	check(typed_card.accent_top_color.a > 0.5, "Baukarte trägt den Farbstreifen des Turmtyps")
+	var accent_dock := UIStyle.dock_accent_box(UIStyle.WAVE)
+	check(accent_dock.accent_top_color.r > 0.5 and accent_dock.accent_top_width > 0.0, "HUD-Dock hat einen Akzentbalken oben")
 	check_eq(UIStyle.card_box().border_color, UIStyle.CARD_BORDER)
 	check_eq(UIStyle.card_hover_box().border_color, UIStyle.FOCUS_BLUE)
 

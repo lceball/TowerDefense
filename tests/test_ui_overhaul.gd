@@ -81,7 +81,7 @@ func test_shared_theme_styles_tooltips_popups_and_scrollbars() -> void:
 
 
 func test_buttons_have_hover_and_press_motion() -> void:
-	var card := _game.hud.get_card("blaster")
+	var card := _game.hud.get_card("clone_trooper")
 	check(card.has_meta("eb_motion"), "Baukarten haben Hover-/Klickbewegung")
 	var wave_button := _game.hud.get_wave_button()
 	check(wave_button.has_meta("eb_motion"))
@@ -112,7 +112,7 @@ func test_main_menu_has_help_button_and_opens_guide() -> void:
 	for needle in ["Hilfe & Anleitung", "Ziel der Schlacht", "Türme", "Gegner", "Steuerung", "Tipps"]:
 		check(joined_upper.contains(needle.to_upper()), "Handbuch enthält Abschnitt %s" % needle)
 	check(joined.contains("AT-AT"), "Handbuch erklärt den AT-AT")
-	check(joined.contains("Blaster"), "Handbuch listet die Türme")
+	check(joined.contains("Klon-Soldat"), "Handbuch listet die Türme")
 	check(joined.contains("Leertaste"), "Handbuch zeigt die aktuelle Tastenbelegung")
 	check(joined.contains("Mausrad"), "Handbuch erklärt die Kamera")
 	# Esc schließt das Handbuch über die Eingabe des Handbuchs.
@@ -203,38 +203,35 @@ func test_clicks_on_hud_never_build_or_select_in_the_world() -> void:
 	_begin_battle()
 	_game.economy.earn(500)
 	var stats_rect: Rect2 = _game.hud.get_blocker_rects()[0]
-	var card_rect: Rect2 = _game.hud.get_card("blaster").get_global_rect()
-	var spots := _game.map.build_spots
+	var card_rect: Rect2 = _game.hud.get_card("clone_trooper").get_global_rect()
 	for i in 4:
-		# Klick auf Baukarte: darf keinen Turm platzieren und keinen Bauplatz wählen.
+		# Klick auf Baukarte: darf keinen Turm platzieren und nichts auswählen.
 		var card_pos := card_rect.get_center()
 		_game._unhandled_input(_mouse(MOUSE_BUTTON_LEFT, true, card_pos))
 		_game._input(_mouse(MOUSE_BUTTON_LEFT, false, card_pos))
 		check(not _game._left_down, "HUD-Klick startet kein Kameraziehen")
 		check_eq(_game.economy.resources, 700, "HUD-Klick kostet keine Credits")
 		check_eq(_game.towers_root.get_child_count(), 0, "HUD-Klick baut keinen Turm")
-		check(not spots[0].is_occupied())
 
 	# Bauauswahl aktiv, dann im Spielfeld drücken und über dem HUD loslassen.
-	_game.hud.get_card("blaster").pressed.emit()
-	check_eq(_game.get_build_type(), "blaster")
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check_eq(_game.get_build_type(), "clone_trooper")
 	_game._unhandled_input(_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 360)))
 	check(_game._left_down, "Druck im Spielfeld beginnt ein Ziehen")
 	_game._input(_mouse(MOUSE_BUTTON_LEFT, false, stats_rect.get_center()))
 	check(not _game._left_down, "Loslassen über dem HUD beendet das Ziehen")
 	check_eq(_game.towers_root.get_child_count(), 0)
-	check_eq(_game.get_build_type(), "blaster", "Bauauswahl bleibt erhalten")
+	check_eq(_game.get_build_type(), "clone_trooper", "Bauauswahl bleibt erhalten")
 	# Direkter Welt-Klick auf eine HUD-Fläche wird abgewiesen.
 	_game._handle_world_click(stats_rect.get_center())
 	_game._handle_world_click(card_rect.get_center())
 	check_eq(_game.towers_root.get_child_count(), 0)
 	check_eq(_game.economy.resources, 700)
 
-	# Freie Fläche (weit weg vom HUD) bleibt bedienbar: Karte anklicken wählt den Bauplatz.
+	# Freie Fläche (weit weg vom HUD) bleibt bedienbar.
 	check(_game.hud.is_pointer_over_ui(stats_rect.get_center()))
 	check(not _game.hud.is_pointer_over_ui(Vector2(640, 360)), "Spielfeldmitte gilt nicht als HUD")
-	_game.select_spot(null)
-	_game.hud.get_card("blaster").pressed.emit()  # Auswahl aufheben
+	_game.hud.get_card("clone_trooper").pressed.emit()  # Auswahl aufheben
 	check_eq(_game.get_build_type(), "")
 	_game._handle_world_click(Vector2(640, 360))
 	check(_game.is_playing())
@@ -261,7 +258,7 @@ func test_hud_docks_fit_1280x720_without_overlap_or_clipping() -> void:
 		for j in range(i + 1, rects.size()):
 			check(not _rects_overlap(rects[i], rects[j]), "Docks %d und %d überlappen nicht" % [i, j])
 	# Karten passen vollständig in ihre Kartenfläche (kein Überlauf).
-	for type in ["blaster", "ion", "artillery"]:
+	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
 		var card := _game.hud.get_card(type)
 		var card_rect := card.get_global_rect()
 		for child in card.get_children():
@@ -336,7 +333,7 @@ func test_hud_states_and_feedback_remain_clear() -> void:
 	hud.show_tower_idle()
 	check_almost_eq(hud.get_upgrade_button().modulate.a, 0.45)
 	check(hud._tower_hint.visible)
-	hud.show_tower_info("[b]Blaster[/b]", "Upgrade (70)", true, "Verkaufen (+36)", true)
+	hud.show_tower_info("[b]Klon-Soldat[/b]", "Upgrade (70)", true, "Verkaufen (+36)", true)
 	check(not hud._tower_hint.visible)
 	check_almost_eq(hud.get_upgrade_button().modulate.a, 1.0)
 	# Autostart- und Tempo-Zustände.

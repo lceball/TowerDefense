@@ -65,26 +65,27 @@ const PATH_TILES: Array[Vector2i] = [
 	Vector2i(15, 2), Vector2i(19, 2), Vector2i(19, 13), Vector2i(23, 13),
 ]
 
-# --- Türme: genau die drei Typen aus der alten config.js ---------------------
-const TOWER_ORDER: Array[String] = ["blaster", "ion", "artillery"]
+# --- Türme: zwei Klonkrieger (Blaster) und zwei Jedi (Nahkampf, später Wurf) --
+# kind "melee": Nahkampf mit Lichtschwert; ab Stufe throw_level wirft der Jedi die
+# Klinge auf bis zu throw_range mit Flächenschaden throw_splash.
+const TOWER_ORDER: Array[String] = ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]
 const TOWERS := {
-	"blaster": {
-		"name": "Blaster",
+	"clone_trooper": {
+		"name": "Klon-Soldat",
 		"cost": 60,
 		"range": 130.0,
 		"damage": 9.0,
 		"fire_rate": 2.2,
 		"projectile_speed": 440.0,
-		"color": "#f5d142",
+		"color": "#3b8cff",
 		"desc": "Schnell, günstig, stark gegen Sturmtruppler.",
 		"upgrades": [
-			{"name": "Doppelblaster", "cost": 70},
-			{"name": "Schwerblaster", "cost": 120},
-			{"name": "Turmblaster", "cost": 200},
+			{"name": "Doppelschütze", "cost": 70},
+			{"name": "Veteranen-Trupp", "cost": 120},
 		],
 	},
-	"ion": {
-		"name": "Ionenkanone",
+	"clone_heavy": {
+		"name": "Klon-Schwerer",
 		"cost": 110,
 		"range": 150.0,
 		"damage": 8.0,
@@ -92,29 +93,49 @@ const TOWERS := {
 		"projectile_speed": 320.0,
 		"slow": 0.55,
 		"slow_duration": 2.0,
-		"color": "#58c7ff",
-		"desc": "Bremst Gegner. Ideal gegen AT-AT und AT-ST.",
+		"color": "#ff9a2e",
+		"desc": "Ionenblaster bremst, stark gegen Fahrzeuge.",
 		"upgrades": [
-			{"name": "Ionenemitter", "cost": 110},
-			{"name": "Ionenbatterie", "cost": 180},
-			{"name": "Schwerionenkanone", "cost": 280},
+			{"name": "Ionenwerfer", "cost": 110},
+			{"name": "Schwerer Ionenblaster", "cost": 180},
 		],
 	},
-	"artillery": {
-		"name": "Artillerie",
-		"cost": 150,
-		"range": 240.0,
-		"damage": 36.0,
-		"fire_rate": 0.5,
-		"splash": 60.0,
-		"projectile_speed": 260.0,
-		"min_range": 60.0,
-		"color": "#ff7b4a",
-		"desc": "Flächenschaden. Trifft langsam, aber hart.",
+	"ahsoka": {
+		"name": "Ahsoka Tano",
+		"kind": "melee",
+		"cost": 120,
+		"range": 78.0,
+		"damage": 26.0,
+		"fire_rate": 1.7,
+		"projectile_speed": 300.0,
+		"throw_level": 2,
+		"throw_range": 165.0,
+		"throw_splash": 42.0,
+		"armor_pierce": 0.6,
+		"color": "#4fe3c1",
+		"desc": "Nahkampf mit zwei Lichtschwertern. Ab Stufe 2 Wurf.",
 		"upgrades": [
-			{"name": "Mörser", "cost": 140},
-			{"name": "Schwerer Mörser", "cost": 230},
-			{"name": "Sturmartillerie", "cost": 350},
+			{"name": "Lichtschwertwurf", "cost": 140},
+			{"name": "Meisterin der Klingen", "cost": 230},
+		],
+	},
+	"anakin": {
+		"name": "Anakin Skywalker",
+		"kind": "melee",
+		"cost": 130,
+		"range": 84.0,
+		"damage": 34.0,
+		"fire_rate": 1.25,
+		"projectile_speed": 310.0,
+		"throw_level": 2,
+		"throw_range": 175.0,
+		"throw_splash": 48.0,
+		"armor_pierce": 0.6,
+		"color": "#4f8cff",
+		"desc": "Nahkampf mit blauem Lichtschwert. Ab Stufe 2 Wurf.",
+		"upgrades": [
+			{"name": "Lichtschwertwurf", "cost": 160},
+			{"name": "Auserwählter", "cost": 250},
 		],
 	},
 }
@@ -347,7 +368,10 @@ static func max_level_for(type: String) -> int:
 
 ## Werte für Stufe 1..3 in Godot-Einheiten (Meter, Meter pro Sekunde, Sekunden).
 ## Schlüssel: level, range, damage, fire_rate, projectile_speed, min_range,
-## splash, slow, slow_duration, ion_bonus.
+## splash, slow, slow_duration, ion_bonus, weapon_kind, melee, melee_range,
+## sabre_throw, armor_pierce.
+## weapon_kind: "blaster" (Klon-Soldat), "ion" (Klon-Schwerer), "melee" (Jedi ohne
+## Wurf) oder "sabre" (Jedi mit Lichtschwertwurf).
 static func tower_stats(type: String, level: int = 1) -> Dictionary:
 	if not TOWERS.has(type):
 		return {}
@@ -364,14 +388,35 @@ static func tower_stats(type: String, level: int = 1) -> Dictionary:
 		"slow": 0.0,
 		"slow_duration": 0.0,
 		"ion_bonus": 0.0,
+		"weapon_kind": "blaster",
+		"melee": false,
+		"melee_range": 0.0,
+		"sabre_throw": false,
+		"armor_pierce": 0.0,
 	}
 	if base.has("splash"):
 		stats["splash"] = px(float(base["splash"]) * pow(UPGRADE_SPLASH_MULT, k))
 	if base.has("slow"):
 		stats["slow"] = maxf(0.15, float(base["slow"]) - UPGRADE_SLOW_BONUS * k)
 		stats["slow_duration"] = float(base["slow_duration"]) + UPGRADE_SLOW_DURATION_BONUS * k
-	if type == "ion":
 		stats["ion_bonus"] = ION_BASE_BONUS * pow(UPGRADE_ION_BONUS_MULT, k)
+		stats["weapon_kind"] = "ion"
+	if str(base.get("kind", "")) == "melee":
+		var melee_range := px(float(base["range"]))
+		var unlock := int(base.get("throw_level", 2))
+		stats["melee"] = true
+		stats["melee_range"] = melee_range
+		stats["armor_pierce"] = float(base.get("armor_pierce", 0.0))
+		stats["min_range"] = melee_range
+		stats["splash"] = 0.0
+		stats["weapon_kind"] = "melee"
+		if k + 1 >= unlock:
+			stats["sabre_throw"] = true
+			stats["weapon_kind"] = "sabre"
+			stats["range"] = px(float(base.get("throw_range", base["range"])))
+			stats["splash"] = px(float(base.get("throw_splash", 0.0)) * pow(UPGRADE_SPLASH_MULT, k - (unlock - 1)))
+		else:
+			stats["range"] = melee_range
 	return stats
 
 

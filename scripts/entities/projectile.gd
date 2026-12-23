@@ -1,11 +1,13 @@
 class_name Projectile
 extends Node3D
-## Gepooltes Projektil mit drei Typen (Original: spiel.js fireTower):
+const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
+## Gepooltes Projektil mit drei Typen:
 ## - blaster: zielsuchender gelber Leuchtbolzen, Schaden nach Panzerung.
 ## - ion: zielsuchende cyanfarbene Energiekugel mit Ring; verlangsamt beim Treffer und
 ##   multipliziert den Schaden mit dem Ionenbonus, bevor die Panzerung abzieht.
-## - artillery: Granate auf einer Bogenbahn zur vorhergesagten Zielposition, Zielmarkierung
-##   am Boden; beim Einschlag meldet sie exploded() für den Flächenschaden (Game).
+## - sabre: geworfenes Lichtschwert der Jedi auf einer flachen Bogenbahn zur vorhergesagten
+##   Zielposition, Zielmarkierung am Boden; beim Einschlag meldet es exploded() für den
+##   Flächenschaden (Game).
 ## Einmalige Schadensanwendung: take_damage() ignoriert sterbende Gegner, hit/exploded
 ## feuern genau einmal, danach wird das Projektil über expired() in den Pool zurückgegeben.
 
@@ -24,11 +26,13 @@ var _ion_bonus: float = 0.0
 var _slow_factor: float = 0.0
 var _slow_duration: float = 0.0
 var _splash: float = 0.0
+var _armor_pierce: float = 0.0
+var _sabre_color: Color = Color(0.35, 0.70, 1.0)
 var _level: int = 1
 var _tower: Tower = null
 var _age: float = 0.0
 
-# Artillerie: Bogenflug von der Mündung zum Zielpunkt.
+# Geworfenes Lichtschwert: Bogenflug von der Hand zum Zielpunkt.
 var _ballistic: bool = false
 var _start_pos: Vector3 = Vector3.ZERO
 var _land_pos: Vector3 = Vector3.ZERO
@@ -46,8 +50,11 @@ var _ion: Node3D = null
 var _ion_glow_mat: StandardMaterial3D = null
 var _ion_ring: MeshInstance3D = null
 var _ion_ring_mat: StandardMaterial3D = null
-var _shell: Node3D = null
-var _shell_trail: CPUParticles3D = null
+var _sabre: Node3D = null
+var _sabre_blade_mat: StandardMaterial3D = null
+var _sabre_glow_mat: StandardMaterial3D = null
+var _sabre_halo_mat: StandardMaterial3D = null
+var _sabre_trail: CPUParticles3D = null
 var _marker: Node3D = null
 var _marker_ring_mat: StandardMaterial3D = null
 var _marker_fill_mat: StandardMaterial3D = null
@@ -72,6 +79,7 @@ func launch(origin: Vector3, target: Enemy, damage: float, speed: float) -> void
 	_slow_factor = 0.0
 	_slow_duration = 0.0
 	_splash = 0.0
+	_armor_pierce = 0.0
 	_level = 1
 	_tower = null
 	global_position = origin
@@ -80,12 +88,12 @@ func launch(origin: Vector3, target: Enemy, damage: float, speed: float) -> void
 
 ## Startet einen Schuss mit Typ und Zusatzwerten (aus Game über fire_typed).
 ## options: kind, speed, level, ion_bonus, slow, slow_duration, splash, land_pos,
-## travel_time, tower.
+## travel_time, armor_pierce, sabre_color, tower.
 func launch_shot(origin: Vector3, target: Enemy, damage: float, default_speed: float, options: Dictionary) -> void:
 	_ensure_visual()
 	_begin()
 	var kind := str(options.get("kind", "blaster"))
-	if kind != "ion" and kind != "artillery":
+	if kind != "ion" and kind != "sabre":
 		kind = "blaster"
 	_kind = kind
 	_target = target
@@ -96,9 +104,10 @@ func launch_shot(origin: Vector3, target: Enemy, damage: float, default_speed: f
 	_slow_factor = float(options.get("slow", 0.0))
 	_slow_duration = float(options.get("slow_duration", 0.0))
 	_splash = float(options.get("splash", 0.0))
+	_armor_pierce = clampf(float(options.get("armor_pierce", 0.0)), 0.0, 1.0)
 	_tower = options.get("tower") as Tower
-	_ballistic = _kind == "artillery"
-	_arc_height = GameData.px(GameData.ARTILLERY_ARC_HEIGHT_PX)
+	_ballistic = _kind == "sabre"
+	_arc_height = minf(GameData.px(GameData.ARTILLERY_ARC_HEIGHT_PX), 1.05)
 	global_position = origin
 	_start_pos = origin
 	if _ballistic:
@@ -106,6 +115,7 @@ func launch_shot(origin: Vector3, target: Enemy, damage: float, default_speed: f
 		_land_pos = options.get("land_pos", origin)
 		_travel_time = maxf(0.1, float(options.get("travel_time", 0.5)))
 		_travel = 0.0
+		_tint_sabre(options.get("sabre_color", Color(0.35, 0.70, 1.0)))
 		_marker.global_position = Vector3(_land_pos.x, _land_pos.y + 0.10, _land_pos.z)
 	_apply_visual_sizes()
 	_show_kind()
@@ -161,6 +171,8 @@ func advance_ballistic(delta: float) -> void:
 	pos.y += sin(k * PI) * _arc_height
 	global_position = pos
 	_animate_marker()
+	if _kind == "sabre":
+		_animate_visual()
 	if _travel >= _travel_time:
 		global_position = _land_pos
 		_active = false
@@ -202,8 +214,16 @@ func get_kind() -> String:
 	return _kind
 
 
-func is_artillery() -> bool:
-	return _kind == "artillery"
+func is_sabre() -> bool:
+	return _kind == "sabre"
+
+
+func get_armor_pierce() -> float:
+	return _armor_pierce
+
+
+func get_sabre_color() -> Color:
+	return _sabre_color
 
 
 func get_target() -> Enemy:
@@ -318,63 +338,85 @@ func _ensure_visual() -> void:
 	_ion_ring.rotation = Vector3(PI * 0.5, 0.0, 0.0)
 	_ion.add_child(_ion_ring)
 
-	# Artillerie: dunkle Granate mit Glut und Leuchtspur.
-	_shell = Node3D.new()
-	_shell.name = "ArtilleryShell"
-	add_child(_shell)
-	var shell_mat := StandardMaterial3D.new()
-	shell_mat.albedo_color = Color(0.17, 0.16, 0.15)
-	shell_mat.metallic = 0.55
-	shell_mat.roughness = 0.42
-	var shell_body := MeshInstance3D.new()
-	shell_body.mesh = sphere
-	shell_body.material_override = shell_mat
-	shell_body.scale = Vector3(0.15, 0.15, 0.22)
-	shell_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_shell.add_child(shell_body)
-	var band_mat := FXUtil.glow_material(Color(1.0, 0.60, 0.25, 0.95), true, false)
-	var band := MeshInstance3D.new()
-	band.name = "ShellGlow"
-	band.mesh = HothGeometry.build_ring_mesh(0.80, 1.0, 14)
-	band.material_override = band_mat
-	band.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-	band.scale = Vector3(0.19, 0.35, 0.19)
-	band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_shell.add_child(band)
-	var shell_glow_mat := FXUtil.glow_material(Color(1.0, 0.55, 0.24, 0.5), true, false)
+	# Geworfenes Lichtschwert: metallener Griff, leuchtende Klinge mit Schein und Wischspur.
+	_sabre = Node3D.new()
+	_sabre.name = "SabreThrow"
+	add_child(_sabre)
+	var hilt_mat := SurfaceLibrary.create("trooper", {"base_color": Color(0.74, 0.77, 0.82), "roughness_base": 0.32, "metallic_base": 0.85})
+	var hilt := MeshInstance3D.new()
+	hilt.name = "Hilt"
+	var hilt_mesh := CylinderMesh.new()
+	hilt_mesh.top_radius = 0.028
+	hilt_mesh.bottom_radius = 0.034
+	hilt_mesh.height = 0.24
+	hilt_mesh.radial_segments = 10
+	hilt_mesh.rings = 1
+	hilt.mesh = hilt_mesh
+	hilt.material_override = hilt_mat
+	hilt.rotation = Vector3(0.0, 0.0, PI * 0.5)
+	hilt.position = Vector3(-0.40, 0.0, 0.0)
+	hilt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sabre.add_child(hilt)
+	_sabre_blade_mat = FXUtil.glow_material(Color(1.0, 0.98, 0.92, 1.0), true, false)
+	var blade := MeshInstance3D.new()
+	blade.name = "Blade"
+	var blade_mesh := CylinderMesh.new()
+	blade_mesh.top_radius = 0.024
+	blade_mesh.bottom_radius = 0.024
+	blade_mesh.height = 0.86
+	blade_mesh.radial_segments = 8
+	blade_mesh.rings = 1
+	blade.mesh = blade_mesh
+	blade.material_override = _sabre_blade_mat
+	blade.rotation = Vector3(0.0, 0.0, PI * 0.5)
+	blade.position = Vector3(0.02, 0.0, 0.0)
+	blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sabre.add_child(blade)
+	_sabre_glow_mat = FXUtil.glow_material(Color(0.4, 0.8, 1.0, 0.42), true, false)
+	var glow := MeshInstance3D.new()
+	glow.name = "BladeGlow"
+	var glow_mesh := CylinderMesh.new()
+	glow_mesh.top_radius = 0.062
+	glow_mesh.bottom_radius = 0.062
+	glow_mesh.height = 0.94
+	glow_mesh.radial_segments = 8
+	glow_mesh.rings = 1
+	glow.mesh = glow_mesh
+	glow.material_override = _sabre_glow_mat
+	glow.rotation = Vector3(0.0, 0.0, PI * 0.5)
+	glow.position = Vector3(0.02, 0.0, 0.0)
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sabre.add_child(glow)
+	_sabre_halo_mat = FXUtil.glow_material(Color(0.4, 0.8, 1.0, 0.20), true, false)
 	var halo := MeshInstance3D.new()
-	halo.name = "ShellHalo"
+	halo.name = "SabreHalo"
 	halo.mesh = sphere
-	halo.material_override = shell_glow_mat
-	halo.scale = Vector3.ONE * 0.30
+	halo.material_override = _sabre_halo_mat
+	halo.scale = Vector3(1.25, 0.36, 0.36)
+	halo.position = Vector3(0.02, 0.0, 0.0)
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_shell.add_child(halo)
-	_shell_trail = CPUParticles3D.new()
-	_shell_trail.name = "Trail"
-	_shell_trail.emitting = false
-	_shell_trail.amount = 16
-	_shell_trail.lifetime = 0.38
-	_shell_trail.explosiveness = 0.0
-	_shell_trail.randomness = 0.4
-	_shell_trail.local_coords = false
-	_shell_trail.direction = Vector3.UP
-	_shell_trail.spread = 60.0
-	_shell_trail.gravity = Vector3(0.0, 0.4, 0.0)
-	_shell_trail.initial_velocity_min = 0.1
-	_shell_trail.initial_velocity_max = 0.5
-	_shell_trail.scale_amount_min = 0.25
-	_shell_trail.scale_amount_max = 0.55
-	_shell_trail.scale_amount_curve = FXUtil.curve([[0.0, 1.0], [1.0, 0.0]])
-	_shell_trail.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	_shell_trail.emission_sphere_radius = 0.06
-	_shell_trail.mesh = FXUtil.particle_quad(0.24, true)
-	_shell_trail.color_ramp = FXUtil.gradient([
-		[0.0, Color(1.0, 0.82, 0.48, 0.9)],
-		[0.4, Color(1.0, 0.52, 0.22, 0.65)],
-		[1.0, Color(0.5, 0.2, 0.1, 0.0)],
-	])
-	_shell_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_shell.add_child(_shell_trail)
+	_sabre.add_child(halo)
+	_sabre_trail = CPUParticles3D.new()
+	_sabre_trail.name = "Trail"
+	_sabre_trail.emitting = false
+	_sabre_trail.amount = 18
+	_sabre_trail.lifetime = 0.30
+	_sabre_trail.explosiveness = 0.0
+	_sabre_trail.randomness = 0.4
+	_sabre_trail.local_coords = false
+	_sabre_trail.direction = Vector3.UP
+	_sabre_trail.spread = 70.0
+	_sabre_trail.gravity = Vector3(0.0, 0.15, 0.0)
+	_sabre_trail.initial_velocity_min = 0.05
+	_sabre_trail.initial_velocity_max = 0.35
+	_sabre_trail.scale_amount_min = 0.22
+	_sabre_trail.scale_amount_max = 0.50
+	_sabre_trail.scale_amount_curve = FXUtil.curve([[0.0, 1.0], [1.0, 0.0]])
+	_sabre_trail.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_sabre_trail.emission_sphere_radius = 0.12
+	_sabre_trail.mesh = FXUtil.particle_quad(0.22, true)
+	_sabre_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sabre.add_child(_sabre_trail)
 
 	# Zielmarkierung am Boden: pulsierender Leuchtring mit Fläche (Original: render.js drawShot).
 	_marker = Node3D.new()
@@ -382,14 +424,14 @@ func _ensure_visual() -> void:
 	_marker.top_level = true
 	_marker.visible = false
 	add_child(_marker)
-	_marker_fill_mat = FXUtil.glow_material(Color(1.0, 0.482, 0.290, 0.16), true, false)
+	_marker_fill_mat = FXUtil.glow_material(Color(0.35, 0.70, 1.0, 0.16), true, false)
 	var fill := MeshInstance3D.new()
 	fill.name = "Fill"
 	fill.mesh = HothGeometry.build_disc_mesh(20, 0.0)
 	fill.material_override = _marker_fill_mat
 	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_marker.add_child(fill)
-	_marker_ring_mat = FXUtil.glow_material(Color(1.0, 0.482, 0.290, 0.90), true, false)
+	_marker_ring_mat = FXUtil.glow_material(Color(0.35, 0.70, 1.0, 0.90), true, false)
 	var ring := MeshInstance3D.new()
 	ring.name = "Ring"
 	ring.mesh = HothGeometry.build_ring_mesh(0.82, 1.0, 24)
@@ -399,7 +441,8 @@ func _ensure_visual() -> void:
 	_marker.add_child(ring)
 	_bolt.visible = false
 	_ion.visible = false
-	_shell.visible = false
+	_sabre.visible = false
+	_marker.visible = false
 
 
 func _apply_visual_sizes() -> void:
@@ -412,19 +455,19 @@ func _apply_visual_sizes() -> void:
 	var ri := GameData.px(4.0 + level_k * 1.1)
 	_ion.scale = Vector3.ONE * (ri * 1.75)
 	_ion_ring.scale = Vector3.ONE * 1.55
-	# Artillerie: Granate wächst leicht mit der Stufe (Mörser / schwerer Mörser).
-	var shell_k := 1.0 + 0.12 * level_k
-	_shell.scale = Vector3.ONE * shell_k
+	# Geworfenes Lichtschwert: Klinge wächst leicht mit der Stufe.
+	var sabre_k := 1.0 + 0.12 * level_k
+	_sabre.scale = Vector3.ONE * sabre_k
 	_marker.scale = Vector3.ONE * 0.42
 
 
 func _show_kind() -> void:
 	_bolt.visible = _kind == "blaster"
 	_ion.visible = _kind == "ion"
-	_shell.visible = _kind == "artillery"
+	_sabre.visible = _kind == "sabre"
 	_marker.visible = _ballistic
-	if _shell_trail != null:
-		_shell_trail.emitting = _ballistic
+	if _sabre_trail != null:
+		_sabre_trail.emitting = _ballistic
 	if _ballistic:
 		_marker.global_position = Vector3(_land_pos.x, _land_pos.y + 0.10, _land_pos.z)
 		_animate_marker()
@@ -450,6 +493,29 @@ func _animate_visual() -> void:
 		_ion_glow_mat.albedo_color = Color(0.25, 0.70, 1.0, 0.50 + 0.16 * pulse)
 	elif _kind == "blaster":
 		_bolt_glow_mat.albedo_color = Color(1.0, 0.82, 0.34, 0.55 + 0.12 * sin(_age * 40.0))
+	elif _kind == "sabre":
+		# Klinge kreiselt um die Hochachse wie ein geworfener Helikopter-Schlag.
+		_sabre.rotation.y = _age * 26.0
+		_sabre.rotation.z = 0.16 * sin(_age * 11.0)
+		var glow := 0.40 + 0.10 * sin(_age * 30.0)
+		_sabre_glow_mat.albedo_color = Color(_sabre_color.r, _sabre_color.g, _sabre_color.b, glow)
+
+
+func _tint_sabre(color: Color) -> void:
+	_sabre_color = color
+	if _sabre_blade_mat == null:
+		return
+	_sabre_blade_mat.albedo_color = Color(1.0, 1.0, 1.0).lerp(color, 0.25)
+	_sabre_glow_mat.albedo_color = Color(color.r, color.g, color.b, 0.42)
+	_sabre_halo_mat.albedo_color = Color(color.r, color.g, color.b, 0.18)
+	_marker_ring_mat.albedo_color = Color(color.r, color.g, color.b, 0.90)
+	_marker_fill_mat.albedo_color = Color(color.r, color.g, color.b, 0.16)
+	if _sabre_trail != null:
+		_sabre_trail.color_ramp = FXUtil.gradient([
+			[0.0, Color(1.0, 1.0, 1.0, 0.85).lerp(color, 0.5)],
+			[0.35, Color(color.r, color.g, color.b, 0.6)],
+			[1.0, Color(color.r, color.g, color.b, 0.0)],
+		])
 
 
 func _animate_marker() -> void:
@@ -457,5 +523,5 @@ func _animate_marker() -> void:
 		return
 	var pulse := 1.0 + 0.12 * sin(_age * 18.0)
 	_marker.scale = Vector3.ONE * 0.42 * pulse
-	_marker_ring_mat.albedo_color = Color(1.0, 0.482, 0.290, 0.85)
-	_marker_fill_mat.albedo_color = Color(1.0, 0.482, 0.290, 0.16)
+	_marker_ring_mat.albedo_color = Color(_sabre_color.r, _sabre_color.g, _sabre_color.b, 0.85)
+	_marker_fill_mat.albedo_color = Color(_sabre_color.r, _sabre_color.g, _sabre_color.b, 0.16)

@@ -12,7 +12,7 @@ static func build() -> Dictionary:
 	_build_cockpit(parts)
 	_build_leg(parts, "LegL", "ShinL", Vector3(-0.385, 1.30, 0.02), -1.0)
 	_build_leg(parts, "LegR", "ShinR", Vector3(0.385, 1.30, 0.02), 1.0)
-	return {"parts": parts, "height": 2.42, "radius": 0.78, "bar_y": 2.98, "bar_scale": 1.15, "snow_pos": Vector3(0.0, 0.07, 0.34), "snow_radius": 0.20, "snow_amount": 10}
+	return {"parts": parts, "height": 2.42, "radius": 0.78, "bar_y": 2.98, "bar_scale": 1.15}
 
 
 static func _build_leg(parts: Array, leg_name: String, shin_name: String, pivot: Vector3, sgn: float) -> void:

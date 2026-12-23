@@ -381,6 +381,107 @@ static func build_road_strip(points: Array[Vector2], half_width: float, lateral:
 	return commit(st)
 
 
+## Quergewölbte Fahrbahn: mehrere Längsstreifen über die Breite, leichte Wölbung in
+## der Mitte und abgesenkte Ränder. UV.x = 0..1 über die Breite, UV.y = Meter.
+static func build_road_camber(points: Array[Vector2], half_width: float, y: float, crown: float, color: Color = Color.WHITE) -> ArrayMesh:
+	var st := begin()
+	if points.size() < 2:
+		return commit(st)
+	var fracs: Array[float] = [-1.0, -0.80, -0.45, 0.0, 0.45, 0.80, 1.0]
+	var rows: Array = []
+	for i in points.size():
+		var tangent: Vector2
+		if i == 0:
+			tangent = (points[1] - points[0]).normalized()
+		elif i == points.size() - 1:
+			tangent = (points[i] - points[i - 1]).normalized()
+		else:
+			tangent = (points[i + 1] - points[i - 1]).normalized()
+		var n := Vector2(-tangent.y, tangent.x)
+		var row: Array[Vector3] = []
+		for u in fracs:
+			var lifted := y + crown * (1.0 - u * u) - 0.022 * smoothstep(0.70, 1.0, absf(u))
+			var q := points[i] + n * (u * half_width)
+			row.append(Vector3(q.x, lifted, q.y))
+		rows.append(row)
+	var dist := 0.0
+	for i in points.size() - 1:
+		var seg := (points[i + 1] - points[i]).length()
+		var v0 := dist
+		var v1 := dist + seg
+		for b in fracs.size() - 1:
+			var u0 := (fracs[b] + 1.0) * 0.5
+			var u1 := (fracs[b + 1] + 1.0) * 0.5
+			var p00: Vector3 = rows[i][b]
+			var p10: Vector3 = rows[i][b + 1]
+			var p01: Vector3 = rows[i + 1][b]
+			var p11: Vector3 = rows[i + 1][b + 1]
+			add_tri(st, p00, p10, p11, color, UP, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1))
+			add_tri(st, p00, p11, p01, color, UP, Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1))
+		dist = v1
+	return commit(st)
+
+
+## Scharf geschnittene, geschobene Schneewälle längs der Straße: steile Innenkante,
+## ebene Krone und abfallende Außenflanke, durchgehend entlang der runden Kurven.
+## Vertexfarben: hell auf der Krone, bläulich an den Flanken.
+static func build_plowed_banks(points: Array[Vector2], half_width: float, side: float, color_top: Color, color_side: Color) -> ArrayMesh:
+	var st := begin()
+	if points.size() < 2:
+		return commit(st)
+	var offsets: Array[float] = [0.005, 0.14, 0.27, 0.52, 0.80]
+	var count := points.size()
+	var rows: Array = []
+	var dirs: Array[Vector3] = []
+	var dists: Array[float] = []
+	var dist := 0.0
+	for i in count:
+		if i > 0:
+			dist += (points[i] - points[i - 1]).length()
+		dists.append(dist)
+		var tangent: Vector2
+		if i == 0:
+			tangent = (points[1] - points[0]).normalized()
+		elif i == count - 1:
+			tangent = (points[i] - points[i - 1]).normalized()
+		else:
+			tangent = (points[i + 1] - points[i - 1]).normalized()
+		var n := Vector2(-tangent.y, tangent.x) * side
+		dirs.append(Vector3(n.x, 0.0, n.y))
+		var crest := 0.205 + 0.028 * sin(dist * 0.85 + 0.6) + 0.014 * sin(dist * 2.15 + 1.3)
+		var heights: Array[float] = [0.012, crest * 0.74, crest, crest * 0.50, -0.012]
+		var row: Array[Vector3] = []
+		for k in offsets.size():
+			var q := points[i] + n * (half_width + offsets[k])
+			row.append(Vector3(q.x, heights[k], q.y))
+		rows.append(row)
+	var band_col: Array[Color] = [color_side.lerp(color_top, 0.55), color_top, color_top.lerp(color_side, 0.30), color_side]
+	for i in count - 1:
+		var n_avg := (dirs[i] + dirs[i + 1]).normalized()
+		var v0 := dists[i]
+		var v1 := dists[i + 1]
+		for b in 4:
+			var nn: Vector3
+			match b:
+				0:
+					nn = (UP * 0.55 - n_avg * 0.83).normalized()
+				1:
+					nn = (UP + n_avg * 0.22).normalized()
+				2:
+					nn = (UP * 0.90 + n_avg * 0.42).normalized()
+				_:
+					nn = (UP * 0.55 + n_avg * 0.83).normalized()
+			var u0 := float(b) / 4.0
+			var u1 := float(b + 1) / 4.0
+			var p00: Vector3 = rows[i][b]
+			var p10: Vector3 = rows[i][b + 1]
+			var p01: Vector3 = rows[i + 1][b]
+			var p11: Vector3 = rows[i + 1][b + 1]
+			add_tri(st, p00, p10, p11, band_col[b], nn, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1))
+			add_tri(st, p00, p11, p01, band_col[b], nn, Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1))
+	return commit(st)
+
+
 ## Aufgeworfene Schneewälle links und rechts des Pfads: durchgehende Bänder mit
 ## weichen Normalen, die der gerundeten Straße lücken- und zackenfrei folgen.
 static func build_banks(points: Array[Vector2], half_width: float, side: float, color_inner: Color, color_outer: Color) -> ArrayMesh:
@@ -489,8 +590,8 @@ static func build_rock_mesh(variation: float = 0.0) -> ArrayMesh:
 		faces.append([ab, bc, ca])
 	var rock_dark := Color(0.27, 0.35, 0.47)
 	var rock_light := Color(0.46, 0.57, 0.71)
-	var snow_a := Color(0.88, 0.94, 1.0)
-	var snow_b := Color(0.97, 0.99, 1.0)
+	var snow_a := Color(0.66, 0.74, 0.87)
+	var snow_b := Color(0.78, 0.85, 0.94)
 	for face in faces:
 		var va: Vector3 = _displace_ico(face[0], variation)
 		var vb: Vector3 = _displace_ico(face[1], variation)

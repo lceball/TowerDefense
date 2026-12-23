@@ -10,21 +10,30 @@ signal changed
 const RESOLUTIONS: Array[String] = ["1280x720", "1360x860", "1440x900", "1600x900", "1920x1080", "2560x1440"]
 const DISPLAY_MODES: Array[String] = ["window", "borderless", "full"]
 const QUALITY_LEVELS: Array[String] = ["high", "medium", "low"]
+const QUALITY_CUSTOM := "custom"
+const AA_LEVELS: Array[String] = ["off", "fxaa", "msaa2", "msaa4"]
+const SCALING_LEVELS: Array[float] = [0.5, 0.65, 0.8, 1.0]
+const SHADOW_LEVELS: Array[String] = ["off", "low", "medium", "high"]
 const FPS_LIMITS: Array[int] = [0, 30, 60, 120]
 const SNOW_LEVELS: Array[String] = ["off", "low", "normal", "high"]
 
+## Grafik-Voreinstellungen. Jede setzt Kantenglättung (aa), 3D-Auflösung (scaling),
+## Schattenstufe (shadows), Umgebungsverdeckung (ssao) und Leuchteffekte (glow).
+## "Hoch" nutzt bewusst FXAA statt teurem MSAA und lässt SSAO aus, damit die
+## Bildrate hoch bleibt; beides lässt sich einzeln im Menü einschalten.
 const QUALITY_PRESETS := {
-	"high": {"msaa": Viewport.MSAA_4X, "shadows": true, "snow_factor": 1.0},
-	"medium": {"msaa": Viewport.MSAA_2X, "shadows": true, "snow_factor": 0.8},
-	"low": {"msaa": Viewport.MSAA_DISABLED, "shadows": false, "snow_factor": 0.55},
+	"high": {"aa": "fxaa", "scaling": 1.0, "shadows": "high", "ssao": false, "glow": true, "snow_factor": 1.0},
+	"medium": {"aa": "fxaa", "scaling": 0.8, "shadows": "medium", "ssao": false, "glow": true, "snow_factor": 0.8},
+	"low": {"aa": "off", "scaling": 0.65, "shadows": "off", "ssao": false, "glow": true, "snow_factor": 0.55},
 }
 const SNOW_COUNTS := {"off": 0, "low": 55, "normal": 130, "high": 220}
 
 ## Die 15 Original-Aktionen mit ihren Standardtasten (alte main.js: DEFAULT_KEYS).
 const ACTIONS: Array[Dictionary] = [
-	{"id": "blaster", "label": "Blaster bauen", "desc": "Turmtyp Blaster auswählen", "key": KEY_1},
-	{"id": "ion", "label": "Ionenkanone bauen", "desc": "Turmtyp Ionenkanone auswählen", "key": KEY_2},
-	{"id": "artillery", "label": "Artillerie bauen", "desc": "Turmtyp Artillerie auswählen", "key": KEY_3},
+	{"id": "clone_trooper", "label": "Klon-Soldat bauen", "desc": "Turmtyp Klon-Soldat auswählen", "key": KEY_1},
+	{"id": "clone_heavy", "label": "Klon-Schwerer bauen", "desc": "Turmtyp Klon-Schwerer auswählen", "key": KEY_2},
+	{"id": "ahsoka", "label": "Ahsoka bauen", "desc": "Turmtyp Ahsoka Tano auswählen", "key": KEY_3},
+	{"id": "anakin", "label": "Anakin bauen", "desc": "Turmtyp Anakin Skywalker auswählen", "key": KEY_4},
 	{"id": "upgrade", "label": "Turm verbessern", "desc": "Ausgewählten Turm aufwerten", "key": KEY_U},
 	{"id": "wave", "label": "Welle starten", "desc": "Nächste Angriffswelle beginnen", "key": KEY_SPACE},
 	{"id": "auto_start", "label": "Autostart umschalten", "desc": "Automatischen Wellenstart ein/aus", "key": KEY_A},
@@ -56,7 +65,11 @@ static func defaults() -> Dictionary:
 	for action in ACTIONS:
 		keys[action["id"]] = int(action["key"])
 	return {
-		"graphics": {"resolution": "1360x860", "display_mode": "window", "quality": "high", "fps_limit": 0, "snow": "normal"},
+		"graphics": {
+			"resolution": "1360x860", "display_mode": "window", "vsync": true,
+			"quality": "high", "aa": "fxaa", "scaling": 1.0, "shadows": "high", "ssao": false, "glow": true,
+			"fps_limit": 0, "snow": "normal",
+		},
 		"sound": {"master": 80, "music": 45, "effects": 80, "mute": false},
 		"keys": keys,
 		"gameplay": {"camera_sensitivity": 100, "camera_inertia": true, "auto_start_new": false, "pause_on_blur": true, "show_all_hp": false},
@@ -83,17 +96,35 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 	var out := defaults()
 	if raw.get("graphics") is Dictionary:
 		var g: Dictionary = raw["graphics"]
+		var gd: Dictionary = out["graphics"]
 		if str(g.get("resolution", "")) in RESOLUTIONS:
-			out["graphics"]["resolution"] = str(g["resolution"])
+			gd["resolution"] = str(g["resolution"])
 		if str(g.get("display_mode", "")) in DISPLAY_MODES:
-			out["graphics"]["display_mode"] = str(g["display_mode"])
-		if str(g.get("quality", "")) in QUALITY_LEVELS:
-			out["graphics"]["quality"] = str(g["quality"])
+			gd["display_mode"] = str(g["display_mode"])
+		if g.has("vsync"):
+			gd["vsync"] = to_bool(g["vsync"], gd["vsync"])
+		if str(g.get("quality", "")) in QUALITY_LEVELS or str(g.get("quality", "")) == QUALITY_CUSTOM:
+			gd["quality"] = str(g["quality"])
 		var fps := int(g.get("fps_limit", -1))
 		if fps in FPS_LIMITS:
-			out["graphics"]["fps_limit"] = fps
+			gd["fps_limit"] = fps
 		if str(g.get("snow", "")) in SNOW_LEVELS:
-			out["graphics"]["snow"] = str(g["snow"])
+			gd["snow"] = str(g["snow"])
+		# Einzeloptionen: nur gültige Werte übernehmen, sonst Standard behalten.
+		var has_individual := g.has("aa") or g.has("scaling") or g.has("shadows") or g.has("ssao") or g.has("glow")
+		if g.has("aa") and str(g["aa"]) in AA_LEVELS:
+			gd["aa"] = str(g["aa"])
+		if g.has("scaling"):
+			gd["scaling"] = snap_scaling(float(g["scaling"]))
+		if g.has("shadows") and str(g["shadows"]) in SHADOW_LEVELS:
+			gd["shadows"] = str(g["shadows"])
+		if g.has("ssao"):
+			gd["ssao"] = to_bool(g["ssao"], gd["ssao"])
+		if g.has("glow"):
+			gd["glow"] = to_bool(g["glow"], gd["glow"])
+		# Alte Spielstände ohne Einzeloptionen: Voreinstellung der Qualitätsstufe übernehmen.
+		if not has_individual and gd["quality"] in QUALITY_LEVELS:
+			apply_quality_preset(gd, str(gd["quality"]))
 	if raw.get("sound") is Dictionary:
 		var snd: Dictionary = raw["sound"]
 		for key in ["master", "music", "effects"]:
@@ -168,10 +199,18 @@ func apply(next: Dictionary, save := true) -> void:
 ## Wendet die aktuellen Werte auf das laufende Spiel an.
 func apply_current() -> void:
 	Engine.max_fps = int(data["graphics"]["fps_limit"])
+	_apply_vsync()
 	_apply_window()
 	apply_sound_preview(data["sound"])
 	apply_keys(data["keys"])
 	changed.emit()
+
+
+func _apply_vsync() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var enabled := to_bool(data["graphics"].get("vsync", true))
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if enabled else DisplayServer.VSYNC_DISABLED)
 
 
 # --- Grafik -------------------------------------------------------------------
@@ -180,8 +219,66 @@ static func quality_preset(quality: String) -> Dictionary:
 	return QUALITY_PRESETS.get(quality, QUALITY_PRESETS["high"])
 
 
+## Runde 3D-Auflösung auf die nächste erlaubte Stufe.
+static func snap_scaling(value: float) -> float:
+	var best: float = SCALING_LEVELS[SCALING_LEVELS.size() - 1]
+	var best_dist := INF
+	for level in SCALING_LEVELS:
+		var dist := absf(level - value)
+		if dist < best_dist:
+			best_dist = dist
+			best = level
+	return best
+
+
+## Kopiert die Werte einer Voreinstellung in einen Grafik-Abschnitt.
+static func apply_quality_preset(graphics: Dictionary, quality: String) -> void:
+	if not QUALITY_PRESETS.has(quality):
+		return
+	var preset: Dictionary = QUALITY_PRESETS[quality]
+	graphics["quality"] = quality
+	graphics["aa"] = str(preset["aa"])
+	graphics["scaling"] = float(preset["scaling"])
+	graphics["shadows"] = str(preset["shadows"])
+	graphics["ssao"] = bool(preset["ssao"])
+	graphics["glow"] = bool(preset["glow"])
+
+
 static func snow_flake_count(snow: String, quality: String) -> int:
 	return int(round(float(SNOW_COUNTS.get(snow, 130)) * float(quality_preset(quality)["snow_factor"])))
+
+
+## Name der Voreinstellung, zu der die Einzeloptionen passen – sonst "custom".
+static func preset_matches(graphics: Dictionary) -> String:
+	for quality in QUALITY_LEVELS:
+		var preset: Dictionary = QUALITY_PRESETS[quality]
+		if str(graphics.get("aa", "")) == str(preset["aa"]) \
+				and is_equal_approx(float(graphics.get("scaling", 0.0)), float(preset["scaling"])) \
+				and str(graphics.get("shadows", "")) == str(preset["shadows"]) \
+				and to_bool(graphics.get("ssao", false)) == bool(preset["ssao"]) \
+				and to_bool(graphics.get("glow", true)) == bool(preset["glow"]):
+			return quality
+	return QUALITY_CUSTOM
+
+
+## Wirksame Grafikwerte: bei einer Voreinstellung deren Werte, bei "custom" die Einzeloptionen.
+static func effective_graphics(graphics: Dictionary) -> Dictionary:
+	var result := {
+		"aa": str(graphics.get("aa", "fxaa")),
+		"scaling": float(graphics.get("scaling", 1.0)),
+		"shadows": str(graphics.get("shadows", "high")),
+		"ssao": to_bool(graphics.get("ssao", false)),
+		"glow": to_bool(graphics.get("glow", true)),
+	}
+	var quality := str(graphics.get("quality", "high"))
+	if QUALITY_PRESETS.has(quality):
+		var preset: Dictionary = QUALITY_PRESETS[quality]
+		result["aa"] = str(preset["aa"])
+		result["scaling"] = float(preset["scaling"])
+		result["shadows"] = str(preset["shadows"])
+		result["ssao"] = bool(preset["ssao"])
+		result["glow"] = bool(preset["glow"])
+	return result
 
 
 static func resolution_size(resolution: String) -> Vector2i:

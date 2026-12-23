@@ -1,5 +1,6 @@
 class_name HothTerrain
 extends Node3D
+const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
 ## Hoth-Landschaft: Höhenfeld mit Schneewehen und Beckenrand, ferner Eisgebirgsring,
 ## Schneewehen (MultiMesh), Schneefelsen und Gletschergipfel aus Eissplittern.
 
@@ -190,8 +191,8 @@ func _build_mountain_ring() -> void:
 				y = lerpf(y, saddle_y, pass_mask * 0.95)
 			row_pts.append(Vector3(px, y, pz))
 			var bright := clampf(0.84 - (y / 95.0) * 0.16 + _drift_noise.get_noise_2d(px * 1.4, pz * 1.4) * 0.20, 0.55, 1.0)
-			var col := Color(0.62, 0.76, 0.93).lerp(Color(0.40, 0.55, 0.80), clampf(0.42 - y / 140.0, 0.0, 0.45))
-			col = col.lerp(Color(0.92, 0.96, 1.0), clampf((y - 18.0) / 52.0, 0.0, 1.0) * bright)
+			var col := Color(0.52, 0.66, 0.86).lerp(Color(0.34, 0.48, 0.74), clampf(0.42 - y / 140.0, 0.0, 0.45))
+			col = col.lerp(Color(0.76, 0.83, 0.92), clampf((y - 18.0) / 52.0, 0.0, 1.0) * bright)
 			row_cols.append(col)
 		pts.append(row_pts)
 		cols.append(row_cols)
@@ -222,12 +223,7 @@ func _build_mountain_ring() -> void:
 			# Flache Normale je Dreieck für die typische Facettenoptik der Eisberge.
 			HothGeometry.add_tri(st, p00, p10, p11, avg1, n1)
 			HothGeometry.add_tri(st, p00, p11, p01, avg2, n2)
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.9
-	material.metallic = 0.0
-	material.metallic_specular = 0.28
-	material.cull_mode = BaseMaterial3D.CULL_BACK
+	var material := SurfaceLibrary.create("mountain")
 	var mesh := HothGeometry.commit(st, material)
 	var mi := MeshInstance3D.new()
 	mi.name = "MountainRing"
@@ -245,14 +241,10 @@ func _build_drifts() -> void:
 	sphere.rings = 8
 	# Eigener, heller Schneewerkstoff: weiche Wölbung, Schattenseite leicht angehoben,
 	# damit sich die Verwehungen sanft in den Schnee einfügen.
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.9, 0.945, 0.995)
-	material.roughness = 1.0
-	material.metallic = 0.0
-	material.metallic_specular = 0.18
-	material.emission_enabled = true
-	material.emission = Color(0.36, 0.48, 0.66)
-	material.emission_energy_multiplier = 0.16
+	var material := SurfaceLibrary.create("snow", {
+		"base_color": Color(0.74, 0.82, 0.93), "detail_scale": 0.5, "bump_height": 0.03,
+		"self_light": 0.06, "sparkle": 0.35, "tint_variation": 0.10,
+	})
 	sphere.material = material
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -305,11 +297,7 @@ func _build_drifts() -> void:
 
 func _build_rocks() -> void:
 	_rng.seed = 55101
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.96
-	material.metallic = 0.0
-	material.metallic_specular = 0.22
+	var material := SurfaceLibrary.create("rock")
 	var mesh := HothGeometry.build_rock_mesh(0.37)
 	mesh.surface_set_material(0, material)
 	var mm := MultiMesh.new()

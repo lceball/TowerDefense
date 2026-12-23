@@ -236,6 +236,20 @@ func _configure_kind(kind: String) -> void:
 			debris = 24
 			debris_min = 3.8
 			debris_max = 8.8
+		"sabre":
+			size_k = 0.8
+			_outer_factor = 0.72
+			_inner_factor = 0.34
+			_ring_factor = 1.20
+			sparks = 28
+			spark_life = 0.38
+			spark_min = 3.4
+			spark_max = 8.8
+			embers = 6
+			smoke = 4
+			smoke_life = 0.75
+			smoke_push = 0.7
+			debris = 0
 		"boss":
 			size_k = 1.9
 			_outer_factor = 0.80

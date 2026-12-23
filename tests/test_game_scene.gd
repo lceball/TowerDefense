@@ -49,16 +49,15 @@ func _key_event(keycode: int) -> InputEventKey:
 	return event
 
 
-func _nearest_spot_to_spawn() -> BuildSpot:
-	var spawn := _game.map.get_spawn_position()
-	var best: BuildSpot = _game.map.build_spots[0]
-	var best_distance := INF
-	for spot in _game.map.build_spots:
-		var distance := spot.global_position.distance_to(spawn)
-		if distance < best_distance:
-			best_distance = distance
-			best = spot
-	return best
+## Freie Schneeflächen (x, z) mit genügend Abstand zueinander, zur Straße und zum Rand.
+const FREE_POINTS: Array[Vector2] = [
+	Vector2(-15.0, 2.0), Vector2(-12.0, 2.0), Vector2(-9.0, 2.0),
+	Vector2(-4.0, 0.0), Vector2(3.0, 1.0), Vector2(-3.0, 5.5),
+]
+
+
+func _nearest_free_to_spawn() -> Vector2:
+	return Vector2(-15.5, -1.75)
 
 
 func _wait_until_visible_gone(menu: MainMenu, max_ms: int = 900) -> void:
@@ -78,11 +77,11 @@ func test_starts_in_main_menu_with_hidden_hud_and_original_values() -> void:
 	check_eq(_game.wave_manager.current_wave, 0)
 	check_eq(Engine.time_scale, 1.0)
 	check_eq(_game.snow.get_flake_count(), 130, "Schneefall Normal = 130 Flocken")
-	check(_game.snow.visible)
+	check(not _game.snow.visible, "Im Weltraum-Hauptmenü fällt kein Schnee")
 	var texts := _game.main_menu.get_title_texts()
-	check_eq(texts["echo"], "ECHO")
-	check_eq(texts["base"], "BASE")
-	check_eq(texts["sub"], "SCHLACHT VON HOTH")
+	check_eq(texts["star"], "STAR")
+	check_eq(texts["fight"], "FIGHT")
+	check_eq(texts["sub"], "KAMPF UM DIE GALAXIS")
 	check(_game.main_menu.get_button("continue").disabled)
 	check_not_null(_game.main_menu.get_button("start"))
 	check_not_null(_game.main_menu.get_button("settings"))
@@ -97,16 +96,16 @@ func test_menu_scene_has_required_nodes_and_valid_path() -> void:
 	check_not_null(_game.map)
 	check_not_null(_game.map.path)
 	check(_game.map.path.curve.get_baked_length() > 40.0, "Gegnerpfad braucht nutzbare Länge")
-	check(_game.map.build_spots.size() >= 4, "Karte soll mehrere Bauplätze bieten")
-	for spot in _game.map.build_spots:
-		check(not spot.is_occupied(), "Bauplätze starten leer")
+	check(not _game.map.has_node("Spots"), "Karte hat keine festen Bauplätze mehr")
+	check(not ("build_spots" in _game.map), "Karte verwaltet keine Bauplätze mehr")
 	check_not_null(_game.camera)
 	check(_game.camera.current, "Kamera muss aktiv sein")
-	check(_game.camera.global_position.y > 5.0, "Kamera steht über der Szene")
+	check(_game.camera.global_position.y > 800.0, "Menü-Kamera steht im Weltraum")
 	var forward := -_game.camera.global_transform.basis.z
-	var to_center := (_game.map.global_position + Vector3(0.0, 1.0, 0.0) - _game.camera.global_position).normalized()
-	check(forward.dot(to_center) > 0.7, "Kamera blickt im Menü auf die Karte")
-	check(_game.camera.is_menu_pose(), "Im Hauptmenü fährt die Kamera die Panoramapose")
+	var to_space := (CameraRig.MENU_FOCUS - _game.camera.global_position).normalized()
+	check(forward.dot(to_space) > 0.9, "Kamera blickt im Menü auf die Raumschiffe")
+	check(_game.camera.is_menu_pose(), "Im Hauptmenü steht die Weltraum-Pose")
+	check(_game.get_space_backdrop() != null and _game.get_space_backdrop().visible, "Weltraum-Kulisse ist sichtbar")
 	check_not_null(_game.map.get_echo_base())
 	check_not_null(_game.map.get_star_destroyer())
 	check_not_null(_game.map.get_terrain())
@@ -119,6 +118,10 @@ func test_menu_scene_has_required_nodes_and_valid_path() -> void:
 
 func test_start_button_switches_to_gameplay_with_full_hud() -> void:
 	_game.main_menu.get_button("start").pressed.emit()
+	check(_game.is_in_menu(), "Start öffnet zuerst die Planetenauswahl")
+	check(_game.campaign_screen.is_open())
+	_game.campaign_screen.get_planet_card("hoth").pressed.emit()
+	_game.campaign_screen.get_map_card("echo_base").pressed.emit()
 	check(_game.is_playing())
 	check(_game.hud.visible)
 	check(_game.main_menu.is_closing(), "Hauptmenü blendet weich aus")
@@ -145,7 +148,7 @@ func test_start_button_switches_to_gameplay_with_full_hud() -> void:
 
 func test_build_cards_match_original_and_select_all_tower_types() -> void:
 	_begin_battle()
-	for type in ["blaster", "ion", "artillery"]:
+	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
 		var card := _game.hud.get_card(type)
 		var def := GameData.tower(type)
 		check_not_null(card)
@@ -153,87 +156,134 @@ func test_build_cards_match_original_and_select_all_tower_types() -> void:
 		check(has_text(card, "%d Credits" % int(def["cost"])))
 		check(has_text(card, str(def["desc"])))
 		check(has_text(card, "RW %d · Schaden %d" % [int(def["range"]), int(def["damage"])]))
-	check(has_text(_game.hud.get_card("blaster"), "1"))
-	check(has_text(_game.hud.get_card("ion"), "2"))
-	check(has_text(_game.hud.get_card("artillery"), "3"))
+	check(has_text(_game.hud.get_card("clone_trooper"), "1"))
+	check(has_text(_game.hud.get_card("clone_heavy"), "2"))
+	check(has_text(_game.hud.get_card("ahsoka"), "3"))
+	check(has_text(_game.hud.get_card("anakin"), "4"))
 
-	_game.hud.get_card("blaster").pressed.emit()
-	check_eq(_game.get_build_type(), "blaster")
-	check(_game.hud.is_card_selected("blaster"))
-	_game.hud.get_card("blaster").pressed.emit()
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check_eq(_game.get_build_type(), "clone_trooper")
+	check(_game.hud.is_card_selected("clone_trooper"))
+	_game.hud.get_card("clone_trooper").pressed.emit()
 	check_eq(_game.get_build_type(), "", "zweiter Klick hebt die Auswahl auf")
-	check(not _game.hud.is_card_selected("blaster"))
+	check(not _game.hud.is_card_selected("clone_trooper"))
 
-	_game.hud.get_card("ion").pressed.emit()
-	check_eq(_game.get_build_type(), "ion", "Ionenkanone ist baubar")
-	check(_game.hud.is_card_selected("ion"))
-	_game.hud.get_card("artillery").pressed.emit()
-	check_eq(_game.get_build_type(), "artillery", "Artillerie ist baubar")
-	check(_game.hud.is_card_selected("artillery"))
+	_game.hud.get_card("clone_heavy").pressed.emit()
+	check_eq(_game.get_build_type(), "clone_heavy", "Klon-Schwerer ist baubar")
+	check(_game.hud.is_card_selected("clone_heavy"))
+	_game.hud.get_card("ahsoka").pressed.emit()
+	check_eq(_game.get_build_type(), "ahsoka", "Ahsoka ist baubar")
+	check(_game.hud.is_card_selected("ahsoka"))
+	_game.hud.get_card("anakin").pressed.emit()
+	check_eq(_game.get_build_type(), "anakin", "Anakin ist baubar")
+	check(_game.hud.is_card_selected("anakin"))
 
 	_press_key(KEY_1)
-	check_eq(_game.get_build_type(), "blaster", "Taste 1 wählt den Blaster")
+	check_eq(_game.get_build_type(), "clone_trooper", "Taste 1 wählt den Klon-Soldaten")
+	_press_key(KEY_4)
+	check_eq(_game.get_build_type(), "anakin", "Taste 4 wählt Anakin")
 	_press_key(KEY_3)
-	check_eq(_game.get_build_type(), "artillery", "Taste 3 wählt die Artillerie")
+	check_eq(_game.get_build_type(), "ahsoka", "Taste 3 wählt Ahsoka")
 	_press_key(KEY_2)
-	check_eq(_game.get_build_type(), "ion", "Taste 2 wählt die Ionenkanone")
+	check_eq(_game.get_build_type(), "clone_heavy", "Taste 2 wählt den Klon-Schweren")
 	_press_key(KEY_ESCAPE)
 	check_eq(_game.get_build_type(), "", "Esc hebt die Bauauswahl auf")
 
 
-func test_building_blaster_costs_sixty_credits_and_respects_credits() -> void:
+func test_new_tower_types_build_with_their_costs_and_jedi_dock() -> void:
 	_begin_battle()
-	var spots := _game.map.build_spots
-	_game.select_spot(spots[0])
-	check(not _game.try_build_selected_tower(), "ohne gewählten Turmtyp wird nicht gebaut")
-	check(not spots[0].is_occupied())
+	_game.economy.earn(430)
+	var types := ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]
+	var points: Array[Vector2] = [FREE_POINTS[0], FREE_POINTS[1], FREE_POINTS[2], FREE_POINTS[3]]
+	var towers: Array[Tower] = []
+	for i in types.size():
+		_game.hud.get_card(types[i]).pressed.emit()
+		check(_game.place_tower_at(points[i], types[i]), "%s muss an freier Fläche baubar sein" % types[i])
+		var tower := _game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower
+		towers.append(tower)
+		check_eq(tower.get_type(), types[i])
+	check_eq(_game.economy.resources, 630 - 60 - 110 - 120 - 130, "Kosten 60 / 110 / 120 / 130")
+	check_eq(_game.hud.get_towers_value(), "4")
 
-	_game.hud.get_card("blaster").pressed.emit()
-	check(_game.try_build_selected_tower(), "Blaster muss auf freiem Platz gebaut werden")
-	check(spots[0].is_occupied())
-	check_not_null(spots[0].tower)
-	check_eq(_game.economy.resources, 140, "Blaster kostet 60 Credits")
+	var ahsoka := towers[2]
+	check_eq(str(ahsoka.stats["weapon_kind"]), "melee", "Ahsoka kämpft auf Stufe 1 nur im Nahkampf")
+	check(not bool(ahsoka.stats["sabre_throw"]))
+	_game.set_selected_tower(ahsoka)
+	var info := _game.hud.get_tower_info_text()
+	check(info.contains("Ahsoka Tano"))
+	check(info.contains("Nur Nahkampf mit Lichtschwert"))
+	check(info.contains("Schaden: 26 · RW: 78"))
+	check(info.contains("Verkauf: +72"))
+	var upgrade_button := _game.hud.get_upgrade_button()
+	check_eq(upgrade_button.text, "Upgrade: Lichtschwertwurf (140)")
+	upgrade_button.pressed.emit()
+	check_eq(ahsoka.get_level(), 2)
+	check_eq(str(ahsoka.stats["weapon_kind"]), "sabre", "Stufe 2 schaltet den Lichtschwertwurf frei")
+	check(bool(ahsoka.stats["sabre_throw"]))
+	check_eq(_game.hud.get_toast_text(), "Lichtschwertwurf – Stufe 2 erreicht!")
+	info = _game.hud.get_tower_info_text()
+	check(info.contains("Lichtschwertwurf freigeschaltet"))
+	check(info.contains("Schaden: 39 · RW: 165"))
+	check(info.contains("Fläche: 42"))
+	check(info.contains("Verkauf: +156"))
+
+
+func test_building_clone_trooper_costs_sixty_credits_and_respects_credits() -> void:
+	_begin_battle()
+	check(not _game.place_tower_at(FREE_POINTS[0], ""), "ohne gewählten Turmtyp wird nicht gebaut")
+	check_eq(_game.towers_root.get_child_count(), 0)
+
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check(_game.place_tower_at(FREE_POINTS[0], "clone_trooper"), "Klon-Soldat muss auf freier Schneefläche baubar sein")
+	check_eq(_game.towers_root.get_child_count(), 1)
+	check_eq(_game.economy.resources, 140, "Klon-Soldat kostet 60 Credits")
 	check_eq(_game.hud.get_credits_value(), "140")
 	check_eq(_game.hud.get_towers_value(), "1")
-	check_eq(_game.towers_root.get_child_count(), 1)
-	check_eq(_game.get_build_type(), "blaster", "bei genug Credits bleibt der Turmtyp gewählt")
+	check_eq(_game.get_build_type(), "clone_trooper", "bei genug Credits bleibt der Turmtyp gewählt")
 
-	_game.select_spot(spots[1])
-	check(_game.try_build_selected_tower())
-	_game.select_spot(spots[2])
-	check(_game.try_build_selected_tower())
+	check(_game.place_tower_at(FREE_POINTS[1], "clone_trooper"))
+	check(_game.place_tower_at(FREE_POINTS[2], "clone_trooper"))
 	check_eq(_game.economy.resources, 20)
 	check_eq(_game.hud.get_credits_value(), "20")
 	check_eq(_game.hud.get_towers_value(), "3")
 	check_eq(_game.get_build_type(), "", "unter 60 Credits wird die Auswahl wie im Original aufgehoben")
-	var blaster_card := _game.hud.get_card("blaster")
-	check(blaster_card.disabled, "Blaster-Karte ist bei 20 Credits deaktiviert")
-	check_almost_eq(blaster_card.modulate.a, 0.48)
-	check(_game.hud.get_card("ion").disabled)
-	check(_game.hud.get_card("artillery").disabled)
+	var trooper_card := _game.hud.get_card("clone_trooper")
+	check(trooper_card.disabled, "Klon-Soldat-Karte ist bei 20 Credits deaktiviert")
+	check_almost_eq(trooper_card.modulate.a, 0.48)
+	check(_game.hud.get_card("clone_heavy").disabled)
+	check(_game.hud.get_card("ahsoka").disabled)
+	check(_game.hud.get_card("anakin").disabled)
 
-	blaster_card.pressed.emit()
-	check_eq(_game.get_build_type(), "blaster", "Klick auf die Karte wählt trotz Warnung")
-	check_eq(_game.hud.get_toast_text(), "Nicht genug Credits für Blaster.")
-	_game.select_spot(spots[3])
-	check(not _game.try_build_selected_tower(), "Bau muss an fehlenden Credits scheitern")
-	check(not spots[3].is_occupied())
+	trooper_card.pressed.emit()
+	check_eq(_game.get_build_type(), "clone_trooper", "Klick auf die Karte wählt trotz Warnung")
+	check_eq(_game.hud.get_toast_text(), "Nicht genug Credits für Klon-Soldat.")
+	check(not _game.place_tower_at(FREE_POINTS[3], "clone_trooper"), "Bau muss an fehlenden Credits scheitern")
+	check_eq(_game.towers_root.get_child_count(), 3)
 	check_eq(_game.economy.resources, 20)
-	check_eq(_game.hud.get_toast_text(), "Nicht genug Credits für Blaster.")
+	check_eq(_game.hud.get_toast_text(), "Nicht genug Credits für Klon-Soldat.")
 
 
 func test_building_on_occupied_or_invalid_place_shows_original_toast() -> void:
 	_begin_battle()
-	var spot := _game.map.build_spots[0]
-	_game.hud.get_card("blaster").pressed.emit()
-	_game.select_spot(spot)
-	check(_game.try_build_selected_tower())
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check(_game.place_tower_at(FREE_POINTS[3], "clone_trooper"))
 	check_eq(_game.economy.resources, 140)
 
 	# Zweiter Bauversuch auf demselben Platz.
-	_game.select_spot(spot)
-	check(not _game.try_build_selected_tower())
+	check(not _game.place_tower_at(FREE_POINTS[3], "clone_trooper"))
 	check_eq(_game.hud.get_toast_text(), "Dort ist kein Platz zum Bauen.")
+	check_eq(_game.economy.resources, 140)
+
+	# Auf der Straße, außerhalb des Spielfelds und in Echo Base ist kein Bau erlaubt.
+	check(not _game.can_place_at(Vector2(0.0, 3.5)), "Straße ist gesperrt")
+	check(_game.placement_reason(Vector2(0.0, 3.5)) == PlacementRules.REASON_PATH)
+	check(not _game.can_place_at(Vector2(25.0, 0.0)), "Hintergrund ist gesperrt")
+	check(not _game.can_place_at(Vector2(15.0, 6.0)), "Echo Base ist gesperrt")
+	check(not _game.place_tower_at(Vector2(0.0, 3.5), "clone_trooper"))
+	check_eq(_game.hud.get_toast_text(), "Dort ist kein Platz zum Bauen.")
+	check(not _game.place_tower_at(Vector2(0.0, 3.6), "clone_trooper"), "zu nah an der Straße")
+	check(not _game.place_tower_at(Vector2(-17.3, 2.0), "clone_trooper"), "zu nah am Spielfeldrand")
+	check(not _game.place_tower_at(FREE_POINTS[3] + Vector2(0.6, 0.0), "clone_trooper"), "zu nah an einem anderen Turm")
 	check_eq(_game.economy.resources, 140)
 
 	# Klick ins Leere (Himmel) mit gewähltem Turmtyp.
@@ -243,29 +293,44 @@ func test_building_on_occupied_or_invalid_place_shows_original_toast() -> void:
 	check_eq(_game.economy.resources, 140)
 
 
-func test_clicking_spot_with_selected_type_builds_and_right_click_clears() -> void:
+func test_clicking_world_with_selected_type_builds_and_right_click_clears() -> void:
 	_begin_battle()
+	_game.camera.complete_transition()
 	await tree.physics_frame
 	await tree.physics_frame
-	var spot := _game.map.build_spots[0]
-	_game.hud.get_card("blaster").pressed.emit()
-	var screen_position := _game.camera.unproject_position(spot.global_position + Vector3(0.0, 0.3, 0.0))
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	var screen_position := _game.camera.unproject_position(Vector3(FREE_POINTS[0].x, 0.0, FREE_POINTS[0].y))
 	_game._handle_world_click(screen_position)
-	check(spot.is_occupied(), "Klick auf einen Bauplatz baut den gewählten Turm")
+	check_eq(_game.towers_root.get_child_count(), 1, "Klick auf freie Schneefläche baut den gewählten Turm")
+	var built := _game.towers_root.get_child(0) as Tower
+	check_not_null(built)
+	check_almost_eq(built.position.x, FREE_POINTS[0].x, 0.05)
+	check_almost_eq(built.position.z, FREE_POINTS[0].y, 0.05)
 	check_eq(_game.economy.resources, 140)
-	check_eq(_game.get_selected_spot(), spot)
 
+	# Klick ohne Turmtyp wählt den gebauten Turm aus.
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check_eq(_game.get_build_type(), "")
+	await tree.physics_frame
+	await tree.physics_frame
+	var tower_screen := _game.camera.unproject_position(built.global_position + Vector3(0.0, 1.4, 0.0))
+	_game._handle_world_click(tower_screen)
+	check_eq(_game.get_selected_tower(), built, "Klick auf den Turm wählt ihn aus")
+	check(built.is_selected())
+
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check_eq(_game.get_build_type(), "clone_trooper")
 	var right_click := InputEventMouseButton.new()
 	right_click.button_index = MOUSE_BUTTON_RIGHT
 	right_click.pressed = true
 	_game._unhandled_input(right_click)
 	check_eq(_game.get_build_type(), "", "Rechtsklick hebt die Bauauswahl auf")
-	check_null(_game.get_selected_spot(), "Rechtsklick hebt die Platzauswahl auf")
+	check_null(_game.get_selected_tower(), "Rechtsklick hebt die Turmauswahl auf")
 
-	# Ohne gewählten Turmtyp wählt ein Klick nur den Bauplatz aus.
-	_game._handle_world_click(_game.camera.unproject_position(_game.map.build_spots[1].global_position + Vector3(0.0, 0.3, 0.0)))
-	check_eq(_game.get_selected_spot(), _game.map.build_spots[1])
-	check(not _game.map.build_spots[1].is_occupied())
+	# Klick auf leere Schneefläche wählt nichts aus.
+	_game._handle_world_click(_game.camera.unproject_position(Vector3(FREE_POINTS[1].x, 0.0, FREE_POINTS[1].y)))
+	check_null(_game.get_selected_tower())
+	check_eq(_game.towers_root.get_child_count(), 1)
 
 
 # --- Wellen-Dock und Kampf ----------------------------------------------------
@@ -314,10 +379,9 @@ func test_wave_dock_flow_progress_and_enemies_counter() -> void:
 
 func test_tower_kills_enemy_and_grants_reward() -> void:
 	_begin_battle()
-	var spot := _nearest_spot_to_spawn()
-	_game.hud.get_card("blaster").pressed.emit()
-	_game.select_spot(spot)
-	check(_game.try_build_selected_tower(), "Turm in Spawnnähe muss baubar sein")
+	var point := _nearest_free_to_spawn()
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check(_game.place_tower_at(point, "clone_trooper"), "Turm in Spawnnähe muss baubar sein")
 	check_eq(_game.economy.resources, 140)
 	check_eq(_game.hud.get_towers_value(), "1")
 	_game.start_wave()
@@ -448,8 +512,8 @@ func test_help_popup_and_escape_order() -> void:
 	check(_game.hud.get_help_text().contains("Leertaste"))
 	check(_game.hud.get_help_text().contains("Esc"))
 
-	_game.hud.get_card("blaster").pressed.emit()
-	check_eq(_game.get_build_type(), "blaster")
+	_game.hud.get_card("clone_trooper").pressed.emit()
+	check_eq(_game.get_build_type(), "clone_trooper")
 	_press_key(KEY_ESCAPE)
 	check_eq(_game.get_build_type(), "", "Esc hebt zuerst die Bauauswahl auf")
 	check(_game.hud.is_help_visible(), "Hilfe bleibt dabei offen")
@@ -517,6 +581,8 @@ func test_settings_from_hud_pause_and_apply_graphics_live() -> void:
 	check_eq(_game.settings.data["graphics"]["fps_limit"], 30)
 	check_eq(Engine.max_fps, 30)
 	check_eq(_game.get_viewport().msaa_3d, Viewport.MSAA_DISABLED)
+	check_eq(_game.get_viewport().screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED, "Niedrig schaltet auch FXAA aus")
+	check_almost_eq(_game.get_viewport().scaling_3d_scale, 0.65, 0.001, "Niedrig rendert die 3D-Welt mit 65 %")
 	check(not _game.sun.shadow_enabled, "Niedrige Qualität schaltet Schatten aus")
 	check_eq(_game.snow.get_flake_count(), 72, "Normal (130) mal Faktor 0,55 bei niedriger Qualität")
 	check(_game.snow.visible)
@@ -531,7 +597,9 @@ func test_settings_from_hud_pause_and_apply_graphics_live() -> void:
 	f2.select(0)
 	f2.item_selected.emit(0)
 	panel.press_apply()
-	check_eq(_game.get_viewport().msaa_3d, Viewport.MSAA_4X)
+	check_eq(_game.get_viewport().msaa_3d, Viewport.MSAA_DISABLED, "Hoch nutzt FXAA statt MSAA")
+	check_eq(_game.get_viewport().screen_space_aa, Viewport.SCREEN_SPACE_AA_FXAA)
+	check_almost_eq(_game.get_viewport().scaling_3d_scale, 1.0, 0.001)
 	check(_game.sun.shadow_enabled)
 	check_eq(_game.snow.get_flake_count(), 130)
 	check_eq(Engine.max_fps, 0)
@@ -602,17 +670,17 @@ func test_new_key_binding_controls_build_selection() -> void:
 	_game.open_settings()
 	var panel := _game.settings_panel
 	panel.select_tab("keys")
-	panel.start_key_capture("blaster")
+	panel.start_key_capture("clone_trooper")
 	panel.press_key_for_capture(KEY_K)
-	check_eq(panel.get_draft()["keys"]["blaster"], KEY_K)
+	check_eq(panel.get_draft()["keys"]["clone_trooper"], KEY_K)
 	panel.press_apply()
-	check(_game.hud.get_card("blaster").tooltip_text.ends_with("Taste K"), "HUD zeigt die neue Taste")
-	check(has_text(_game.hud.get_card("blaster"), "K"))
+	check(_game.hud.get_card("clone_trooper").tooltip_text.ends_with("Taste K"), "HUD zeigt die neue Taste")
+	check(has_text(_game.hud.get_card("clone_trooper"), "K"))
 	_press_key(KEY_1)
 	check_eq(_game.get_build_type(), "", "alte Taste 1 ist nicht mehr belegt")
 	_press_key(KEY_K)
-	check_eq(_game.get_build_type(), "blaster", "neue Taste K wählt den Blaster")
-	check_eq((InputMap.action_get_events("eb_blaster")[0] as InputEventKey).keycode, KEY_K)
+	check_eq(_game.get_build_type(), "clone_trooper", "neue Taste K wählt den Klon-Soldaten")
+	check_eq((InputMap.action_get_events("eb_clone_trooper")[0] as InputEventKey).keycode, KEY_K)
 
 
 func test_focus_loss_pauses_and_resumes_when_enabled() -> void:
@@ -729,8 +797,7 @@ func test_defeat_overlay_new_battle_and_return_to_menu() -> void:
 	check_eq(_game.hud.get_wave_button().text, "Welle 1 starten")
 	check(not _game.hud.get_wave_button().disabled)
 	check_eq(_game.hud.get_phase_badge_text(), "Bereit · Nächste Welle 1: Aufklärung")
-	for spot in _game.map.build_spots:
-		check(not spot.is_occupied(), "Bauplätze sind nach Neustart frei")
+	check(_game.can_place_at(FREE_POINTS[0]), "Fläche ist nach Neustart wieder frei bebaubar")
 	check_eq(Engine.time_scale, 1.0)
 
 	# Zweite Niederlage: über das Overlay zurück ins Hauptmenü.

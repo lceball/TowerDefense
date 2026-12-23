@@ -68,7 +68,8 @@ func _init() -> void:
 
 
 ## Spielt einen Treffer an pos ab. ion = true für cyanfarbene Ionenenergie.
-func play(pos: Vector3, ion: bool = false, size: float = 1.0) -> void:
+## color_override mit Alpha > 0 ersetzt die Farbe (z. B. für Lichtschwerttreffer).
+func play(pos: Vector3, ion: bool = false, size: float = 1.0, color_override: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	global_position = pos
 	_ion = ion
 	_size = clampf(size, 0.6, 2.2)
@@ -76,6 +77,8 @@ func play(pos: Vector3, ion: bool = false, size: float = 1.0) -> void:
 	_active = true
 	visible = true
 	var col := Color(0.345, 0.780, 1.0) if ion else Color(1.0, 0.890, 0.478)
+	if color_override.a > 0.0:
+		col = color_override
 	_flash_mat.albedo_color = Color(col.r, col.g, col.b, 0.95)
 	_ring_mat.albedo_color = Color(col.r, col.g, col.b, 0.9)
 	_sparks.color_ramp = FXUtil.gradient([

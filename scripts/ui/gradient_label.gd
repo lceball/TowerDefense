@@ -11,15 +11,21 @@ uniform vec4 color_bottom : source_color = vec4(0.525, 0.725, 0.886, 1.0);
 uniform float mid_stop = 0.48;
 uniform float ink_top = 0.0;
 uniform float gradient_height = 120.0;
-varying float local_y;
+varying vec2 local_pos;
 void vertex() {
-	local_y = VERTEX.y;
+	local_pos = VERTEX.xy;
 }
 void fragment() {
-	float t = clamp((local_y - ink_top) / max(gradient_height, 1.0), 0.0, 1.0);
+	float t = clamp((local_pos.y - ink_top) / max(gradient_height, 1.0), 0.0, 1.0);
 	vec3 grad = t < mid_stop
 		? mix(color_top.rgb, color_mid.rgb, t / mid_stop)
 		: mix(color_mid.rgb, color_bottom.rgb, (t - mid_stop) / max(1.0 - mid_stop, 0.001));
+	// Langsamer Glanz, der schraeg ueber die Schrift wandert.
+	float wave = fract(local_pos.x * 0.003 + local_pos.y * 0.007 - TIME * 0.16);
+	float sweep = smoothstep(0.54, 0.62, wave) * (1.0 - smoothstep(0.62, 0.70, wave));
+	grad += vec3(0.55, 0.72, 0.92) * sweep * 0.35;
+	// Dezentes Atmen der Helligkeit.
+	grad *= 0.96 + 0.04 * sin(TIME * 1.3);
 	COLOR.rgb = grad;
 }
 """

@@ -1,5 +1,6 @@
 class_name SkySpeeder
 extends Node3D
+const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
 ## Snowspeeder, der weit über Hoth seine Runde dreht (Atmosphäre, keine Spielmechanik).
 
 @export var orbit_center := Vector3(0.0, 0.0, -14.0)
@@ -24,14 +25,14 @@ func _process(delta: float) -> void:
 	_update_pose()
 
 
-func _mat(color: Color, metallic: float = 0.15, roughness: float = 0.55) -> StandardMaterial3D:
+func _mat(color: Color, metallic: float = 0.15, roughness: float = 0.55) -> ShaderMaterial:
 	var key := "%s_%.2f_%.2f" % [color.to_html(), metallic, roughness]
 	if _materials.has(key):
-		return _materials[key] as StandardMaterial3D
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.metallic = metallic
-	m.roughness = roughness
+		return _materials[key] as ShaderMaterial
+	var m := SurfaceLibrary.colored("speeder", color, {
+		"metallic_base": clampf(metallic, 0.1, 0.9), "roughness_base": roughness,
+		"panel_seed": float(abs(hash(key)) % 7) * 0.31,
+	})
 	_materials[key] = m
 	return m
 

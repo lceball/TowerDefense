@@ -253,8 +253,8 @@ func _fill_content(keys: Dictionary) -> void:
 	# Gegner
 	var enemies := _section("Gegner", "⌖", UIStyle.WARNING)
 	var enemy_info := {
-		"stormtrooper": ["Standard", "Viele, aber schwach. Der Blaster ist ihr bester Konter."],
-		"atSt": ["Gepanzert", "Schneller Läufer mit Panzerung. Die Ionenkanone bremst ihn, Artillerie trifft hart."],
+		"stormtrooper": ["Standard", "Viele, aber schwach. Klon-Soldaten sind ihr bester Konter."],
+		"atSt": ["Gepanzert", "Schneller Läufer mit Panzerung. Der Klon-Schwere bremst ihn, Lichtschwertwürfe treffen hart."],
 		"atAt": ["Boss · Welle 10", "3600 Leben und schwere Panzerung. Er erreicht das Tor: Die Schlacht ist verloren."],
 	}
 	for etype in GameData.ENEMY_ORDER:
@@ -301,9 +301,9 @@ func _fill_content(keys: Dictionary) -> void:
 	# Tipps
 	var tips := _section("Tipps für die Verteidigung", "★", UIStyle.SUCCESS_BRIGHT)
 	for tip in [
-		"Blaster an die Kurven stellen: Dort laufen Gegner am längsten durch ihre Reichweite.",
-		"Ionenkanonen bremsen gepanzerte Ziele und erhöhen den Schaden gegen sie – ideal vor Artillerie.",
-		"Artillerie trifft Flächen, aber nicht innerhalb ihrer Mindestreichweite.",
+		"Klon-Soldaten an die Kurven stellen: Dort laufen Gegner am längsten durch ihre Reichweite.",
+		"Klon-Schwere bremsen gepanzerte Ziele und erhöhen den Schaden gegen sie.",
+		"Jedi kämpfen zuerst nur im Nahkampf – ab Stufe 2 werfen sie ihr Lichtschwert mit Flächenschaden.",
 		"Autostart und Tempo (1× bis 4×) steuerst du im Wellen-Dock oben rechts.",
 		"Mit dem Knopf „Ⅱ“ oben links öffnest du jederzeit das Pausenmenü.",
 	]:

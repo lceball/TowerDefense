@@ -91,11 +91,19 @@ func play_artillery_explosion(pos: Vector3, splash_radius: float) -> void:
 	_update_processing()
 
 
-func play_hit(pos: Vector3, ion: bool = false, size: float = 1.0) -> void:
+## Einschlag eines geworfenen Lichtschwerts: kurzer Leuchtblitz im Flächenschadenradius,
+## ohne Brandfleck (die Klinge verbrennt den Schnee nicht wie eine Granate).
+func play_sabre_explosion(pos: Vector3, splash_radius: float, color: Color) -> void:
+	_ensure_built()
+	_spawn_explosion(pos, maxf(splash_radius, 0.6), color, "sabre", 0.32, 0.85)
+	_update_processing()
+
+
+func play_hit(pos: Vector3, ion: bool = false, size: float = 1.0, color: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	_ensure_built()
 	var hit := _hits[_hit_cursor]
 	_hit_cursor = (_hit_cursor + 1) % _hits.size()
-	hit.play(pos, ion, size)
+	hit.play(pos, ion, size, color)
 	_last_hit = hit
 	hits_played += 1
 	_update_processing()

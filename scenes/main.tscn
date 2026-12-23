@@ -39,7 +39,7 @@ sky_mode = 1
 [node name="Camera" type="Camera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0.667, 0.745, 0, -0.745, 0.667, 0, 25, 22.8)
 fov = 38.0
-near = 0.15
+near = 1.0
 far = 2400.0
 script = ExtResource("3_camera")
 

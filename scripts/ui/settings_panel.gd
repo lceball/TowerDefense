@@ -1,17 +1,21 @@
 class_name SettingsPanel
 extends CanvasLayer
-## Einstellungsfenster im Design des alten Spiels (930 x 770, Tabs links, Inhalt rechts,
-## Fußleiste mit Standardwerte / Abbrechen / Übernehmen). Arbeitet mit einem Entwurf:
-## Sound-Regler wirken sofort zur Vorschau, "Übernehmen" meldet den Entwurf an Game,
-## "Abbrechen" verwirft ihn. Die Tastenaufnahme nutzt dieselben Regeln wie das Original.
+## Einstellungsfenster im Design des alten Spiels (Tabs links, Inhalt rechts, Fußleiste
+## mit Standardwerte / Abbrechen / Übernehmen). Arbeitet mit einem Entwurf: Sound-Regler
+## wirken sofort zur Vorschau, "Übernehmen" meldet den Entwurf an Game, "Abbrechen"
+## verwirft ihn. Die Tastenaufnahme nutzt dieselben Regeln wie das Original.
+##
+## Grafik: Voreinstellungen (Hoch / Mittel / Niedrig) setzen Kantenglättung, 3D-Auflösung,
+## Schatten, Umgebungsverdeckung und Leuchteffekte. Sobald eine Einzeloption abweicht,
+## steht die Qualität auf "Benutzerdefiniert"; die Einzeloptionen bleiben dann wirksam.
 
 signal applied(next: Dictionary)
 signal cancelled
 signal return_to_menu_requested
 
-const PANEL_W := 930.0
-const PANEL_H := 770.0
-const TABS_WIDTH := 204.0
+const PANEL_W := 980.0
+const PANEL_H := 820.0
+const TABS_WIDTH := 208.0
 
 const TABS := [
 	{"id": "graphics", "icon": "◐", "label": "Grafik"},
@@ -26,17 +30,30 @@ const OPTION_SETS := {
 		"values": ["1280x720", "1360x860", "1440x900", "1600x900", "1920x1080", "2560x1440"],
 	},
 	"display_mode": {"labels": ["Fenster", "Randloses Fenster", "Vollbild"], "values": ["window", "borderless", "full"]},
-	"quality": {"labels": ["Hoch", "Mittel", "Niedrig"], "values": ["high", "medium", "low"]},
+	"quality": {"labels": ["Hoch", "Mittel", "Niedrig", "Benutzerdefiniert"], "values": ["high", "medium", "low", "custom"]},
+	"aa": {"labels": ["Aus", "FXAA", "MSAA 2×", "MSAA 4×"], "values": ["off", "fxaa", "msaa2", "msaa4"]},
+	"scaling": {"labels": ["50 %", "65 %", "80 %", "100 %"], "values": [0.5, 0.65, 0.8, 1.0]},
+	"shadows": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch"], "values": ["off", "low", "medium", "high"]},
 	"fps_limit": {"labels": ["Unbegrenzt", "120 fps", "60 fps", "30 fps"], "values": [0, 120, 60, 30]},
 	"snow": {"labels": ["Aus", "Wenig", "Normal", "Viel"], "values": ["off", "low", "normal", "high"]},
 }
 
 const SWITCH_SECTION := {
+	"vsync": "graphics",
+	"ssao": "graphics",
+	"glow": "graphics",
 	"mute": "sound",
 	"camera_inertia": "gameplay",
 	"auto_start_new": "gameplay",
 	"pause_on_blur": "gameplay",
 	"show_all_hp": "gameplay",
+}
+
+const QUALITY_HINTS := {
+	"high": "Hoch: volle 3D-Auflösung, FXAA, weiche Schatten in vier Stufen, Schnee in voller Menge. Umgebungsverdeckung bleibt aus, damit die Bildrate hoch bleibt – bei Bedarf unten einschalten.",
+	"medium": "Mittel: 80 % 3D-Auflösung, FXAA, Schatten in zwei Stufen, etwas weniger Schnee. Guter Kompromiss für schwächere Grafikkarten.",
+	"low": "Niedrig: 65 % 3D-Auflösung, keine Kantenglättung, keine Schatten, weniger Schnee. Schnellste Einstellung.",
+	"custom": "Benutzerdefiniert: eigene Mischung aus Kantenglättung, 3D-Auflösung, Schatten und Effekten. Eine Voreinstellung oben setzt alles zurück.",
 }
 
 const MSG_RETURN_CONFIRM := "Die laufende Schlacht geht verloren und wird nicht gespeichert. Zum Hauptmenü zurückkehren?"
@@ -64,6 +81,7 @@ var _tab_panes: Dictionary = {}
 var _selects: Dictionary = {}
 var _sliders: Dictionary = {}
 var _switches: Dictionary = {}
+var _quality_hint: Label
 
 var _key_buttons: Dictionary = {}
 var _conflict_label: Label
@@ -87,6 +105,12 @@ func open(settings: GameSettings, from_menu: bool, in_game: bool) -> void:
 		return
 	_settings = settings
 	_draft = settings.data.duplicate(true)
+	# Beim Öffnen mit einer Voreinstellung: Einzeloptionen auf deren Werte bringen.
+	var draft_quality := str(_draft["graphics"].get("quality", "high"))
+	if GameSettings.QUALITY_PRESETS.has(draft_quality):
+		GameSettings.apply_quality_preset(_draft["graphics"], draft_quality)
+	elif draft_quality != GameSettings.QUALITY_CUSTOM:
+		_draft["graphics"]["quality"] = GameSettings.preset_matches(_draft["graphics"])
 	_from_menu = from_menu
 	_capturing_action = ""
 	_context_label.text = "Hauptmenü" if from_menu else "Laufende Schlacht · pausiert"
@@ -154,6 +178,10 @@ func get_notice_text() -> String:
 
 func get_conflict_text() -> String:
 	return _conflict_label.text
+
+
+func get_quality_hint_text() -> String:
+	return _quality_hint.text if _quality_hint != null else ""
 
 
 func is_return_box_visible() -> bool:
@@ -287,20 +315,20 @@ func _build() -> void:
 
 	# Kopf
 	var head_margin := MarginContainer.new()
-	head_margin.add_theme_constant_override("margin_left", 20)
+	head_margin.add_theme_constant_override("margin_left", 22)
 	head_margin.add_theme_constant_override("margin_right", 20)
-	head_margin.add_theme_constant_override("margin_top", 15)
-	head_margin.add_theme_constant_override("margin_bottom", 13)
+	head_margin.add_theme_constant_override("margin_top", 16)
+	head_margin.add_theme_constant_override("margin_bottom", 14)
 	panel_col.add_child(head_margin)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 16)
 	head_margin.add_child(head)
 	var head_badge := PanelContainer.new()
-	head_badge.custom_minimum_size = Vector2(36, 36)
+	head_badge.custom_minimum_size = Vector2(38, 38)
 	head_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head_badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WAVE, 11.0))
-	var head_glyph := UIStyle.label("⚙", 16, UIStyle.WAVE, 600)
+	var head_glyph := UIStyle.label("⚙", 17, UIStyle.WAVE, 600)
 	head_glyph.add_theme_font_override("font", UIStyle.icon_font(600))
 	head_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	head_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -312,7 +340,7 @@ func _build() -> void:
 	title_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(title_col)
 	title_col.add_child(UIStyle.eyebrow("Konfiguration"))
-	title_col.add_child(UIStyle.label("Einstellungen", 21, UIStyle.TEXT_BRIGHT, 600, false, false, 0.2))
+	title_col.add_child(UIStyle.label("Einstellungen", 22, UIStyle.TEXT_BRIGHT, 600, false, false, 0.2))
 	_context_label = UIStyle.label("Hauptmenü", 11, UIStyle.MUTED, 400, false, false, 0.45)
 	_context_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_context_label)
@@ -350,10 +378,10 @@ func _build() -> void:
 	body.add_child(_scroll)
 	var content_margin := MarginContainer.new()
 	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_margin.add_theme_constant_override("margin_left", 22)
-	content_margin.add_theme_constant_override("margin_right", 22)
-	content_margin.add_theme_constant_override("margin_top", 18)
-	content_margin.add_theme_constant_override("margin_bottom", 22)
+	content_margin.add_theme_constant_override("margin_left", 24)
+	content_margin.add_theme_constant_override("margin_right", 24)
+	content_margin.add_theme_constant_override("margin_top", 16)
+	content_margin.add_theme_constant_override("margin_bottom", 24)
 	_scroll.add_child(content_margin)
 	var panes_root := VBoxContainer.new()
 	panes_root.add_theme_constant_override("separation", 0)
@@ -400,21 +428,52 @@ func _build() -> void:
 func _build_graphics_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("graphics")
 	parent.add_child(pane)
-	pane.add_child(_make_intro("Darstellung und Leistung. Auflösung und Darstellungsmodus werden direkt vom Spielfenster übernommen."))
+	pane.add_child(_make_intro("Darstellung und Leistung. Änderungen wirken nach „Übernehmen“ sofort. Die Qualitätsstufe setzt die Einzeloptionen; weicht eine Option ab, steht die Stufe auf „Benutzerdefiniert“."))
+
+	_add_section(pane, "Anzeige")
 	_add_option_row(pane, "resolution", "Auflösung", "Fenstergröße im Fenster- und randlosen Modus.")
 	_add_option_row(pane, "display_mode", "Darstellungsmodus", "Fenster, randloses Fenster oder Vollbild.")
-	_add_option_row(pane, "quality", "Grafikqualität", "Hoch: volle Details und Auflösung. Mittel und Niedrig reduzieren Details, Schnee und Pixeldichte.")
-	_add_option_row(pane, "fps_limit", "Bildrate", "Obergrenze der Bilder pro Sekunde.")
-	_add_option_row(pane, "snow", "Schneefall", "Menge der Schneeflocken vor der Szene.")
+	_add_switch_row(pane, "vsync", "V-Sync", "Gleicht die Bildrate an den Bildschirm an. Verhindert Bildrisse, kann Eingaben aber leicht verzögern.")
+	_add_option_row(pane, "fps_limit", "Bildrate", "Obergrenze der Bilder pro Sekunde. „Unbegrenzt“ überlässt die Bildrate dem Bildschirm bzw. V-Sync.")
+
+	_add_section(pane, "Qualität und Leistung")
+	_add_option_row(pane, "quality", "Grafikqualität", "Voreinstellung für Kantenglättung, 3D-Auflösung, Schatten und Effekte.")
+	_add_quality_hint(pane)
+	_add_option_row(pane, "aa", "Kantenglättung", "Glättet Kanten. FXAA kostet fast keine Leistung, MSAA braucht deutlich mehr.")
+	_add_option_row(pane, "scaling", "3D-Auflösung", "Interne Auflösung der 3D-Welt. Niedrigere Werte bringen viel Bildrate, das Bild wird weicher.")
+	_add_option_row(pane, "shadows", "Schatten", "Weite und Stufenzahl der Sonnenschatten. „Aus“ spart am meisten Leistung.")
+	_add_switch_row(pane, "ssao", "Umgebungsverdeckung (SSAO)", "Weiche Kontaktschatten in Ecken und Ritzen. Kostet spürbar Leistung.")
+	_add_switch_row(pane, "glow", "Leuchteffekte (Glow)", "Weicher Schein um helle Lichter und Triebwerke. Kostet kaum Leistung.")
+
+	_add_section(pane, "Atmosphäre")
+	_add_option_row(pane, "snow", "Schneefall", "Menge der Schneeflocken vor der Szene und der treibenden Flocken in 3D.")
+
+
+func _add_quality_hint(pane: VBoxContainer) -> void:
+	_quality_hint = UIStyle.label("", 12, UIStyle.TEXT_SOFT)
+	_quality_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_quality_hint.add_theme_constant_override("line_spacing", 2)
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 8.0), 12, 9, 12, 9))
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_quality_hint)
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_top", 4)
+	pad.add_theme_constant_override("margin_bottom", 10)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_child(box)
+	pane.add_child(pad)
 
 
 func _build_sound_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("sound")
 	parent.add_child(pane)
 	pane.add_child(_make_intro("Alle Klänge werden live erzeugt. Die Regler wirken sofort zur Vorschau; „Übernehmen“ speichert sie, „Abbrechen“ stellt die alten Werte wieder her."))
+	_add_section(pane, "Lautstärke")
 	_add_slider_row(pane, "master", "Gesamtlautstärke", "Wirkung auf Musik und Effekte zusammen.", 0.0, 100.0, 1.0, "%", "sound")
 	_add_slider_row(pane, "music", "Musiklautstärke", "Ruhige Eiswüsten-Musik im Hintergrund.", 0.0, 100.0, 1.0, "%", "sound")
 	_add_slider_row(pane, "effects", "Effektlautstärke", "Türme, Explosionen, Wellen und Bedienung.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_section(pane, "Ausgabe")
 	_add_switch_row(pane, "mute", "Ton stumm schalten", "Schaltet Musik und Effekte aus (Taste M).")
 
 
@@ -422,6 +481,7 @@ func _build_keys_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("keys")
 	parent.add_child(pane)
 	pane.add_child(_make_intro("Klicke auf die Taste eines Befehls und drücke dann die neue Taste. Esc bricht die Aufnahme ab. Pfeiltasten bleiben zusätzlich für die Kamera belegt. Belegte Tasten werden nicht doppelt vergeben."))
+	_add_section(pane, "Befehle")
 	var key_list := VBoxContainer.new()
 	key_list.add_theme_constant_override("separation", 0)
 	pane.add_child(key_list)
@@ -450,8 +510,10 @@ func _build_gameplay_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("gameplay")
 	parent.add_child(pane)
 	pane.add_child(_make_intro("Kamera, Komfort und Spielverhalten."))
+	_add_section(pane, "Kamera")
 	_add_slider_row(pane, "camera_sensitivity", "Kamera-Empfindlichkeit", "Geschwindigkeit beim Drehen und Kippen mit Maus oder Tasten.", 40.0, 180.0, 5.0, "%", "gameplay")
 	_add_switch_row(pane, "camera_inertia", "Kamera-Trägheit", "Die Kamera läuft nach dem Ziehen kurz weich nach.")
+	_add_section(pane, "Spielablauf")
 	_add_switch_row(pane, "auto_start_new", "Autostart für neue Partien", "Startet die nächste Welle in neuen Spielen automatisch nach kurzer Pause.")
 	_add_switch_row(pane, "pause_on_blur", "Pause bei Fokusverlust", "Pausiert das Spiel, wenn das Fenster in den Hintergrund gerät.")
 	_add_switch_row(pane, "show_all_hp", "Lebensbalken immer anzeigen", "Zeigt auch bei unverletzten Gegnern einen Lebensbalken.")
@@ -506,6 +568,31 @@ func _make_intro(text: String) -> MarginContainer:
 	return margin
 
 
+## Abschnitts-Überschrift mit Farbbalken und Trennlinie.
+func _add_section(pane: VBoxContainer, title: String) -> void:
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_top", 18)
+	pad.add_theme_constant_override("margin_bottom", 6)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pane.add_child(pad)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 9)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_child(row)
+	var accent := ColorRect.new()
+	accent.color = UIStyle.WAVE
+	accent.custom_minimum_size = Vector2(3, 11)
+	accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(accent)
+	var head := UIStyle.label(title.to_upper(), 11, UIStyle.EYEBROW, 700, false, false, 1.1)
+	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(head)
+	var line := _make_divider(UIStyle.DIVIDER)
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(line)
+
+
 func _add_option_row(pane: VBoxContainer, key: String, title: String, desc: String) -> void:
 	var set_def: Dictionary = OPTION_SETS[key]
 	var select := _make_select(set_def["labels"], set_def["values"])
@@ -541,8 +628,8 @@ func _add_switch_row(pane: VBoxContainer, key: String, title: String, desc: Stri
 
 func _add_row(pane: VBoxContainer, title: String, desc: String, control: Control) -> void:
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_top", 11)
-	pad.add_theme_constant_override("margin_bottom", 11)
+	pad.add_theme_constant_override("margin_top", 9)
+	pad.add_theme_constant_override("margin_bottom", 9)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pane.add_child(pad)
 	var row := HBoxContainer.new()
@@ -566,7 +653,7 @@ func _add_row(pane: VBoxContainer, title: String, desc: String, control: Control
 
 func _make_select(labels: Array, values: Array) -> OptionButton:
 	var select := OptionButton.new()
-	select.custom_minimum_size = Vector2(190, 0)
+	select.custom_minimum_size = Vector2(200, 0)
 	select.focus_mode = Control.FOCUS_ALL
 	select.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	UIStyle.apply_button(select,
@@ -609,7 +696,7 @@ func _make_slider(min_value: float, max_value: float, step: float) -> HSlider:
 func _make_tab_button(id: String, icon_glyph: String, label_text: String) -> Button:
 	var button := Button.new()
 	button.name = "Tab_" + id
-	button.custom_minimum_size = Vector2(0, 40)
+	button.custom_minimum_size = Vector2(0, 42)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
 	button.pressed.connect(func() -> void: select_tab(id))
@@ -791,7 +878,28 @@ func _fill_ui() -> void:
 	for key in _switches:
 		var section: String = SWITCH_SECTION.get(key, "gameplay")
 		_switches[key].set_pressed_no_signal(_draft[section].get(key, false) == true, true)
+	_update_quality_hint()
 	_update_key_buttons()
+
+
+## Überträgt die Grafikwerte des Entwurfs in die Grafik-Bedienelemente (ohne Signale).
+func _sync_graphics_controls() -> void:
+	var graphics: Dictionary = _draft["graphics"]
+	for key in _selects:
+		var control: OptionButton = _selects[key]["control"]
+		var values: Array = _selects[key]["values"]
+		control.selected = maxi(0, values.find(graphics.get(key)))
+	for key in _switches:
+		if SWITCH_SECTION.get(key, "") == "graphics":
+			_switches[key].set_pressed_no_signal(graphics.get(key, false) == true, true)
+	_update_quality_hint()
+
+
+func _update_quality_hint() -> void:
+	if _quality_hint == null:
+		return
+	var quality := str(_draft["graphics"].get("quality", "high"))
+	_quality_hint.text = str(QUALITY_HINTS.get(quality, QUALITY_HINTS["custom"]))
 
 
 func _pull_draft_from_controls() -> void:
@@ -837,8 +945,15 @@ func _set_conflict(text: String, warn: bool) -> void:
 	_conflict_label.add_theme_color_override("font_color", UIStyle.WARNING if warn else UIStyle.SET_DESC)
 
 
-func _on_select_changed(_index: int, _key: String) -> void:
+func _on_select_changed(_index: int, key: String) -> void:
 	_pull_draft_from_controls()
+	if key == "quality":
+		var picked := str(_draft["graphics"]["quality"])
+		if picked != GameSettings.QUALITY_CUSTOM:
+			GameSettings.apply_quality_preset(_draft["graphics"], picked)
+	else:
+		_draft["graphics"]["quality"] = GameSettings.preset_matches(_draft["graphics"])
+	_sync_graphics_controls()
 	_mark_dirty()
 
 
@@ -857,6 +972,9 @@ func _on_gameplay_slider_changed(_value: float, key: String) -> void:
 
 func _on_switch_toggled(_pressed: bool, key: String) -> void:
 	_pull_draft_from_controls()
+	if SWITCH_SECTION.get(key, "") == "graphics":
+		_draft["graphics"]["quality"] = GameSettings.preset_matches(_draft["graphics"])
+		_sync_graphics_controls()
 	if key == "mute":
 		_preview_sound()
 	_mark_dirty()

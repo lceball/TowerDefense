@@ -131,7 +131,8 @@ func test_pause_button_opens_pause_menu_and_resume_continues() -> void:
 	_begin_battle()
 	var pause_button := _game.hud.get_icon_button("pause")
 	check_not_null(pause_button)
-	check_eq(pause_button.tooltip_text, "Pausenmenü")
+	check_eq(pause_button.tooltip_text, "Pausenmenü (Einstellungen, Neustart, Beenden)")
+	check(_game.hud.get_icon_button("settings") == null, "kein Einstellungsrad mehr im HUD")
 	check(not _game.is_pause_menu_open())
 	_game.hud.get_speed_button(2).pressed.emit()
 	check_almost_eq(Engine.time_scale, 2.0, 0.0001)
@@ -141,6 +142,8 @@ func test_pause_button_opens_pause_menu_and_resume_continues() -> void:
 	check_almost_eq(Engine.time_scale, 0.0, 0.0001)
 	check(not _game.hud.is_pause_badge_visible(), "Im Pausenmenü ist das Pausen-Badge nicht doppelt sichtbar")
 	check_not_null(_game.pause_menu.get_button("resume"))
+	check_not_null(_game.pause_menu.get_button("quit"), "Pausenmenü bietet Spiel verlassen")
+	check(_game.pause_menu.quit_pressed.get_connections().size() > 0, "Spiel verlassen ist mit dem geordneten Beenden verbunden")
 	# Esc im Pausenmenü setzt fort.
 	_game.pause_menu._input(_key(KEY_ESCAPE))
 	check(not _game.is_pause_menu_open())
@@ -202,11 +205,19 @@ func test_pause_menu_new_game_and_main_menu_buttons() -> void:
 func test_clicks_on_hud_never_build_or_select_in_the_world() -> void:
 	_begin_battle()
 	_game.economy.earn(500)
-	var stats_rect: Rect2 = _game.hud.get_blocker_rects()[0]
-	var card_rect: Rect2 = _game.hud.get_card("clone_trooper").get_global_rect()
+	var hud := _game.hud
+	hud._open_backpack(true)
+	await tree.process_frame
+	await tree.process_frame
+	var stats_rect: Rect2 = hud.get_blocker_rects()[0]
+	var panel_rect: Rect2 = hud.get_backpack_panel().get_global_rect()
+	var card_rect: Rect2 = hud.get_card("clone_trooper").get_global_rect()
+	check(panel_rect.size.x > 300.0 and card_rect.size.x > 80.0, "Rucksack ist geöffnet und layoutet")
+	hud.set_backpack_pointer_override(card_rect.get_center())
 	for i in 4:
-		# Klick auf Baukarte: darf keinen Turm platzieren und nichts auswählen.
+		# Klick auf Einheitenkarte: darf keinen Turm platzieren und nichts auswählen.
 		var card_pos := card_rect.get_center()
+		check(hud.is_pointer_over_ui(card_pos))
 		_game._unhandled_input(_mouse(MOUSE_BUTTON_LEFT, true, card_pos))
 		_game._input(_mouse(MOUSE_BUTTON_LEFT, false, card_pos))
 		check(not _game._left_down, "HUD-Klick startet kein Kameraziehen")
@@ -214,7 +225,7 @@ func test_clicks_on_hud_never_build_or_select_in_the_world() -> void:
 		check_eq(_game.towers_root.get_child_count(), 0, "HUD-Klick baut keinen Turm")
 
 	# Bauauswahl aktiv, dann im Spielfeld drücken und über dem HUD loslassen.
-	_game.hud.get_card("clone_trooper").pressed.emit()
+	hud.get_card("clone_trooper").pressed.emit()
 	check_eq(_game.get_build_type(), "clone_trooper")
 	_game._unhandled_input(_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 360)))
 	check(_game._left_down, "Druck im Spielfeld beginnt ein Ziehen")
@@ -222,16 +233,17 @@ func test_clicks_on_hud_never_build_or_select_in_the_world() -> void:
 	check(not _game._left_down, "Loslassen über dem HUD beendet das Ziehen")
 	check_eq(_game.towers_root.get_child_count(), 0)
 	check_eq(_game.get_build_type(), "clone_trooper", "Bauauswahl bleibt erhalten")
-	# Direkter Welt-Klick auf eine HUD-Fläche wird abgewiesen.
+	# Direkter Welt-Klick auf HUD-Flächen wird abgewiesen (Leerraum im Rucksack und Karte).
 	_game._handle_world_click(stats_rect.get_center())
 	_game._handle_world_click(card_rect.get_center())
+	_game._handle_world_click(panel_rect.position + Vector2(6, 6))
 	check_eq(_game.towers_root.get_child_count(), 0)
 	check_eq(_game.economy.resources, 700)
 
 	# Freie Fläche (weit weg vom HUD) bleibt bedienbar.
-	check(_game.hud.is_pointer_over_ui(stats_rect.get_center()))
-	check(not _game.hud.is_pointer_over_ui(Vector2(640, 360)), "Spielfeldmitte gilt nicht als HUD")
-	_game.hud.get_card("clone_trooper").pressed.emit()  # Auswahl aufheben
+	check(hud.is_pointer_over_ui(stats_rect.get_center()))
+	check(not hud.is_pointer_over_ui(Vector2(640, 360)), "Spielfeldmitte gilt nicht als HUD")
+	hud.get_card("clone_trooper").pressed.emit()  # Auswahl aufheben
 	check_eq(_game.get_build_type(), "")
 	_game._handle_world_click(Vector2(640, 360))
 	check(_game.is_playing())
@@ -244,65 +256,100 @@ func test_hud_docks_fit_1280x720_without_overlap_or_clipping() -> void:
 	await tree.process_frame
 	await tree.process_frame
 	# Headless nutzt eine quadratische Fensterfläche; geprüft wird das logische Layout.
-	# Die 16:9-Darstellung bei 1280×720, 1920×1080 und 2560×1440 belegen die Screenshots.
-	var view := _game.hud._root.get_global_rect()
+	# Die 16:9-Darstellung bei 2560×1440 belegen die Screenshots.
+	var hud := _game.hud
+	var view := hud._root.get_global_rect()
 	check_almost_eq(view.size.x, 1280.0, 0.5, "Logische Breite beträgt 1280 px")
-	var rects := _game.hud.get_blocker_rects()
-	check_eq(rects.size(), 4, "Status, Welle, Turm und Bau-Dock sind HUD-Flächen")
-	for rect in rects:
-		check(rect.size.x > 50.0 and rect.size.y > 40.0, "Dock hat eine sinnvolle Größe")
-		check(rect.position.x >= 8.0 and rect.position.y >= 8.0, "Dock hält Abstand zum Fensterrand")
-		check(rect.end.x <= view.end.x - 8.0 + 0.5, "Dock läuft nicht rechts heraus")
-		check(rect.end.y <= view.end.y - 8.0 + 0.5, "Dock läuft nicht unten heraus")
-	for i in rects.size():
-		for j in range(i + 1, rects.size()):
-			check(not _rects_overlap(rects[i], rects[j]), "Docks %d und %d überlappen nicht" % [i, j])
-	# Karten passen vollständig in ihre Kartenfläche (kein Überlauf).
+	var closed_rects := hud.get_blocker_rects()
+	check_eq(closed_rects.size(), 4, "Kommandozeile, Welle, Trupp und geschlossener Rucksack-Tab sind HUD-Flächen")
+	for rect in closed_rects:
+		check(rect.size.x > 30.0 and rect.size.y > 30.0, "HUD-Fläche hat eine sinnvolle Größe")
+		check(rect.position.x >= 8.0 and rect.position.y >= 8.0, "HUD-Fläche hält Abstand zum Fensterrand")
+		check(rect.end.x <= view.end.x - 8.0 + 0.5, "HUD-Fläche läuft nicht rechts heraus")
+		check(rect.end.y <= view.end.y - 8.0 + 0.5, "HUD-Fläche läuft nicht unten heraus")
+	for i in closed_rects.size():
+		for j in range(i + 1, closed_rects.size()):
+			check(not _rects_overlap(closed_rects[i], closed_rects[j]), "HUD-Flächen %d und %d überlappen nicht" % [i, j])
+	var tab_rect: Rect2 = hud.get_backpack_tab().get_global_rect()
+	check(tab_rect.size.x <= 74.0 and tab_rect.size.y <= 100.0, "geschlossener Rucksack bleibt kompakt")
+	# Rucksack öffnen und vollständiges Layout prüfen.
+	hud.set_backpack_pointer_override(tab_rect.get_center())
+	hud._open_backpack(true)
+	await tree.process_frame
+	await tree.process_frame
+	check(hud.is_backpack_open())
+	var panel_rect: Rect2 = hud.get_backpack_panel().get_global_rect()
+	var open_rects := hud.get_blocker_rects()
+	check_eq(open_rects.size(), 5, "geöffneter Rucksack kommt als fünfte HUD-Fläche dazu")
+	for rect in open_rects:
+		check(rect.position.x >= 8.0 and rect.position.y >= 8.0)
+		check(rect.end.x <= view.end.x - 8.0 + 0.5, "offene HUD-Fläche läuft nicht rechts heraus")
+		check(rect.end.y <= view.end.y - 8.0 + 0.5, "offene HUD-Fläche läuft nicht unten heraus")
+	for i in open_rects.size():
+		for j in range(i + 1, open_rects.size()):
+			check(not _rects_overlap(open_rects[i], open_rects[j]), "offene HUD-Flächen %d und %d überlappen nicht" % [i, j])
+	check(not _rects_overlap(panel_rect, tab_rect), "Rucksack-Panel überdeckt den Öffnungstab nicht")
+	# Karten und Inhalte passen vollständig in Panel und Kartenfläche (kein Überlauf).
 	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
-		var card := _game.hud.get_card(type)
+		var card := hud.get_card(type)
 		var card_rect := card.get_global_rect()
+		check(card_rect.position.x >= panel_rect.position.x and card_rect.end.x <= panel_rect.end.x + 0.5, "%s: Karte bleibt im Panel" % type)
+		check(card_rect.position.y >= panel_rect.position.y and card_rect.end.y <= panel_rect.end.y + 0.5, "%s: Karte bleibt vertikal im Panel" % type)
 		for child in card.get_children():
 			if child is MarginContainer:
 				var content_rect: Rect2 = (child as Control).get_global_rect()
-				check(content_rect.end.x <= card_rect.end.x + 0.5, "%s: Inhalt läuft nicht rechts aus der Karte" % type)
-		check(card_rect.end.x <= view.end.x, "%s: Karte bleibt im Fenster" % type)
-	# Hinweis-Pille und Toast überdecken das Bau-Dock nicht.
-	var build_rect := _game.hud._build_dock.get_global_rect()
-	var hint_rect := _game.hud._view_hint.get_global_rect()
+				check(content_rect.position.x >= card_rect.position.x - 0.5 and content_rect.end.x <= card_rect.end.x + 0.5, "%s: Inhalt läuft nicht seitlich aus der Karte" % type)
+				check(content_rect.position.y >= card_rect.position.y - 0.5 and content_rect.end.y <= card_rect.end.y + 0.5, "%s: Inhalt läuft nicht unten aus der Karte" % type)
+		var portrait: Node = card.find_children("*", "UnitPortrait", true, false)[0] if not card.find_children("*", "UnitPortrait", true, false).is_empty() else null
+		check_not_null(portrait, "%s: eigenes Porträt" % type)
+	# Kamera-Hinweis und Toast überdecken weder Rucksack noch rechte Spalte.
+	var hint_rect: Rect2 = hud._view_hint.get_global_rect()
 	check(hint_rect.end.x <= view.end.x - 8.0 + 0.5 and hint_rect.end.y <= view.end.y - 8.0 + 0.5)
-	check(not _rects_overlap(build_rect, hint_rect), "Kamera-Hinweis überdeckt das Bau-Dock nicht")
-	_game.hud.toast("Testmeldung")
+	check(not _rects_overlap(panel_rect, hint_rect), "Kamera-Hinweis überdeckt den Rucksack nicht")
+	check(not _rects_overlap(hud._wave_dock.get_global_rect(), hint_rect))
+	hud.toast("Testmeldung")
 	await tree.process_frame
-	var toast_rect := _game.hud._toast.get_global_rect()
-	check(not _rects_overlap(build_rect, toast_rect), "Toast überdeckt das Bau-Dock nicht")
+	var toast_rect: Rect2 = hud._toast.get_global_rect()
+	check(not _rects_overlap(panel_rect, toast_rect), "Toast überdeckt den Rucksack nicht")
+	check(not _rects_overlap(hud._tower_dock.get_global_rect(), toast_rect), "Toast überdeckt das Trupp-Panel nicht")
+	check(not _rects_overlap(hud._stats_dock.get_global_rect(), toast_rect), "Toast überdeckt die Kommandozeile nicht")
 	check(toast_rect.position.y >= 0.0)
 
-	# Boss-Leiste + Phasen-Badge + Pause-Badge kollidieren nicht mit den Docks.
-	_game.hud.set_phase_badge("Bereit · Nächste Welle 1: Aufklärung")
-	_game.hud.show_boss_bar("AT-AT · 3600 / 3600", 1.0)
-	_game.hud.set_pause_badge(true)
+	# Boss-Leiste + Phasen-Chip + Pause-Chip kollidieren nicht mit den HUD-Flächen.
+	hud.set_phase_badge("Bereit · Nächste Welle 1: Aufklärung")
+	hud.show_boss_bar("AT-AT · 3600 / 3600", 1.0)
+	hud.set_pause_badge(true)
 	await tree.process_frame
 	await tree.process_frame
 	var top_rects: Array[Rect2] = [
-		_game.hud._stats_dock.get_global_rect(),
-		_game.hud._wave_dock.get_global_rect(),
-		_game.hud._boss_bar.get_global_rect(),
-		_game.hud._phase_badge.get_global_rect(),
-		_game.hud._pause_badge.get_global_rect(),
+		hud._stats_dock.get_global_rect(),
+		hud._wave_dock.get_global_rect(),
+		hud._tower_dock.get_global_rect(),
+		hud._boss_bar.get_global_rect(),
+		hud._phase_badge.get_global_rect(),
+		hud._pause_badge.get_global_rect(),
+		hud.get_backpack_panel().get_global_rect(),
+		hud.get_backpack_tab().get_global_rect(),
 	]
 	for i in top_rects.size():
 		for j in range(i + 1, top_rects.size()):
-			check(not _rects_overlap(top_rects[i], top_rects[j]), "Obere Anzeigen %d und %d überlappen nicht" % [i, j])
-	# Hilfe-Panel bleibt im Fenster und überdeckt das Bau-Dock nicht.
-	_game.hud.set_pause_badge(false)
-	_game.hud.hide_boss_bar()
-	_game.hud.set_help_visible(true)
+			check(not _rects_overlap(top_rects[i], top_rects[j]), "Offene Anzeigen %d und %d überlappen nicht" % [i, j])
+	check(not _rects_overlap(hud._boss_bar.get_global_rect(), hud._toast.get_global_rect()), "Boss-Leiste und Toast überlappen nicht")
+	# Hilfe-Panel bleibt im Fenster und überdeckt weder rechte Spalte noch Rucksack.
+	hud.clear_backpack_pointer_override()
+	hud.set_pause_badge(false)
+	hud.hide_boss_bar()
+	hud._close_backpack(true)
+	hud.set_help_visible(true)
 	await tree.process_frame
-	var help_rect := _game.hud._help_panel.get_global_rect()
+	await tree.process_frame
+	var help_rect: Rect2 = hud._help_panel.get_global_rect()
 	check(help_rect.end.x <= 964.0 + 0.5, "Hilfe-Panel stößt nicht an die rechte Spalte")
 	check(help_rect.end.y <= view.end.y - 12.0 + 0.5, "Hilfe-Panel bleibt im Fenster")
-	check(not _rects_overlap(help_rect, _game.hud._tower_dock.get_global_rect()), "Hilfe überdeckt das Turm-Dock nicht")
-	check(not _rects_overlap(help_rect, _game.hud._build_dock.get_global_rect()), "Hilfe überdeckt das Bau-Dock nicht")
+	check(not _rects_overlap(help_rect, hud._tower_dock.get_global_rect()), "Hilfe überdeckt das Trupp-Panel nicht")
+	check(not _rects_overlap(help_rect, hud._wave_dock.get_global_rect()), "Hilfe überdeckt die Wellensteuerung nicht")
+	check(not _rects_overlap(help_rect, tab_rect), "Hilfe überdeckt den geschlossenen Rucksack nicht")
+	check(not _rects_overlap(help_rect, hud._stats_dock.get_global_rect()), "Hilfe überdeckt die Kommandozeile nicht")
 
 
 # --- Zustände und Rückmeldungen ---------------------------------------------------

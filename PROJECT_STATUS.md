@@ -1,10 +1,12 @@
 # Projektstatus – Star Fight (Godot 4.8)
 
-Stand: **24.12.2026** – **Sound- & Audio-Overhaul** abgeschlossen (nach dem Performance- und
-Einstellungs-Overhaul). **349/349 Tests grün** (33 Suiten), Headless-Smoke fehlerfrei,
-Fenster-QA bei 2560×1440 (Sound-Screenshots + Audio-Mitschnitt des echten Fensterlaufs),
-Dokumentation vollständig.
-Leitdokumente: `docs/AUDIO_SYSTEM.md` (Soundsystem, 109 Klänge, Ereignisse, Tests, QA),
+Stand: **24.12.2026** – **UI/UX-Overhaul** abgeschlossen, inklusive **Runde 2** (Einstellungsrad
+aus dem HUD entfernt, HUD und Rucksack benutzerfreundlicher und intuitiver gestaltet; nach
+Sound- & Audio-Overhaul sowie Performance- und Einstellungs-Overhaul). **365/365 Tests grün**
+(34 Suiten), Headless-Smoke fehlerfrei (Exit 0), Fenster-QA bei 2560×1440 (26 Screenshots,
+0 Fehler im QA-Treiber), Dokumentation vollständig.
+Leitdokumente: `docs/UI_UX_OVERHAUL.md` (HUD, Einsatzrucksack, Designsystem, Tests, Fenster-QA),
+`docs/AUDIO_SYSTEM.md` (Soundsystem, 109 Klänge, Ereignisse, Tests, QA),
 `docs/GRAPHICS_AND_SETTINGS.md` (alle Optionen), `docs/PERFORMANCE_AUDIT.md` (Analyse,
 Optimierungen, Messwerte), Regeln: `AGENTS.md`.
 Frühere Runden (Game-Overhaul, Charakter-Overhaul, Visual-Runde, Multi-Planeten-Architektur,
@@ -17,12 +19,14 @@ Namen, Welten, Einheiten, Gegner und die 10 Originalwellen sind unverändert.
 |---|---|
 | Engine / Technik | Godot 4.8 Stable, GDScript, Forward+, D3D12; `window/stretch`: `canvas_items` / `expand`, Basis 1280×720 |
 | Spielmodus | Einzelspieler-Tower-Defense, 4 Einheiten (je 3 Stufen), 3 Gegnertypen, 10 Originalwellen, nur Hoth/Echo Base (unverändert) |
-| Tests | 33 Suiten, **349 Tests, alle grün** (headless, Exit 0); vorher 32 Suiten / 332 Tests |
-| Smoke-Test | `scenes/main.tscn`, 150 Frames headless, 0 Fehler (Exit 0); bei hartem `--quit-after` ggf. ObjectDB-Warnung (6 Audio-Playbacks), siehe `docs/AUDIO_SYSTEM.md` §11 |
+| Tests | 34 Suiten, **365 Tests, alle grün** (headless, Exit 0, Lauf vom 24.12.2026); vorher 34 Suiten / 362 Tests, davor 33 Suiten / 349 Tests |
+| Smoke-Test | `scenes/main.tscn`, 150 Frames headless, Exit 0, 0 Fehlerzeilen im Log; bei hartem `--quit-after` ggf. ObjectDB-Warnung (6 Audio-Playbacks), siehe `docs/AUDIO_SYSTEM.md` §11 |
+| Ingame-UI | Neues HUD ohne Einstellungsrad (Einstellungen über Pausenmenü, P oder Esc), interaktiver Einsatzrucksack (Hover öffnet, Klick heftet an, 190 ms Schließverzögerung, 4 Karten 132×156, Status-Pille, „Abbrechen“/„Schließen“, Hinweiszeile), strukturiertes Trupp-Panel (Aktionsknöpfe nur bei Auswahl), neue Boss-Leiste, neues Pausenmenü inkl. „Spiel verlassen“, Sieg-/Niederlage-Overlay mit Statistiken; Designsystem mit 24 Vektor-Icons und 4 Vektorporträts (`docs/UI_UX_OVERHAUL.md` §6/§13) |
+| Fenster-QA UI | `docs/screenshots/ui_ux_overhaul_2560x1440/` – 26 PNG, 2560×1440; echter Fensterlauf mit skriptgesteuerter Maus (Warp + Viewport-Ereignisse), 0 Fehler, 49,9 s (Details `docs/UI_UX_OVERHAUL.md` §10) |
 | Fenster-QA | `docs/screenshots/settings_overhaul_2560x1440/` – 19 PNG, 2560×1440 (Hauptmenü, Kampagne, alle 8 Einstellungs-Tabs, Anzeige-Bestätigung, Vollbild, Gameplay Hoch/Niedrig/Ultra, pausierte Einstellungen, Hilfe) |
 | Fenster-QA Sound | `docs/screenshots/audio_overhaul_2560x1440/` – 7 PNG, 2560×1440 (Menü, Sound-Tab, ruhiger Start, Kampf, Boss, Sieg, Niederlage) + Master-Audio-Mitschnitt (9 Segmente, 37,0 s) im echten Fensterlauf mit WASAPI |
 | Soundsystem | 109 eigene WAVs (73 MB), 9 Busse, 60 Ereignisse, 7 Musikstücke, 5 Umgebungs-Schichten + 3 Emitter, 48 feste Pool-Player, Ducking, 8 Regler + 3 Schalter + Testton |
-| Sicherungspunkt | `$TEMP/eb_backup_pre_perf/` (Stand vor dem Overhaul; liegt außerhalb des Projekts in `%TEMP%` und kann jederzeit gelöscht werden) |
+| Sicherungspunkte | `$TEMP/eb_backup_pre_ui_overhaul/` (Stand vor dem UI/UX-Overhaul), `$TEMP/eb_backup_pre_perf/` (Stand vor dem Performance-Overhaul); liegen außerhalb des Projekts in `%TEMP%` und können jederzeit gelöscht werden |
 | Einstellungsdatei | `user://settings.cfg` (Tests/Messungen nutzen `EB_SETTINGS_PATH`; die echte Datei blieb unberührt) |
 
 ## 2. Performance (2560×1440, VSync aus, FPS-Limit aus, Present-Limit ≈ 110 Hz)
@@ -161,7 +165,67 @@ und Einschränkungen: **`docs/GRAPHICS_AND_SETTINGS.md`**.
 
 ---
 
-## 6. Verwendete Godot-Einstellungen / Engine-Eigenschaften
+## 6. UI/UX-Overhaul (24.12.2026)
+
+Vollständiger Neuaufbau der Ingame-Oberfläche; Konzept, Designsystem, Tests und Fenster-QA
+im Detail: **`docs/UI_UX_OVERHAUL.md`**. Gameplay, Einheiten, Gegner, Modelle, Animationen,
+Werte, Wellen, Türme, Platzierungsregeln, Economy und Balance blieben unverändert.
+
+- **Designsystem:** Sci-Fi-Tokens und Stylebox-Funktionen in `UIStyle` (`HOLO`, `AMBER`, `ROSE`,
+  `MINT`, HUD-Flächen, `hud_panel_box`, `holo_button_box`, `unit_card_box`, `end_stat_box`,
+  `holo_sheet_box`, `holo_boss_box` …), abgeschrägte Ecken in `GlassStyleBox` (`chamfer`,
+  `chamfer_mask`), 24 prozedurale Vektor-Icons (`UIIcon`, `scripts/ui/ui_icon.gd`) und vier
+  Vektorporträts (`UnitPortrait`, `scripts/ui/unit_portrait.gd`). Alte Tokens bleiben gültig.
+- **HUD (`scripts/ui/hud.gd`, neu geschrieben):** Kommandozeile oben links (Credits, Leben,
+  Welle, Gegner, Türme + Icon-Leiste mit Trennlinie: Ton, Ansicht zurücksetzen, Pause, Hilfe;
+  **kein Einstellungsrad** mehr), dynamischer Phasen-Chip, rechte Spalte mit Wellensteuerung
+  (Start mit Tooltip „Welle starten (Leertaste)“, Fortschritt, Tempo 1×–4×, Autostart) und
+  Trupp-Panel (Porträt, Stufe, echte Werte; Upgrade/Verkaufen nur bei ausgewählter Einheit,
+  Leerzustand kompakt mit 109 px ohne tote Knöpfe), Hilfe-Panel (392 px, vier Abschnitte,
+  überlappt auch bei offenem Rucksack nicht), ein Toast, dunkle Kamera-Hinweis-Pille,
+  Boss-Leiste mit Schadensschatten, Sieg-/Niederlage-Overlay mit Statistik-Chips (inkl.
+  „Erhaltene Credits +N“). Öffentliche Getter und Texte blieben erhalten.
+- **Einsatzrucksack (Runde 2):** geschlossen nur kompakter Tab (70×96) unten links; öffnet per
+  Hover (Hover-Bereich = Tab ∪ Panel, je 8 px Toleranz), Schließverzögerung 190 ms
+  (`BACKPACK_CLOSE_DELAY_MS`), Abbruch bei Wiedereintritt; Klick auf den Tab heftet an
+  (zweiter Klick löst), aktive Auswahl sperrt Schließen, Esc/Rechtsklick oder der
+  Kopfknopf „Abbrechen“ heben die Auswahl auf, „Schließen“ schließt sofort (ohne
+  Sofort-Wiederöffnen durch Hover im alten Panelbereich). Panel 576×225 mit Status-Pille
+  („BEREIT · EINHEIT WÄHLEN“, „AKTIV · NAME“, „PLATZIERT · NAME“, „AUSWAHL AUFGEHOBEN“,
+  „ANGEHEFTET · BLEIBT OFFEN“) und Hinweiszeile; vier Karten (132×156, Porträt 38 px, Kosten
+  14 px, Beschreibung 12 px) für genau die bestehenden Einheiten `clone_trooper`,
+  `clone_heavy`, `ahsoka`, `anakin`; Karten sind nie deaktiviert, sondern zeigen „Bereit“ /
+  „Fehlt N“ / „Gesperrt“ / „Aktiv“. Zustände `closed/open/unit_selected/placing/placed/
+  cancelled` mit Historie; zwei Rechteck-Tests pro Frame, keine Dauer-Tweens.
+- **Pausenmenü (`scripts/ui/pause_menu.gd`, neu):** „Weiter“, „Einstellungen“,
+  „Hilfe & Anleitung“, „Neue Schlacht“, „Zum Hauptmenü“ und neu „Spiel verlassen“
+  (geordnetes Beenden). Einstellungen, Handbuch, Hauptmenü und Kampagne blieben unverändert.
+- **Integration (`scripts/game/game.gd`):** Schlachtstatistik (`credits_earned` = Summe aller
+  positiven Guthabenänderungen seit Schlachtstart, `kills`, `towers`), `notify_tower_placed()`,
+  strukturiertes `show_tower_selection(info, …)` (altes HTML bleibt unter `info["html"]`),
+  Pause-Quit, sofortiges Ausblenden der Platzierungsvorschau beim Abwählen.
+- **Tests:** neue Suite `tests/test_ui_ux_overhaul.gd` (Runde 1: 13 Tests, Runde 2: 16 Tests);
+  `test_hud.gd`, `test_game_scene.gd`, `test_ui_overhaul.gd` gezielt an das ersetzte UI
+  angepasst (keine Prüfung gelöscht oder abgeschwächt). **365/365 Tests in 34 Suiten grün**
+  (Headless, Exit 0); Headless-Smoke Exit 0.
+- **Fenster-QA 2560×1440:** echter Fensterlauf über `scenes/main.tscn`, gesteuert per
+  `Input.warp_mouse(pos * 2.0)` + `root.push_input(event, true)` mit Positionsprüfung;
+  Auflösung über `EB_SETTINGS_PATH` und QA-Einstellungsdatei, `user://settings.cfg` unberührt.
+  **0 Fehler im QA-Treiber**, 49,9 s, 26 Screenshots unter
+  `docs/screenshots/ui_ux_overhaul_2560x1440/`: Hauptmenü, HUD (ohne Einstellungsrad, kompakter
+  Trupp-Leerzustand), Rucksack-Zustände inkl. angeheftet (neu `03b_rucksack_angeheftet`), alle
+  vier Einheiten, grüne/rote Vorschau, Trupp-Panel, Welle/Tempo, Boss-Leiste, überarbeitetes
+  Hilfe-Panel, Pause, Einstellungen (per Klick aus dem Pausenmenü), Neustart, echte Welle 1,
+  Sieg, Niederlage, zurück im Menü. Sichtprüfung der Motive; drei UI-Mängel aus Runde 1
+  behoben (kontrastarmer Kamera-Hinweis, Tab-Tooltip über dem Panel, Anakin-Namensumbruch),
+  in Runde 2 ein Fehler im ersten Lauf gefunden und behoben (Status-Pille zeigte nach der
+  Platzierung kurz „AKTIV“ statt „PLATZIERT“). Boss-Leiste und Niederlage-Overlay wurden für
+  die Screenshots per HUD-API mit Beispielwerten eingeblendet; der Sieg entstand nach einer
+  echten Welle 1 (per `_finish_battle(true)` ausgelöst). Kein Gameplay-Clip (kein ffmpeg).
+
+---
+
+## 7. Verwendete Godot-Einstellungen / Engine-Eigenschaften
 
 - Fenster: `DisplayServer.window_set_mode`, `window_set_flag(WINDOW_FLAG_BORDERLESS)`,
   `window_set_size`, `window_set_position`, `window_set_vsync_mode`,
@@ -189,9 +253,27 @@ und Einschränkungen: **`docs/GRAPHICS_AND_SETTINGS.md`**.
 - Kamera: Rotation/Zoom/Trägheit/Invertierung/Wackeln/Bewegungsreduktion direkt in
   `CameraRig` (Basiswerte unverändert).
 
-## 7. Tests und Qualitätssicherung
+## 8. Tests und Qualitätssicherung
 
-- **Vollständige Testsuite:** 33 Suiten, **349 Tests, 349 bestanden, 0 fehlgeschlagen**.
+- **Vollständige Testsuite (UI/UX-Overhaul inkl. Runde 2):** 34 Suiten, **365 Tests, 365
+  bestanden, 0 fehlgeschlagen** (Headless, Exit 0).
+  - **Neu:** `tests/test_ui_ux_overhaul.gd` (16 Tests): kompakter geschlossener Rucksack,
+    Öffnen per Hover, Wechsel Tab → Lücke → Panel ohne Flattern, Schließverzögerung/Abbruch,
+    Auswahl aller vier Einheiten per Karte und Hotkey, zu wenig Credits, Platzierungsmodus,
+    erfolgreiche Platzierung (inkl. „PLATZIERT“-Pille), Trupp-Panel mit echten Werten und
+    Verkauf, Boss-Leiste, Sieg/Niederlage-Statistiken, Wellen-/Tempo-/Autostart-Steuerung,
+    Icons/Porträts/Styles; aus Runde 2: Einstellungsrad entfernt und Einstellungen über das
+    Pausenmenü, Anheften/„Schließen“/„Abbrechen“/Status-Pille/Hinweiszeile, Layout und
+    Führung (Hilfe + Rucksack ohne Überlappung, Karten 132×156, kompakter Trupp-Leerzustand).
+  - Angepasst an das absichtlich ersetzte UI: `test_hud.gd`, `test_game_scene.gd`,
+    `test_ui_overhaul.gd` (Icon-Prüfungen statt Unicode, Kartengröße 132×156,
+    Status „Bereit“/„Fehlt N“ statt Deaktivierung, 4/5 Blocker, Pause-Quit; in Runde 2:
+    Einstellungsrad-Prüfung durch „entfernt“ ersetzt, Pause-Tooltip, Einstellungen über
+    Pause-Knopf → Pausenmenü); keine Prüfung gelöscht oder abgeschwächt.
+- **Fenster-QA 2560×1440 (UI):** 26 Screenshots, 0 Fehler im QA-Treiber; Einordnung als
+  skriptgesteuerte Maus und Beispielwerte für zwei Sichtprüfungen: `docs/UI_UX_OVERHAUL.md`
+  §10/§11.
+- **Vollständige Testsuite (Sound-Stand, Historie):** 33 Suiten, **349 Tests, 349 bestanden, 0 fehlgeschlagen**.
   - Bestehende 31 Suiten behalten (304 Tests), Erwartungen an das neue Einstellungsmodell
     angepasst und erweitert (u. a. `test_game_settings.gd`, `test_settings_panel.gd`,
     `test_hoth_world.gd`, `test_snow_overlay.gd`, `test_game_scene.gd`,
@@ -228,10 +310,19 @@ und Einschränkungen: **`docs/GRAPHICS_AND_SETTINGS.md`**.
   unverändert) und Master-Mitschnitt (9 Segmente, 37,0 s Nutzsignal, 0 Clipping, 190
   Wiedergaben). Kein menschliches Anhören; Capture auf Surround-System dezimiert.
   Details/Ehrlichkeitseinordnung: `docs/AUDIO_SYSTEM.md` §12/§13.
-- **Dokumentation:** `docs/AUDIO_SYSTEM.md`, `docs/GRAPHICS_AND_SETTINGS.md`,
+- **Dokumentation:** `docs/UI_UX_OVERHAUL.md`, `docs/AUDIO_SYSTEM.md`, `docs/GRAPHICS_AND_SETTINGS.md`,
   `docs/PERFORMANCE_AUDIT.md`, `PROJECT_STATUS.md`, `AGENTS.md` (dauerhafte Regeln ergänzt).
 
-## 8. Bekannte Einschränkungen
+## 9. Bekannte Einschränkungen
+
+- **UI/UX-Overhaul:** kein Gameplay-Clip (kein ffmpeg/Screencapture-Werkzeug; Movie-Writer nicht
+genutzt); Sichtprüfung nur bei 2560×1440; Fenster-QA mit skriptgesteuerter Maus (OS-Warp +
+Viewport-Ereignisse), nicht mit physischer Hand; Boss-Leiste und Niederlage-Overlay für die
+Screenshots per HUD-API mit Beispielwerten eingeblendet. Runde 2: Der erste Fensterlauf hatte
+1 Fehler (Status-Pille nach Platzierung), behoben in `hud.gd`; der finale Lauf hatte
+0 Fehler und lieferte alle 26 Screenshots. Anheften/„Schließen“/„Abbrechen“ wurden je einmal
+im echten Fenster per Maus geprüft (nicht mehrfach wiederholt). Details:
+`docs/UI_UX_OVERHAUL.md` §11/§13.
 
 - **Nachmessung unvollständig (auf Wunsch beendet):** kein vollständiger Nachlauf der
   Szenarioreihe, keine gemessene Profil-/Einzeloptions-Matrix, kein 30-Minuten-Test, keine
@@ -261,7 +352,17 @@ und Einschränkungen: **`docs/GRAPHICS_AND_SETTINGS.md`**.
   2560×1440), manuelle Bedienung mit echter Maus/Tastatur über alle Pfade, menschliches
   Anhören der Audioausgabe (nur gerenderter Masterschnitt analysiert).
 
-## 9. Dateien dieser Runde (Auszug)
+## 10. Dateien dieser Runde (Auszug)
+
+**UI/UX-Overhaul inkl. Runde 2 (24.12.2026):**
+
+- Neu: `scripts/ui/ui_icon.gd`, `scripts/ui/unit_portrait.gd`, `tests/test_ui_ux_overhaul.gd`,
+  `docs/UI_UX_OVERHAUL.md`, `docs/screenshots/ui_ux_overhaul_2560x1440/` (26 PNG, Runde 2 neu
+  aufgenommen).
+- Neu geschrieben: `scripts/ui/hud.gd`, `scripts/ui/pause_menu.gd`.
+- Geändert: `scripts/ui/ui_style.gd`, `scripts/ui/glass_stylebox.gd`, `scripts/game/game.gd`,
+  `tests/test_hud.gd`, `tests/test_game_scene.gd`, `tests/test_ui_overhaul.gd`, `AGENTS.md`
+  (UI/UX-Regeln §5/§5a), `PROJECT_STATUS.md`.
 
 **Sound-Overhaul (24.12.2026):**
 

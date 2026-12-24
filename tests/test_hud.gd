@@ -48,10 +48,20 @@ func test_initial_state_matches_original_defaults() -> void:
 	check(not _hud.is_toast_visible())
 	var sound_button := _hud.get_icon_button("sound")
 	check_not_null(sound_button)
-	check_eq(sound_button.text, "♪")
-	check_eq(_hud.get_icon_button("reset_view").text, "↺")
-	check_eq(_hud.get_icon_button("help").text, "?")
-	check_eq(_hud.get_icon_button("settings").text, "⚙")
+	check_eq(_hud.get_icon_kind("sound"), "sound")
+	check_eq(_hud.get_icon_kind("reset_view"), "reset_view")
+	check_eq(_hud.get_icon_kind("help"), "help")
+	check(_hud.get_icon_button("settings") == null, "Einstellungsrad ist aus dem HUD entfernt")
+	check_eq(_hud.get_icon_kind("pause"), "pause")
+	check(not _hud._tower_buttons_box.visible, "im Leerzustand keine toten Upgrade-/Verkaufen-Knöpfe")
+	# Rucksack startet kompakt geschlossen; das alte Bau-Dock ist dauerhaft ersetzt.
+	check(not _hud.is_backpack_open())
+	check(_hud.get_backpack_tab().visible)
+	check(not _hud.get_backpack_panel().visible)
+	check_eq(_hud.get_backpack_state(), "closed")
+	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
+		check_not_null(_hud.get_card(type))
+		check_not_null((_hud.get_card(type) as Node).get_parent())
 
 
 func test_stat_setters_update_values() -> void:
@@ -68,16 +78,15 @@ func test_stat_setters_update_values() -> void:
 
 
 func test_sound_button_state_visual() -> void:
-	var sound_button := _hud.get_icon_button("sound")
-	var normal_color: Color = sound_button.get_theme_color("font_color")
+	var normal_color: Color = _hud.get_icon_color("sound")
 	_hud.set_sound_muted(true)
 	check(_hud.is_sound_muted())
-	var muted_color: Color = sound_button.get_theme_color("font_color")
-	check(muted_color.a < normal_color.a, "stummer Ton-Button ist wie im Original blasser")
+	var muted_color: Color = _hud.get_icon_color("sound")
+	check(muted_color.a < normal_color.a, "stummer Ton-Button ist blasser")
 	check(muted_color != normal_color)
 	_hud.set_sound_muted(false)
 	check(not _hud.is_sound_muted())
-	check_eq(sound_button.get_theme_color("font_color"), normal_color)
+	check_eq(_hud.get_icon_color("sound"), normal_color)
 
 
 func test_wave_states_and_button_texts() -> void:
@@ -149,21 +158,24 @@ func test_speed_and_autostart_buttons_emit_signals_and_restyle() -> void:
 
 func test_build_cards_match_original_data() -> void:
 	_hud.set_hotkey_labels({"clone_trooper": KEY_1, "clone_heavy": KEY_2, "ahsoka": KEY_3, "anakin": KEY_4})
+	_hud.set_build_state(200, "", ["clone_trooper", "clone_heavy", "ahsoka", "anakin"])
 	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
 		var card := _hud.get_card(type)
 		var def := GameData.tower(type)
-		check_not_null(card, "Baukarte für %s muss existieren" % type)
-		check_eq(card.custom_minimum_size, Vector2(178, 112))
+		check_not_null(card, "Einheitenkarte für %s muss existieren" % type)
+		check_eq(card.custom_minimum_size, Vector2(HUD.BACKPACK_CARD_W, HUD.BACKPACK_CARD_H))
 		check(has_text(card, str(def["name"])))
 		check(has_text(card, "%d Credits" % int(def["cost"])))
 		check(has_text(card, str(def["desc"])))
-		check(has_text(card, "RW %d · Schaden %d" % [int(def["range"]), int(def["damage"])]))
+		check(has_text(card, "Bereit"))
+		var portrait: UnitPortrait = _find_portrait(card)
+		check_not_null(portrait, "%s hat ein eigenes Charakterporträt" % type)
+		check_eq(portrait.unit_type, type)
 	check(has_text(_hud.get_card("clone_trooper"), "1"))
 	check(has_text(_hud.get_card("clone_heavy"), "2"))
 	check(has_text(_hud.get_card("ahsoka"), "3"))
 	check(has_text(_hud.get_card("anakin"), "4"))
-	check(has_text(_hud, "Türme bauen"))
-	check(has_text(_hud, "Klick auf freie Schneefläche"))
+	check(has_text(_hud, "RUCKSACK"))
 	# Karten sind echte Buttons mit Turmname, Kosten und Beschreibung.
 	var card_texts := collect_texts(_hud.get_card("clone_trooper"))
 	check(card_texts.has("Klon-Soldat"))
@@ -175,6 +187,16 @@ func test_build_cards_match_original_data() -> void:
 	check(jedi_texts.has("Nahkampf mit zwei Lichtschwertern. Ab Stufe 2 Wurf."))
 
 
+func _find_portrait(node: Node) -> UnitPortrait:
+	if node is UnitPortrait:
+		return node as UnitPortrait
+	for child in node.get_children():
+		var found := _find_portrait(child)
+		if found != null:
+			return found
+	return null
+
+
 func test_build_state_selection_availability_and_events() -> void:
 	_hud.set_hotkey_labels({"clone_trooper": KEY_1, "clone_heavy": KEY_2, "ahsoka": KEY_3, "anakin": KEY_4})
 	var chosen: Array = []
@@ -182,9 +204,10 @@ func test_build_state_selection_availability_and_events() -> void:
 	var available: Array[String] = ["clone_trooper"]
 	_hud.set_build_state(200, "", available)
 	check(not _hud.get_card("clone_trooper").disabled)
-	check(not _hud.get_card("clone_heavy").disabled, "Klon-Schwerer kostet 110 und ist bei 200 Credits anklickbar")
-	check(not _hud.get_card("ahsoka").disabled, "Ahsoka kostet 120 und ist bei 200 Credits anklickbar")
-	check(not _hud.get_card("anakin").disabled, "Anakin kostet 130 und ist bei 200 Credits anklickbar")
+	check(not _hud.get_card("clone_heavy").disabled, "Gesperrte Karte bleibt für die Rückmeldung anklickbar")
+	check_eq(_hud.get_card_affordability_text("clone_trooper"), "Bereit")
+	check_eq(_hud.get_card_affordability_text("clone_heavy"), "Gesperrt")
+	check_almost_eq(_hud.get_card("clone_heavy").modulate.a, 0.58)
 	check(not _hud.is_card_selected("clone_trooper"))
 	check(_hud.get_card("clone_heavy").get_meta("unavailable_tooltip", false))
 	check(_hud.get_card("ahsoka").get_meta("unavailable_tooltip", false))
@@ -193,16 +216,20 @@ func test_build_state_selection_availability_and_events() -> void:
 	_hud.set_build_state(200, "clone_trooper", available)
 	check(_hud.is_card_selected("clone_trooper"))
 	check(not _hud.is_card_selected("clone_heavy"))
+	check_eq(_hud.get_card_affordability_text("clone_trooper"), "Aktiv")
 	check_eq((_hud.get_card("clone_trooper").get_theme_stylebox("normal") as GlassStyleBox).border_color, UIStyle.ACCENT)
+	check(_hud.is_backpack_open(), "Auswahl öffnet den Rucksack und hält ihn sichtbar")
+	check_eq(_hud.get_backpack_state(), "placing")
 
 	_hud.set_build_state(55, "", available)
-	check(_hud.get_card("clone_trooper").disabled, "Klon-Soldat ist bei 55 Credits deaktiviert")
-	check_almost_eq(_hud.get_card("clone_trooper").modulate.a, 0.48)
-	check(_hud.get_card("clone_heavy").disabled)
-	check(_hud.get_card("ahsoka").disabled)
-	check(_hud.get_card("anakin").disabled)
+	check(not _hud.get_card("clone_trooper").disabled, "Zu teure Karte bleibt für die Fehlermeldung anklickbar")
+	check_eq(_hud.get_card_affordability_text("clone_trooper"), "Fehlt 5")
+	check_eq(_hud.get_card_affordability_text("clone_heavy"), "Gesperrt")
+	check_almost_eq(_hud.get_card("clone_trooper").modulate.a, 1.0)
+	check_eq(_hud.get_backpack_state(), "cancelled")
 	_hud.set_build_state(55, "clone_trooper", available)
-	check(not _hud.get_card("clone_trooper").disabled, "ausgewählte Karte bleibt wie im Original aktiv")
+	check(not _hud.get_card("clone_trooper").disabled, "ausgewählte Karte bleibt aktiv")
+	check_eq(_hud.get_card_affordability_text("clone_trooper"), "Aktiv")
 
 	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
 		_hud.get_card(type).pressed.emit()
@@ -238,8 +265,9 @@ func test_help_popup_toggles() -> void:
 	check(not _hud.is_help_visible())
 	help_button.pressed.emit()
 	check(_hud.is_help_visible())
-	check(help_button.text == "?")
+	check_eq(_hud.get_icon_kind("help"), "help")
 	check(_hud.get_help_text().contains("Türme bauen:"))
+	check(_hud.get_help_text().contains("Rucksack"))
 	check(_hud.get_help_text().contains("Leertaste"))
 	check(_hud.get_help_text().contains("Q"))
 	help_button.pressed.emit()
@@ -321,19 +349,21 @@ func test_play_enter_and_hide_immediately() -> void:
 
 
 func test_font_sizes_follow_gui_scale() -> void:
-	# Baukarte: Name 14 px, Beschreibung 12 px, Fuß 11 px; Stat-Wert 20 px.
+	# Einheitenkarte: Name 13 px, Kosten 14 px, Beschreibung 12 px, Tastenkapsel/Status 11 px.
 	var card_sizes: Array = []
 	_label_sizes(_hud.get_card("clone_trooper"), card_sizes)
-	check(card_sizes.has(14), "Kartenname 14 px")
+	check(card_sizes.has(13), "Kartenname 13 px")
+	check(card_sizes.has(14), "Kosten 14 px")
 	check(card_sizes.has(12), "Beschreibung 12 px")
-	check(card_sizes.has(11), "Tastenkapsel und Fuß 11 px")
-	check(card_sizes.has(13), "Karten-Button-Basisschrift 13 px")
+	check(card_sizes.has(11), "Tastenkapsel und Status 11 px")
+	check(not card_sizes.has(10), "keine Schrift unter 11 px")
 	var stats_sizes: Array = []
 	_label_sizes(_hud._credits_value.get_parent().get_parent().get_parent(), stats_sizes)
 	check(stats_sizes.has(11), "Stat-Beschriftung 11 px")
 	check(stats_sizes.has(20), "Stat-Wert 20 px")
 	var wave_sizes: Array = []
-	_label_sizes(_hud._wave_button.get_parent(), wave_sizes)
+	_label_sizes(_hud._wave_dock, wave_sizes)
 	check(wave_sizes.has(15), "Wellenbutton 15 px")
 	check(wave_sizes.has(12), "Welleninfo 12 px")
 	check(wave_sizes.has(11), "Tempo-Beschriftung 11 px")
+	check(wave_sizes.has(17), "Wellenname 17 px")

@@ -155,7 +155,7 @@ func test_build_cards_match_original_and_select_all_tower_types() -> void:
 		check(has_text(card, str(def["name"])))
 		check(has_text(card, "%d Credits" % int(def["cost"])))
 		check(has_text(card, str(def["desc"])))
-		check(has_text(card, "RW %d · Schaden %d" % [int(def["range"]), int(def["damage"])]))
+		check(has_text(card, "Bereit"))
 	check(has_text(_game.hud.get_card("clone_trooper"), "1"))
 	check(has_text(_game.hud.get_card("clone_heavy"), "2"))
 	check(has_text(_game.hud.get_card("ahsoka"), "3"))
@@ -248,11 +248,12 @@ func test_building_clone_trooper_costs_sixty_credits_and_respects_credits() -> v
 	check_eq(_game.hud.get_towers_value(), "3")
 	check_eq(_game.get_build_type(), "", "unter 60 Credits wird die Auswahl wie im Original aufgehoben")
 	var trooper_card := _game.hud.get_card("clone_trooper")
-	check(trooper_card.disabled, "Klon-Soldat-Karte ist bei 20 Credits deaktiviert")
-	check_almost_eq(trooper_card.modulate.a, 0.48)
-	check(_game.hud.get_card("clone_heavy").disabled)
-	check(_game.hud.get_card("ahsoka").disabled)
-	check(_game.hud.get_card("anakin").disabled)
+	check(not trooper_card.disabled, "Karte bleibt für die Rückmeldung anklickbar")
+	check_eq(_game.hud.get_card_affordability_text("clone_trooper"), "Fehlt 40")
+	check_eq(_game.hud.get_card_affordability_text("clone_heavy"), "Fehlt 90")
+	check_eq(_game.hud.get_card_affordability_text("ahsoka"), "Fehlt 100")
+	check_eq(_game.hud.get_card_affordability_text("anakin"), "Fehlt 110")
+	check_almost_eq(trooper_card.modulate.a, 1.0, 0.001, "Karte bleibt lesbar, Zustand kommt über Text und Rahmen")
 
 	trooper_card.pressed.emit()
 	check_eq(_game.get_build_type(), "clone_trooper", "Klick auf die Karte wählt trotz Warnung")
@@ -543,7 +544,11 @@ func _pick(panel: SettingsPanel, key: String, value: Variant) -> void:
 
 func test_settings_from_hud_pause_and_apply_graphics_live() -> void:
 	_begin_battle()
-	_game.hud.get_icon_button("settings").pressed.emit()
+	# Einstellungen im Spiel laufen über den Pause-Knopf im HUD und dann über das Pausenmenü.
+	check(_game.hud.get_icon_button("settings") == null, "Einstellungsrad ist entfernt")
+	_game.hud.get_icon_button("pause").pressed.emit()
+	check(_game.is_pause_menu_open(), "Pause-Knopf öffnet das Pausenmenü")
+	_game.pause_menu.get_button("settings").pressed.emit()
 	var panel := _game.settings_panel
 	check(panel.is_open())
 	check(_game.is_paused_for_settings())

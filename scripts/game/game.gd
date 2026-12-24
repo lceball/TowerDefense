@@ -81,6 +81,11 @@ var _enemy_loops: Dictionary = {}
 var _boss_health_stage: Dictionary = {}
 var _last_resources_audio: int = -1
 var _quitting: bool = false
+## Schlachtstatistik nur für die Endbildschirme (verändert keine Spielwerte).
+var _battle_credits_earned: int = 0
+var _battle_kills: int = 0
+var _battle_towers_built: int = 0
+var _last_resource_value: int = -1
 
 
 ## Vor dem Erzeugen der Szene: Anisotropie-Stärke (globale Projekteinstellung) setzen.
@@ -125,7 +130,6 @@ func _ready() -> void:
 	hud.autostart_toggled.connect(_on_autostart_toggled)
 	hud.sound_pressed.connect(_on_sound_pressed)
 	hud.reset_view_pressed.connect(_on_reset_view_pressed)
-	hud.settings_pressed.connect(func() -> void: open_settings())
 	hud.pause_pressed.connect(open_pause_menu)
 	hud.upgrade_pressed.connect(_on_upgrade_pressed)
 	hud.sell_pressed.connect(_on_sell_pressed)
@@ -145,6 +149,7 @@ func _ready() -> void:
 	pause_menu.guide_pressed.connect(func() -> void: open_guide(false, true))
 	pause_menu.new_game_pressed.connect(func() -> void: _on_restart_pressed())
 	pause_menu.main_menu_pressed.connect(_return_to_menu)
+	pause_menu.quit_pressed.connect(_on_quit_pressed)
 
 	guide_panel = GUIDE_PANEL_SCRIPT.new()
 	guide_panel.name = "GuidePanel"
@@ -359,6 +364,10 @@ func _reset_pointer_state() -> void:
 
 func _reset_world() -> void:
 	_last_resources_audio = -1
+	_battle_credits_earned = 0
+	_battle_kills = 0
+	_battle_towers_built = 0
+	_last_resource_value = -1
 	if audio != null:
 		audio.release_loops_with_prefix("enemy_")
 		audio.release_loops_with_prefix("tower_")
@@ -1173,6 +1182,8 @@ func _on_build_type_requested(type: String) -> void:
 		return
 	if _build_type == type:
 		_build_type = ""
+		if _placement_preview != null:
+			_placement_preview.hide_preview()
 	else:
 		_build_type = type
 		set_selected_tower(null)
@@ -1220,6 +1231,8 @@ func place_tower_at(point: Vector2, type: String) -> bool:
 			var is_ahsoka := type == "ahsoka"
 			audio.acquire_loop("tower_%d" % tower.get_instance_id(), "sabre_hum_ahsoka" if is_ahsoka else "sabre_hum_anakin", sabre_pos)
 			audio.play("sabre_ignite_ahsoka" if is_ahsoka else "sabre_ignite_anakin", sabre_pos)
+	_battle_towers_built += 1
+	hud.notify_tower_placed()
 	_refresh_build_state()
 	return true
 
@@ -1375,7 +1388,47 @@ func _refresh_tower_dock() -> void:
 		upgrade_text = "Upgrade: %s (%d)" % [str(up["name"]), int(up["cost"])]
 		upgrade_enabled = economy.resources >= int(up["cost"])
 	var sell_text := "Verkaufen (+%d)" % tower.get_sell_value()
-	hud.show_tower_info(html, upgrade_text, upgrade_enabled, sell_text, true)
+	var range_text := ("%d–%d" % [min_px, range_px]) if min_px > 0 else str(range_px)
+	var current_upgrade_name := ""
+	if lvl > 1:
+		var upgrades: Array = def["upgrades"]
+		if lvl - 2 < upgrades.size():
+			current_upgrade_name = str(upgrades[lvl - 2]["name"])
+	var ability_parts: Array[String] = []
+	if bool(st.get("melee", false)):
+		if bool(st.get("sabre_throw", false)):
+			ability_parts.append("Lichtschwertwurf freigeschaltet")
+		else:
+			ability_parts.append("Nur Nahkampf mit Lichtschwert")
+	if float(st.get("splash", 0.0)) > 0.0:
+		ability_parts.append("Fläche: %d" % int(round(float(st["splash"]) / GameData.PX)))
+	if float(st.get("slow", 0.0)) > 0.0:
+		ability_parts.append("Tempo: %d%% für %s s" % [int(round(float(st["slow"]) * 100.0)), _fmt_stat(float(st["slow_duration"]))])
+	if float(st.get("ion_bonus", 0.0)) > 0.0:
+		ability_parts.append("×%s gegen Panzer" % _fmt_stat(float(st["ion_bonus"])))
+	var info := {
+		"html": html,
+		"type": tower.get_type(),
+		"name": str(def["name"]),
+		"level": lvl,
+		"max_level": max_lvl,
+		"stars": stars,
+		"upgrade_name": current_upgrade_name,
+		"damage": _fmt_stat(float(st["damage"])),
+		"range": range_text,
+		"fire_rate": _fmt_stat(float(st["fire_rate"])),
+		"kills": str(tower.kills),
+		"sell": "+%d" % tower.get_sell_value(),
+		"ability": " · ".join(ability_parts),
+	}
+	# Lebenspunkte nur anzeigen, wenn der Einheitentyp tatsächlich einen Wert besitzt.
+	if st.has("hp"):
+		info["health"] = _fmt_stat(float(st["hp"]))
+	elif st.has("health"):
+		info["health"] = _fmt_stat(float(st["health"]))
+	elif st.has("max_health"):
+		info["health"] = _fmt_stat(float(st["max_health"]))
+	hud.show_tower_selection(info, upgrade_text, upgrade_enabled, sell_text, true)
 
 
 func _fmt_stat(value: float) -> String:
@@ -1465,6 +1518,9 @@ func get_enemy_pool_active_count() -> int:
 
 
 func _on_resources_changed(value: int) -> void:
+	if _last_resource_value >= 0 and value > _last_resource_value:
+		_battle_credits_earned += value - _last_resource_value
+	_last_resource_value = value
 	hud.set_resources(value)
 	_refresh_build_state()
 	if _last_resources_audio >= 0 and audio != null and value != _last_resources_audio:
@@ -1665,6 +1721,7 @@ func _credit_kill(tower: Tower, count: int) -> void:
 	if count <= 0 or tower == null or not is_instance_valid(tower):
 		return
 	tower.kills += count
+	_battle_kills += count
 	if _selected_tower == tower:
 		_refresh_tower_dock()
 
@@ -1784,7 +1841,12 @@ func _finish_battle(victory: bool) -> void:
 	else:
 		hud.show_wave_stopped()
 	_refresh_build_state()
-	hud.show_end_overlay(victory, maxi(1, wave_manager.current_wave), economy.lives)
+	var stats := {
+		"credits_earned": _battle_credits_earned,
+		"kills": _battle_kills,
+		"towers": towers_root.get_child_count(),
+	}
+	hud.show_end_overlay(victory, maxi(1, wave_manager.current_wave), economy.lives, stats)
 	_update_time_scale()
 
 

@@ -20,6 +20,10 @@ var accent_left_color: Color = Color(0.0, 0.0, 0.0, 0.0)
 var accent_left_width: float = 3.0
 var accent_top_color: Color = Color(0.0, 0.0, 0.0, 0.0)
 var accent_top_width: float = 3.0
+## Optionale abgeschrägte Ecken für die Sci-Fi-Konsolenoptik (0 = klassisch rund).
+## Bitmaske: 1 = oben links, 2 = oben rechts, 4 = unten rechts, 8 = unten links.
+var chamfer: float = 0.0
+var chamfer_mask: int = 0
 
 const CORNER_SEGMENTS := 6
 const SHADOW_LAYERS := 5
@@ -30,12 +34,12 @@ func _draw(canvas_item: RID, rect: Rect2) -> void:
 		return
 	var radius := clampf(corner_radius, 0.0, minf(rect.size.x, rect.size.y) * 0.5)
 
-	# 1. Weicher Schein nach außen (z. B. ausgewählte Baukarte).
+	# 1. Weicher Schein nach außen (z. B. ausgewählte Einheitenkarte).
 	if glow_color.a > 0.0 and glow_size > 0.0:
 		for i in SHADOW_LAYERS:
 			var t := float(i + 1) / float(SHADOW_LAYERS)
 			var grow := glow_size * t
-			_draw_filled_polygon(canvas_item, _rounded_rect(rect.grow(grow), radius + grow), _with_alpha(glow_color, glow_color.a * 0.20))
+			_draw_filled_polygon(canvas_item, _panel_points(rect.grow(grow), radius + grow, grow), _with_alpha(glow_color, glow_color.a * 0.20))
 
 	# 2. Weicher Schlagschatten (CSS: 0 10px 30px rgba(2, 8, 16, .38)).
 	if shadow_color.a > 0.0 and shadow_size > 0.0:
@@ -43,10 +47,10 @@ func _draw(canvas_item: RID, rect: Rect2) -> void:
 			var t := float(i + 1) / float(SHADOW_LAYERS)
 			var grow := shadow_size * t
 			var layer_rect := Rect2(rect.position + shadow_offset * (0.35 + 0.65 * t), rect.size).grow(grow)
-			_draw_filled_polygon(canvas_item, _rounded_rect(layer_rect, radius + grow), _with_alpha(shadow_color, shadow_color.a * 0.19))
+			_draw_filled_polygon(canvas_item, _panel_points(layer_rect, radius + grow, grow), _with_alpha(shadow_color, shadow_color.a * 0.19))
 
 	# 3. Körper mit Verlauf.
-	var body_points := _rounded_rect(rect, radius)
+	var body_points := _panel_points(rect, radius, 0.0)
 	if fill_top.a > 0.0 or fill_bottom.a > 0.0:
 		var colors := PackedColorArray()
 		colors.resize(body_points.size())
@@ -83,7 +87,7 @@ func _draw(canvas_item: RID, rect: Rect2) -> void:
 
 	# 5. Rand.
 	if border_width > 0.0 and border_color.a > 0.0:
-		var outline := _rounded_rect(rect.grow(-border_width * 0.5), maxf(radius - border_width * 0.5, 0.0))
+		var outline := _panel_points(rect.grow(-border_width * 0.5), maxf(radius - border_width * 0.5, 0.0), -border_width * 0.5)
 		outline.append(outline[0])
 		_draw_polyline(canvas_item, outline, border_color, border_width)
 
@@ -100,6 +104,48 @@ func _draw(canvas_item: RID, rect: Rect2) -> void:
 		if rect.size.x - inset_x * 2.0 > 4.0:
 			var top_rect := Rect2(rect.position.x + inset_x, rect.position.y + border_width + 0.5, rect.size.x - inset_x * 2.0, accent_top_width)
 			_draw_filled_polygon(canvas_item, _rounded_rect(top_rect, accent_top_width * 0.5), accent_top_color)
+
+
+## Liefert den Umriss eines Panels: abgeschrägt (Sci-Fi-Ecken) oder klassisch rund.
+## grow_amount vergrößert/verkleinert auch die Schräge (für Schein, Schatten, Rand).
+func _panel_points(rect: Rect2, radius: float, grow_amount: float) -> PackedVector2Array:
+	if chamfer <= 0.0 or chamfer_mask == 0:
+		return _rounded_rect(rect, radius)
+	var cut := clampf(chamfer + grow_amount * 0.5, 0.0, minf(rect.size.x, rect.size.y) * 0.42)
+	if cut <= 0.25:
+		return _rounded_rect(rect, radius)
+	var tl := cut if (chamfer_mask & 1) != 0 else 0.0
+	var tr := cut if (chamfer_mask & 2) != 0 else 0.0
+	var br := cut if (chamfer_mask & 4) != 0 else 0.0
+	var bl := cut if (chamfer_mask & 8) != 0 else 0.0
+	var x0 := rect.position.x
+	var y0 := rect.position.y
+	var x1 := rect.end.x
+	var y1 := rect.end.y
+	var points := PackedVector2Array()
+	if tl > 0.0:
+		_append_point(points, Vector2(x0, y0 + tl))
+		_append_point(points, Vector2(x0 + tl, y0))
+	else:
+		_append_point(points, Vector2(x0, y0))
+	if tr > 0.0:
+		_append_point(points, Vector2(x1 - tr, y0))
+		_append_point(points, Vector2(x1, y0 + tr))
+	else:
+		_append_point(points, Vector2(x1, y0))
+	if br > 0.0:
+		_append_point(points, Vector2(x1, y1 - br))
+		_append_point(points, Vector2(x1 - br, y1))
+	else:
+		_append_point(points, Vector2(x1, y1))
+	if bl > 0.0:
+		_append_point(points, Vector2(x0 + bl, y1))
+		_append_point(points, Vector2(x0, y1 - bl))
+	else:
+		_append_point(points, Vector2(x0, y1))
+	if points.size() > 3 and points[0].distance_squared_to(points[points.size() - 1]) <= 0.0001:
+		points.remove_at(points.size() - 1)
+	return points
 
 
 func _draw_filled_polygon(canvas_item: RID, points: PackedVector2Array, color: Color) -> void:

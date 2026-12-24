@@ -1,10 +1,12 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
-// Wehende Fahne von Echo Base. UV.x: 0 am Mast .. 1 am freien Ende, UV.y: 0 oben .. 1 unten.
+// Wehende Fahne von Echo Base im Low-Poly-Stil: klare, abgestufte Faltenbänder,
+// großes Stern-Emblem in der Mitte, helle Hoist- und Saumbänder.
+// UV.x: 0 am Mast .. 1 am freien Ende, UV.y: 0 oben .. 1 unten.
 
-uniform vec3 base_color : source_color = vec3(0.76, 0.19, 0.18);
-uniform vec3 fold_tint : source_color = vec3(0.92, 0.36, 0.31);
-uniform vec3 emblem_color : source_color = vec3(0.96, 0.82, 0.58);
+uniform vec3 base_color : source_color = vec3(0.50, 0.07, 0.07);
+uniform vec3 fold_tint : source_color = vec3(0.74, 0.17, 0.13);
+uniform vec3 emblem_color : source_color = vec3(0.88, 0.76, 0.50);
 uniform float wave_amp = 0.17;
 uniform float wave_speed = 3.4;
 
@@ -25,15 +27,25 @@ void vertex() {
 }
 
 void fragment() {
-	float fold = 0.5 + 0.5 * sin(wave_phase * 0.9 + 0.8);
-	float fold2 = 0.5 + 0.5 * sin(fuv.x * 5.2 - TIME * wave_speed * 0.7 + fuv.y * 3.0);
-	vec3 col = mix(base_color, fold_tint, clamp(fold * 0.55 + fold2 * 0.25, 0.0, 1.0));
-	// Helles Stern-/Feld-Emblem nahe dem Mast.
-	vec2 e = vec2((fuv.x - 0.16) * 2.3, fuv.y - 0.5);
+	// Falten als harte Licht- und Schattenbänder, über die Fahne laufend.
+	float fold = step(0.0, sin(wave_phase * 0.9 + 0.8));
+	float fold2 = step(0.0, sin(fuv.x * 5.6 - TIME * wave_speed * 0.7 + fuv.y * 2.6));
+	float shade = fold * 0.58 + fold2 * 0.36;
+	vec3 col = mix(base_color, fold_tint, clamp(shade, 0.0, 1.0));
+	col = mix(col, base_color * 0.66, (1.0 - fold) * 0.45);
+
+	// Helle Hoist- und Saumbänder (harte Kanten).
+	col = mix(col, emblem_color, step(fuv.x, 0.055));
+	col = mix(col, emblem_color * 0.92, step(0.945, fuv.y));
+
+	// Großes Emblem: flache goldene Scheibe mit rotem Rautenstern und hellem Kern.
+	vec2 e = vec2((fuv.x - 0.56) * 1.8, fuv.y - 0.48);
+	float r = length(e);
 	float diamond = abs(e.x) + abs(e.y);
-	col = mix(col, emblem_color, 1.0 - smoothstep(0.16, 0.22, diamond));
-	// Schmaler heller Saum am freien Ende.
-	col = mix(col, emblem_color * 0.9, smoothstep(0.93, 1.0, fuv.x) * 0.35);
+	col = mix(col, emblem_color, 1.0 - step(0.30, r));
+	col = mix(col, base_color * 0.92, (1.0 - step(0.185, diamond)) * step(r, 0.30));
+	col = mix(col, emblem_color, 1.0 - step(0.060, r));
+
 	ALBEDO = col;
 	ROUGHNESS = 0.84;
 	SPECULAR = 0.28;

@@ -1,7 +1,10 @@
 class_name SkySpeeder
 extends Node3D
 const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
-## Snowspeeder, der weit über Hoth seine Runde dreht (Atmosphäre, keine Spielmechanik).
+## Snowspeeder im Low-Poly-Stil, der weit über Hoth seine Runde dreht (Atmosphäre,
+## keine Spielmechanik): facettierter Rumpf mit spitzer Nase und Luftansaugern,
+## verglaster Kanzel mit Rahmen, zwei gepfeilten Flügeln mit orangefarbenen Streifen,
+## Luftbremsen, facettierten Kanonen, Harpunen-Kanone und Zwillings-Triebwerken.
 
 @export var orbit_center := Vector3(0.0, 0.0, -14.0)
 @export var orbit_radius_x := 30.0
@@ -12,7 +15,6 @@ const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
 @export var bob_amount := 1.1
 
 var _time := 0.0
-var _materials: Dictionary = {}
 
 
 func _ready() -> void:
@@ -25,77 +27,182 @@ func _process(delta: float) -> void:
 	_update_pose()
 
 
-func _mat(color: Color, metallic: float = 0.15, roughness: float = 0.55) -> ShaderMaterial:
-	var key := "%s_%.2f_%.2f" % [color.to_html(), metallic, roughness]
-	if _materials.has(key):
-		return _materials[key] as ShaderMaterial
-	var m := SurfaceLibrary.colored("speeder", color, {
-		"metallic_base": clampf(metallic, 0.1, 0.9), "roughness_base": roughness,
-		"panel_seed": float(abs(hash(key)) % 7) * 0.31,
-	})
-	_materials[key] = m
-	return m
+## Rumpfabschnitt zwischen zwei Querschnitten (Low-Poly-Loft in der YZ-Ebene).
+static func _loft(st: SurfaceTool, z0: float, w0: float, top0: float, bot0: float, z1: float, w1: float, top1: float, bot1: float, col_top: Color, col_side: Color, col_bot: Color, cap_front: bool = false, cap_back: bool = false) -> void:
+	HothGeometry.add_quad(st, Vector3(-w0, top0, z0), Vector3(w0, top0, z0), Vector3(w1, top1, z1), Vector3(-w1, top1, z1), col_top, Vector3(0.0, 1.0, 0.0))
+	HothGeometry.add_quad(st, Vector3(-w0, bot0, z0), Vector3(-w1, bot1, z1), Vector3(w1, bot1, z1), Vector3(w0, bot0, z0), col_bot, Vector3(0.0, -1.0, 0.0))
+	HothGeometry.add_quad(st, Vector3(-w0, bot0, z0), Vector3(-w0, top0, z0), Vector3(-w1, top1, z1), Vector3(-w1, bot1, z1), col_side, Vector3(-1.0, 0.0, 0.0))
+	HothGeometry.add_quad(st, Vector3(w0, bot0, z0), Vector3(w1, bot1, z1), Vector3(w1, top1, z1), Vector3(w0, top0, z0), col_side, Vector3(1.0, 0.0, 0.0))
+	if cap_front:
+		HothGeometry.add_quad(st, Vector3(-w0, bot0, z0), Vector3(w0, bot0, z0), Vector3(w0, top0, z0), Vector3(-w0, top0, z0), col_side, Vector3(0.0, 0.0, -1.0))
+	if cap_back:
+		HothGeometry.add_quad(st, Vector3(-w1, bot1, z1), Vector3(-w1, top1, z1), Vector3(w1, top1, z1), Vector3(w1, bot1, z1), col_side, Vector3(0.0, 0.0, 1.0))
 
 
-func _add_box(node_name: String, center: Vector3, size: Vector3, material: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	mesh.size = size
+func _add_mesh(node_name: String, st: SurfaceTool, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
-	mi.mesh = mesh
-	mi.material_override = material
-	mi.position = center
-	mi.rotation_degrees = rot_deg
+	mi.mesh = HothGeometry.commit(st, mat)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	return mi
 
 
 func _build() -> void:
-	var body := _mat(Color(0.80, 0.84, 0.89), 0.25, 0.42)
-	var body_dark := _mat(Color(0.55, 0.62, 0.71), 0.25, 0.5)
-	var stripe := _mat(Color(0.88, 0.45, 0.18), 0.1, 0.5)
-	var glass := _mat(Color(0.13, 0.24, 0.38), 0.4, 0.2)
-	var dark := _mat(Color(0.16, 0.20, 0.27), 0.4, 0.45)
+	# Ein Low-Poly-Material; die Farben kommen aus den Vertexfarben (Facetten-Malstil).
+	var paint := SurfaceLibrary.create("speeder", {
+		"use_vertex_color": true, "vertex_color_srgb": true, "base_color": Color(1.0, 1.0, 1.0),
+		"panel_seed": 1.24, "panel_strength": 0.62, "metallic_base": 0.30, "roughness_base": 0.46,
+		"snow_amount": 0.0, "frost": 0.30, "wear": 0.45, "grime": 0.40,
+		"tint_variation": 0.18, "ground_grime": 0.0,
+	})
+	var body := Color(0.80, 0.84, 0.89)
+	var body_top := Color(0.90, 0.93, 0.96)
+	var body_side := Color(0.68, 0.73, 0.81)
+	var belly := Color(0.42, 0.48, 0.57)
+	var dark := Color(0.22, 0.27, 0.35)
+	var deep := Color(0.13, 0.17, 0.24)
+	var metal := Color(0.38, 0.43, 0.51)
+	var orange := Color(0.90, 0.46, 0.18)
+	var glass_top := Color(0.16, 0.30, 0.46)
+	var glass_side := Color(0.08, 0.16, 0.28)
+	var axis_z := Basis(Vector3(1.0, 0.0, 0.0), PI * 0.5)
+
+	# --- Rumpf (Nase zeigt in -Z-Richtung) ------------------------------------------
+	var fus := HothGeometry.begin()
+	_loft(fus, -1.46, 0.06, -0.02, -0.07, -1.12, 0.24, 0.085, -0.125, body_top, body, belly, true, false)
+	_loft(fus, -1.12, 0.24, 0.085, -0.125, -0.52, 0.37, 0.17, -0.165, body_top, body, belly)
+	_loft(fus, -0.52, 0.37, 0.17, -0.165, 0.30, 0.43, 0.225, -0.175, body_top, body, belly)
+	_loft(fus, 0.30, 0.43, 0.225, -0.175, 0.92, 0.40, 0.20, -0.145, body_top, body_side, belly)
+	_loft(fus, 0.92, 0.40, 0.20, -0.145, 1.14, 0.29, 0.13, -0.10, body_side, body_side, belly, false, true)
+	# Seitliche Luftansauger und Rumpfschienen.
+	for sx in [-1.0, 1.0]:
+		var s: float = float(sx)
+		HothGeometry.add_box(fus, Vector3(s * 0.395, 0.02, -0.20), Vector3(0.11, 0.14, 0.38), dark)
+		HothGeometry.add_box(fus, Vector3(s * 0.445, 0.02, -0.36), Vector3(0.05, 0.10, 0.06), body_side)
+		HothGeometry.add_box(fus, Vector3(s * 0.25, -0.185, 0.72), Vector3(0.09, 0.05, 0.48), dark)
+		HothGeometry.add_box(fus, Vector3(s * 0.20, -0.135, -0.48), Vector3(0.06, 0.09, 0.32), dark)
+		HothGeometry.add_box(fus, Vector3(s * 0.455, 0.09, 0.36), Vector3(0.06, 0.16, 0.52), body_side)
+	# Kanzelrahmen (Seitenholme und Bügel).
+	for sx in [-1.0, 1.0]:
+		HothGeometry.add_box(fus, Vector3(float(sx) * 0.225, 0.27, -0.18), Vector3(0.045, 0.05, 0.86), body_top)
+	HothGeometry.add_box(fus, Vector3(0.0, 0.35, -0.37), Vector3(0.34, 0.035, 0.05), body_top)
+	HothGeometry.add_box(fus, Vector3(0.0, 0.362, -0.10), Vector3(0.40, 0.035, 0.05), body_top)
+	HothGeometry.add_box(fus, Vector3(0.0, 0.292, 0.20), Vector3(0.30, 0.035, 0.05), body_top)
+	_add_mesh("Fuselage", fus, paint)
+
+	# --- Kanzel (facettiertes Glas) --------------------------------------------------
+	var can := HothGeometry.begin()
+	_loft(can, -0.66, 0.07, 0.20, 0.15, -0.34, 0.215, 0.34, 0.14, glass_top, glass_side, glass_side, true, false)
+	_loft(can, -0.34, 0.215, 0.34, 0.14, 0.06, 0.235, 0.355, 0.14, glass_top, glass_side, glass_side)
+	_loft(can, 0.06, 0.235, 0.355, 0.14, 0.26, 0.15, 0.25, 0.15, glass_top, glass_side, glass_side, false, true)
+	_add_mesh("Canopy", can, paint)
+
+	# --- Flügel: gepfeilte Facettenflächen mit Spitzen-Pod und Kanone ---------------
+	var wing_top := func(x: float, z: float) -> float:
+		var ax := clampf((absf(x) - 0.30) / 1.14, 0.0, 1.0)
+		var z_le := lerpf(-0.50, -0.24, ax)
+		var z_te := lerpf(0.66, 0.44, ax)
+		return lerpf(lerpf(0.095, 0.141, ax), lerpf(0.075, 0.121, ax), clampf((z - z_le) / (z_te - z_le), 0.0, 1.0))
+	var wing_bottom := func(x: float, z: float) -> float:
+		var ax := clampf((absf(x) - 0.30) / 1.14, 0.0, 1.0)
+		var z_le := lerpf(-0.50, -0.24, ax)
+		var z_te := lerpf(0.66, 0.44, ax)
+		return lerpf(lerpf(0.015, 0.089, ax), lerpf(-0.005, 0.069, ax), clampf((z - z_le) / (z_te - z_le), 0.0, 1.0))
+
+	var wings := HothGeometry.begin()
+	for sx in [-1.0, 1.0]:
+		var s2: float = float(sx)
+		var r_le := Vector3(s2 * 0.30, 0.055, -0.50)
+		var r_te := Vector3(s2 * 0.30, 0.035, 0.66)
+		var t_le := Vector3(s2 * 1.44, 0.115, -0.24)
+		var t_te := Vector3(s2 * 1.44, 0.095, 0.44)
+		var hr := 0.040
+		var ht := 0.026
+		# Ober- und Unterseite
+		HothGeometry.add_quad(wings, r_le + Vector3(0.0, hr, 0.0), r_te + Vector3(0.0, hr, 0.0), t_te + Vector3(0.0, ht, 0.0), t_le + Vector3(0.0, ht, 0.0), body_top, Vector3(0.0, 1.0, 0.0))
+		HothGeometry.add_quad(wings, r_le - Vector3(0.0, hr, 0.0), t_le - Vector3(0.0, ht, 0.0), t_te - Vector3(0.0, ht, 0.0), r_te - Vector3(0.0, hr, 0.0), body_side, Vector3(0.0, -1.0, 0.0))
+		# Vorderkante, Hinterkante, Spitze und Wurzel
+		HothGeometry.add_quad(wings, r_le - Vector3(0.0, hr, 0.0), r_le + Vector3(0.0, hr, 0.0), t_le + Vector3(0.0, ht, 0.0), t_le - Vector3(0.0, ht, 0.0), dark, Vector3(0.0, 0.0, -1.0))
+		HothGeometry.add_quad(wings, r_te - Vector3(0.0, hr, 0.0), t_te - Vector3(0.0, ht, 0.0), t_te + Vector3(0.0, ht, 0.0), r_te + Vector3(0.0, hr, 0.0), body_side, Vector3(0.0, 0.0, 1.0))
+		HothGeometry.add_quad(wings, t_le - Vector3(0.0, ht, 0.0), t_le + Vector3(0.0, ht, 0.0), t_te + Vector3(0.0, ht, 0.0), t_te - Vector3(0.0, ht, 0.0), body_side, Vector3(s2, 0.0, 0.0))
+		HothGeometry.add_quad(wings, r_le - Vector3(0.0, hr, 0.0), r_te - Vector3(0.0, hr, 0.0), r_te + Vector3(0.0, hr, 0.0), r_le + Vector3(0.0, hr, 0.0), body_side, Vector3(-s2, 0.0, 0.0))
+		# Flügelspitzen-Pod mit orangefarbener Kappe.
+		HothGeometry.add_box(wings, Vector3(s2 * 1.43, 0.115, -0.02), Vector3(0.13, 0.115, 0.56), dark)
+		HothGeometry.add_box(wings, Vector3(s2 * 1.43, 0.14, -0.28), Vector3(0.10, 0.07, 0.14), orange)
+		# Kanonenbehälter mit facettiertem Lauf und Mündungsring.
+		HothGeometry.add_box(wings, Vector3(s2 * 1.33, 0.10, -0.42), Vector3(0.11, 0.10, 0.32), body_side)
+		HothGeometry.add_cyl(wings, Vector3(s2 * 1.33, 0.10, -0.86), 0.028, 0.042, 0.62, 6, dark, axis_z)
+		HothGeometry.add_cyl(wings, Vector3(s2 * 1.33, 0.10, -1.19), 0.046, 0.050, 0.07, 6, metal, axis_z)
+	_add_mesh("Wings", wings, paint)
+
+	# --- Orange Markierungen (Nase, Flügeloberseite, Flügelunterseite) ---------------
+	var stripes := HothGeometry.begin()
+	HothGeometry.add_quad(stripes, Vector3(-0.244, 0.098, -1.10), Vector3(0.244, 0.098, -1.10), Vector3(0.30, 0.135, -0.84), Vector3(-0.30, 0.135, -0.84), orange, Vector3(0.0, 1.0, 0.0))
+	for sx in [-1.0, 1.0]:
+		var s3: float = float(sx)
+		var xa := s3 * 0.62
+		var xb := s3 * 1.22
+		var za := -0.13
+		var zb := 0.11
+		# Oberseite (leicht über der Fläche)
+		HothGeometry.add_quad(stripes,
+			Vector3(xa, float(wing_top.call(xa, za)) + 0.014, za), Vector3(xa, float(wing_top.call(xa, zb)) + 0.014, zb),
+			Vector3(xb, float(wing_top.call(xb, zb)) + 0.014, zb), Vector3(xb, float(wing_top.call(xb, za)) + 0.014, za),
+			orange, Vector3(0.0, 1.0, 0.0))
+		# Unterseite (leicht unter der Fläche)
+		HothGeometry.add_quad(stripes,
+			Vector3(xa, float(wing_bottom.call(xa, za)) - 0.014, za), Vector3(xb, float(wing_bottom.call(xb, za)) - 0.014, za),
+			Vector3(xb, float(wing_bottom.call(xb, zb)) - 0.014, zb), Vector3(xa, float(wing_bottom.call(xa, zb)) - 0.014, zb),
+			orange, Vector3(0.0, -1.0, 0.0))
+	_add_mesh("Stripes", stripes, paint)
+
+	# --- Luftbremsen (hochgestellte Klappen mit Scharnier) ---------------------------
+	var brakes := HothGeometry.begin()
+	for sx in [-1.0, 1.0]:
+		var s4: float = float(sx)
+		HothGeometry.add_box(brakes, Vector3(s4 * 0.94, 0.135, 0.36), Vector3(0.48, 0.045, 0.05), body_side)
+		HothGeometry.add_box_basis(brakes, Vector3(s4 * 0.94, 0.205, 0.47), Vector3(0.44, 0.025, 0.24), dark, Basis(Vector3(1.0, 0.0, 0.0), deg_to_rad(-34.0)))
+		# Kühlrippen auf der Klappe
+		HothGeometry.add_box_basis(brakes, Vector3(s4 * 0.94, 0.212, 0.47), Vector3(0.06, 0.035, 0.25), metal, Basis(Vector3(1.0, 0.0, 0.0), deg_to_rad(-34.0)))
+	_add_mesh("AirBrakes", brakes, paint)
+
+	# --- Zwillings-Triebwerke, Harpunen-Kanone und Heckdetails ------------------------
+	var eng := HothGeometry.begin()
+	for sx in [-1.0, 1.0]:
+		var s5: float = float(sx)
+		HothGeometry.add_cyl(eng, Vector3(s5 * 0.18, 0.03, 0.99), 0.12, 0.15, 0.44, 8, metal, axis_z)
+		HothGeometry.add_cyl(eng, Vector3(s5 * 0.18, 0.03, 1.19), 0.145, 0.155, 0.06, 8, dark, axis_z)
+		HothGeometry.add_cyl(eng, Vector3(s5 * 0.18, 0.03, 1.225), 0.10, 0.125, 0.04, 8, deep, axis_z)
+		HothGeometry.add_box(eng, Vector3(s5 * 0.18, 0.115, 0.78), Vector3(0.05, 0.05, 0.30), dark)
+	# Harpunen-Kanone auf dem Heck
+	HothGeometry.add_cyl(eng, Vector3(0.0, 0.215, 0.72), 0.09, 0.12, 0.18, 8, metal)
+	HothGeometry.add_box(eng, Vector3(0.0, 0.215, 0.72), Vector3(0.24, 0.05, 0.16), dark)
+	HothGeometry.add_cyl(eng, Vector3(0.0, 0.225, 0.96), 0.035, 0.05, 0.44, 6, dark, axis_z)
+	HothGeometry.add_cyl(eng, Vector3(0.0, 0.225, 1.19), 0.055, 0.04, 0.08, 6, metal, axis_z)
+	_add_mesh("EnginesBlock", eng, paint)
+
+	# --- Triebwerksleuchten ----------------------------------------------------------
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = Color(1.0, 0.66, 0.36)
 	glow.emission_enabled = true
 	glow.emission = Color(1.0, 0.60, 0.32)
 	glow.emission_energy_multiplier = 2.4
 	glow.roughness = 0.4
-
-	# Rumpf (Nase zeigt in -Z-Richtung)
-	_add_box("Fuselage", Vector3(0.0, 0.0, 0.05), Vector3(0.62, 0.34, 1.72), body)
-	_add_box("Nose", Vector3(0.0, -0.01, -1.02), Vector3(0.44, 0.25, 0.55), body)
-	_add_box("NoseTip", Vector3(0.0, -0.01, -1.34), Vector3(0.26, 0.16, 0.18), body_dark)
-	_add_box("NoseStripe", Vector3(0.0, 0.02, -0.72), Vector3(0.64, 0.12, 0.26), stripe)
-	_add_box("RearBlock", Vector3(0.0, 0.02, 0.88), Vector3(0.52, 0.30, 0.34), body_dark)
-	_add_box("Canopy", Vector3(0.0, 0.22, -0.16), Vector3(0.40, 0.22, 0.62), glass)
-	_add_box("CanopyFrame", Vector3(0.0, 0.33, 0.08), Vector3(0.44, 0.05, 0.08), body)
-	# Flügel mit orangefarbenen Streifen, Luftbremsen und Kanonen
-	for side in [-1.0, 1.0]:
-		var s: float = float(side)
-		_add_box("Wing%+.0f" % s, Vector3(s * 0.82, -0.02, 0.16), Vector3(1.08, 0.07, 0.64), body)
-		_add_box("WingStripe%+.0f" % s, Vector3(s * 0.88, 0.022, 0.02), Vector3(0.86, 0.03, 0.16), stripe)
-		_add_box("AirBrake%+.0f" % s, Vector3(s * 0.95, 0.11, 0.52), Vector3(0.44, 0.24, 0.05), body_dark, Vector3(-28.0, 0.0, 0.0))
-		_add_box("WingCannon%+.0f" % s, Vector3(s * 1.34, -0.04, -0.44), Vector3(0.05, 0.05, 0.78), dark)
-		_add_box("WingTip%+.0f" % s, Vector3(s * 1.36, -0.02, 0.0), Vector3(0.10, 0.09, 0.32), stripe)
-	# Harpunen-Kabelkanone am Heck
-	_add_box("TowCable", Vector3(0.0, -0.05, 1.12), Vector3(0.10, 0.10, 0.38), dark)
-	# Zwillings-Triebwerke
-	for side in [-1.0, 1.0]:
-		var s2: float = float(side)
+	glow.disable_fog = true
+	for sx in [-1.0, 1.0]:
+		var s6: float = float(sx)
 		var engine := SphereMesh.new()
-		engine.radius = 0.085
-		engine.height = 0.17
+		engine.radius = 0.075
+		engine.height = 0.15
 		engine.radial_segments = 10
 		engine.rings = 5
 		var mi := MeshInstance3D.new()
-		mi.name = "EngineGlow%+.0f" % s2
+		mi.name = "EngineGlow%+.0f" % s6
 		mi.mesh = engine
 		mi.material_override = glow
-		mi.position = Vector3(s2 * 0.19, 0.02, 1.07)
-		mi.scale = Vector3(1.0, 1.0, 1.8)
+		mi.position = Vector3(s6 * 0.18, 0.03, 1.28)
+		mi.scale = Vector3(1.0, 1.0, 1.9)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 

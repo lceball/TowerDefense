@@ -42,6 +42,8 @@ const A_BELLY := Color(0.23, 0.26, 0.32)
 const A_HULL_DARK := Color(0.14, 0.17, 0.22)
 const A_JOINT := Color(0.09, 0.11, 0.15)
 const A_HYDRAULIC := Color(0.72, 0.77, 0.83)
+## Tiefdunkle Blende (Krageninnere, Öffnungen): schluckt Licht, wirkt als Schattenloch.
+const A_HOLLOW := Color(0.035, 0.045, 0.065)
 
 
 static func begin() -> SurfaceTool:
@@ -87,9 +89,102 @@ static func rod(st: SurfaceTool, a: Vector3, b: Vector3, r: float, color: Color,
 	HothGeometry.add_cyl(st, (a + b) * 0.5, r if r_top < 0.0 else r_top, r, length, sides, color, basis)
 
 
-## Kugel oder Ellipsoid.
+## Kugel oder Ellipsoid (facettiert).
 static func ball(st: SurfaceTool, center: Vector3, radius: float, color: Color, squash: Vector3 = Vector3.ONE, segments: int = 10, rings: int = 6) -> void:
 	HothGeometry.add_sphere(st, center, radius, color, segments, rings, Basis.IDENTITY, squash)
+
+
+## Konischer Quader (Pyramidenstumpf): Achse a -> b, Querschnitt an a = size_a,
+## an b = size_b (Breite × Tiefe in der Ebene quer zur Achse). Ergibt facettierte,
+## sich verjüngende Panzerteile (Platten, Stiefel, Arme, Läufe) statt reiner Kästen.
+static func loft(st: SurfaceTool, a: Vector3, b: Vector3, size_a: Vector2, size_b: Vector2, color: Color, roll: float = 0.0) -> void:
+	var diff := b - a
+	if diff.length() < 0.0001:
+		return
+	var basis := _axis_basis(diff / diff.length())
+	if roll != 0.0:
+		basis = basis * Basis(Vector3.UP, roll)
+	var ha := size_a * 0.5
+	var hb := size_b * 0.5
+	var a_pts: Array[Vector3] = [
+		a + basis * Vector3(-ha.x, 0.0, -ha.y), a + basis * Vector3(ha.x, 0.0, -ha.y),
+		a + basis * Vector3(ha.x, 0.0, ha.y), a + basis * Vector3(-ha.x, 0.0, ha.y),
+	]
+	var b_pts: Array[Vector3] = [
+		b + basis * Vector3(-hb.x, 0.0, -hb.y), b + basis * Vector3(hb.x, 0.0, -hb.y),
+		b + basis * Vector3(hb.x, 0.0, hb.y), b + basis * Vector3(-hb.x, 0.0, hb.y),
+	]
+	var axis_mid := (a + b) * 0.5
+	for i in 4:
+		var j := (i + 1) % 4
+		_quad_out(st, a_pts[i], a_pts[j], b_pts[j], b_pts[i], color, axis_mid)
+	var dir := diff / diff.length()
+	_cap_poly(st, a_pts, color, -dir)
+	_cap_poly(st, b_pts, color, dir)
+
+
+## Achterseitiger Prismenstumpf (Quader mit abgeschrägten Ecken): Achse a -> b,
+## Querschnitt an a = Breite wa × Höhe ha mit Abschrägung ca, an b = wb × hb mit cb.
+## Ideal für facettierte Rümpfe, Köpfe und Panzergehäuse im Low-Poly-Stil.
+## Bei senkrechter Achse: Breite = X-Ausdehnung, Höhe = Z-Ausdehnung; bei Achse
+## entlang Z: Breite = X, Höhe = Y; bei Achse entlang X: Breite = Z, Höhe = Y.
+static func octa_loft(st: SurfaceTool, a: Vector3, b: Vector3, wa: float, ha: float, ca: float, wb: float, hb: float, cb: float, color: Color) -> void:
+	var diff := b - a
+	if diff.length() < 0.0001:
+		return
+	var basis := _axis_basis(diff / diff.length())
+	var a_pts := _oct_pts(a, basis, wa, ha, ca)
+	var b_pts := _oct_pts(b, basis, wb, hb, cb)
+	var axis_mid := (a + b) * 0.5
+	for i in 8:
+		var j := (i + 1) % 8
+		_quad_out(st, a_pts[i], a_pts[j], b_pts[j], b_pts[i], color, axis_mid)
+	var dir := diff / diff.length()
+	_cap_poly(st, a_pts, color, -dir)
+	_cap_poly(st, b_pts, color, dir)
+
+
+## Spitzer Kiel / Kralle / Finne: breite Basis bei a, Spitze bei b.
+static func spike(st: SurfaceTool, a: Vector3, b: Vector3, size: Vector2, color: Color) -> void:
+	loft(st, a, b, size, Vector2(0.012, 0.012), color)
+
+
+## Schneehäufchen: flache, facettierte Kuppe auf einer Fläche.
+static func snow_blob(st: SurfaceTool, center: Vector3, radius: float, squash_xz: Vector2 = Vector2(1.3, 1.0), color: Color = SNOW) -> void:
+	HothGeometry.add_sphere(st, center, radius, color, 8, 4, Basis.IDENTITY, Vector3(squash_xz.x, 0.40, squash_xz.y))
+
+
+static func _quad_out(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, color: Color, ref: Vector3) -> void:
+	var outward := (p0 + p1 + p2 + p3) * 0.25 - ref
+	if outward.length_squared() < 0.0000000001:
+		outward = Vector3.UP
+	HothGeometry.add_quad(st, p0, p1, p2, p3, color, outward)
+
+
+static func _cap_poly(st: SurfaceTool, pts: Array[Vector3], color: Color, outward: Vector3) -> void:
+	var centroid := Vector3.ZERO
+	for p in pts:
+		centroid += p
+	centroid /= float(pts.size())
+	var n := pts.size()
+	for i in n:
+		HothGeometry.add_tri(st, centroid, pts[i], pts[(i + 1) % n], color, outward)
+
+
+static func _oct_pts(center: Vector3, basis: Basis, w: float, h: float, c: float) -> Array[Vector3]:
+	var hw := w * 0.5
+	var hh := h * 0.5
+	var cc := clampf(c, 0.001, minf(hw, hh) * 0.92)
+	return [
+		center + basis * Vector3(hw, 0.0, hh - cc),
+		center + basis * Vector3(hw - cc, 0.0, hh),
+		center + basis * Vector3(-hw + cc, 0.0, hh),
+		center + basis * Vector3(-hw, 0.0, hh - cc),
+		center + basis * Vector3(-hw, 0.0, -hh + cc),
+		center + basis * Vector3(-hw + cc, 0.0, -hh),
+		center + basis * Vector3(hw - cc, 0.0, -hh),
+		center + basis * Vector3(hw, 0.0, -hh + cc),
+	]
 
 
 ## Kleine Niete / Schraube (kleiner dunkler Würfel).
@@ -104,6 +199,25 @@ static func part(node_name: String, parent: String, pivot: Vector3, solid: Surfa
 		entry["solid"] = HothGeometry.commit(solid, null)
 	if glow != null:
 		entry["glow"] = HothGeometry.commit(glow, null)
+	return entry
+
+
+## Wie part(), verschiebt das Festkörper-Mesh aber um shift. Damit wird z. B. ein Fuß
+## weiter in Schienbein-Koordinaten modelliert, das Mesh liegt danach aber relativ zum
+## eigenen Fuß-Drehpunkt (Knöchel) und kann unabhängig gedreht werden.
+static func part_shifted(node_name: String, parent: String, pivot: Vector3, solid: SurfaceTool, shift: Vector3) -> Dictionary:
+	var entry := {"name": node_name, "parent": parent, "pivot": pivot}
+	if solid != null:
+		var mesh := HothGeometry.commit(solid, null)
+		if mesh != null and mesh.get_surface_count() > 0:
+			var arrays := mesh.surface_get_arrays(0)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for i in verts.size():
+				verts[i] += shift
+			arrays[Mesh.ARRAY_VERTEX] = verts
+			var out := ArrayMesh.new()
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			entry["solid"] = out
 	return entry
 
 

@@ -158,9 +158,10 @@ func _make_dust_system(soft_texture: Texture2D) -> GPUParticles3D:
 	return particles
 
 
-## Übernimmt Schneemenge und Grafikqualität aus den Einstellungen.
-func apply_settings(snow_level: String, quality: String) -> void:
-	var factor := float(GameSettings.quality_preset(quality)["snow_factor"])
+## Übernimmt Schneemenge und Umgebungsdetailqualität (low/medium/high/ultra) aus den
+## Einstellungen. Der Faktor skaliert nur die Optik (3D-Schnee und Eiskristallstaub).
+func apply_settings(snow_level: String, env_detail: String = "high") -> void:
+	var factor := float(GameSettings.ENV_DETAIL_SNOW_FACTOR.get(env_detail, 1.0))
 	var base: int = int(SNOW_BASE.get(snow_level, 400))
 	var snow_count := int(round(float(base) * factor))
 	var dust_count := int(round(float(base) * 0.22 * factor)) if base > 0 else 0

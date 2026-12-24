@@ -498,91 +498,176 @@ func _build_parts(cloth_mat: Material, metal_mat: Material, skin_mat: Material, 
 	var st := Geo.begin()
 	# --- Becken (Knoten "PelvisSolid", Drehpunkt Hüfte) ---
 	Geo.add_box(st, Vector3(0.0, -0.01, 0.0), Vector3(0.28, 0.13, 0.19), OUTFIT)
+	Geo.add_box(st, Vector3(0.0, 0.025, 0.0), Vector3(0.305, 0.04, 0.205), WRAP)
 	Geo.add_box_basis(st, Vector3(0.0, -0.21, -0.115), Vector3(0.17, 0.40, 0.032), TABARD, Basis(Vector3.RIGHT, -0.06))
+	Geo.add_box_basis(st, Vector3(0.0, -0.415, -0.132), Vector3(0.175, 0.035, 0.034), WRAP, Basis(Vector3.RIGHT, -0.06))
 	Geo.add_box_basis(st, Vector3(0.0, -0.18, 0.115), Vector3(0.20, 0.34, 0.032), TABARD, Basis(Vector3.RIGHT, 0.08))
+	Geo.add_box_basis(st, Vector3(0.0, -0.355, 0.132), Vector3(0.205, 0.035, 0.034), WRAP, Basis(Vector3.RIGHT, 0.08))
 	for side in [-1.0, 1.0]:
 		Geo.add_box_basis(st, Vector3(side * 0.155, -0.16, 0.0), Vector3(0.032, 0.30, 0.16), OUTFIT, Basis(Vector3.BACK, side * 0.10))
+		Geo.add_box_basis(st, Vector3(side * 0.172, -0.315, 0.0), Vector3(0.036, 0.035, 0.162), WRAP, Basis(Vector3.BACK, side * 0.10))
 	_add_rig_mesh("PelvisSolid", st, cloth_mat)
 	st = Geo.begin()
-	Geo.add_box(st, Vector3(0.0, 0.025, 0.0), Vector3(0.31, 0.055, 0.215), Color(0.30, 0.22, 0.14))
-	Geo.add_box(st, Vector3(0.0, 0.025, -0.112), Vector3(0.075, 0.07, 0.025), Color(0.62, 0.64, 0.70))
+	Geo.add_box(st, Vector3(0.0, 0.025, 0.0), Vector3(0.315, 0.058, 0.22), Color(0.30, 0.22, 0.14))
+	Geo.add_box(st, Vector3(0.0, 0.025, -0.115), Vector3(0.078, 0.072, 0.028), Color(0.62, 0.64, 0.70))
+	Geo.add_box(st, Vector3(0.0, 0.025, -0.132), Vector3(0.036, 0.036, 0.014), Color(0.30, 0.52, 0.72))
 	for side in [-1.0, 1.0]:
-		Geo.add_box(st, Vector3(side * 0.125, 0.005, -0.095), Vector3(0.055, 0.085, 0.045), Color(0.38, 0.30, 0.20))
+		Geo.add_box(st, Vector3(side * 0.128, 0.005, -0.095), Vector3(0.058, 0.088, 0.048), Color(0.38, 0.30, 0.20))
+		Geo.add_box(st, Vector3(side * 0.128, 0.042, -0.098), Vector3(0.062, 0.024, 0.052), Color(0.48, 0.39, 0.26))
+		Geo.add_cyl(st, Vector3(side * 0.085, 0.025, -0.113), 0.016, 0.016, 0.014, 6, Color(0.70, 0.72, 0.78), Basis(Vector3.RIGHT, PI * 0.5))
+		# Energiemagazine hinten am Gürtel und Werkzeugzylinder an der Hüfte
+		Geo.add_box(st, Vector3(side * 0.105, -0.005, 0.108), Vector3(0.045, 0.072, 0.03), Color(0.28, 0.30, 0.36))
+		Geo.add_box(st, Vector3(side * 0.105, 0.02, 0.124), Vector3(0.048, 0.02, 0.022), Color(0.62, 0.64, 0.70))
+		Geo.add_cyl(st, Vector3(side * 0.158, 0.068, 0.035), 0.021, 0.021, 0.078, 6, Color(0.56, 0.58, 0.64))
+		Geo.add_cyl(st, Vector3(side * 0.158, 0.108, 0.035), 0.025, 0.025, 0.018, 6, Color(0.20, 0.22, 0.28))
+	Geo.add_box_basis(st, Vector3(-0.158, -0.06, -0.01), Vector3(0.048, 0.10, 0.11), Color(0.36, 0.28, 0.18), Basis(Vector3.BACK, 0.10))
 	_add_rig_mesh("PelvisDetail", st, metal_mat)
 
 	# --- Brustkorb (Knoten "HeadSolid", Drehpunkt Taille) ---
 	st = Geo.begin()
 	Geo.add_box(st, Vector3(0.0, 0.16, 0.0), Vector3(0.30, 0.34, 0.185), OUTFIT)
-	Geo.add_box(st, Vector3(0.0, 0.055, 0.0), Vector3(0.315, 0.075, 0.20), WRAP)
-	Geo.add_box(st, Vector3(0.0, 0.13, 0.0), Vector3(0.28, 0.045, 0.195), WRAP)
-	Geo.add_box(st, Vector3(0.0, 0.075, -0.094), Vector3(0.10, 0.20, 0.03), TABARD)
+	Geo.add_box_basis(st, Vector3(0.0, 0.055, 0.0), Vector3(0.315, 0.075, 0.20), WRAP, Basis(Vector3.RIGHT, 0.04))
+	Geo.add_box_basis(st, Vector3(0.0, 0.13, 0.0), Vector3(0.295, 0.045, 0.198), WRAP.darkened(0.06), Basis(Vector3.BACK, 0.05))
+	Geo.add_box_basis(st, Vector3(0.0, 0.205, 0.0), Vector3(0.288, 0.036, 0.193), WRAP, Basis(Vector3.BACK, -0.05))
+	Geo.add_box_basis(st, Vector3(0.0, 0.305, 0.01), Vector3(0.25, 0.06, 0.17), TABARD, Basis(Vector3.RIGHT, 0.10))
+	Geo.add_box(st, Vector3(0.0, 0.08, -0.096), Vector3(0.10, 0.21, 0.032), TABARD)
+	Geo.add_box(st, Vector3(0.0, 0.145, -0.114), Vector3(0.055, 0.045, 0.018), STRIPE)
+	for side in [-1.0, 1.0]:
+		# Gekreuzte Rückenträger
+		Geo.add_box_basis(st, Vector3(side * 0.058, 0.17, 0.098), Vector3(0.046, 0.31, 0.026), TABARD, Basis(Vector3.BACK, side * 0.34))
+		Geo.add_box_basis(st, Vector3(side * 0.10, 0.075, -0.095), Vector3(0.05, 0.19, 0.024), WRAP, Basis(Vector3.BACK, side * 0.16))
 	if _level >= 2:
 		for side in [-1.0, 1.0]:
-			Geo.add_sphere(st, Vector3(side * 0.255, 0.345, 0.0), 0.10, TABARD, 8, 5, Basis.IDENTITY, Vector3(1.0, 0.78, 1.0))
+			# Zweiteilige Schulterstücke: facettierte Kappe mit Randplatte.
+			Geo.add_sphere(st, Vector3(side * 0.258, 0.35, 0.0), 0.102, TABARD, 7, 4, Basis.IDENTITY, Vector3(1.0, 0.80, 1.08))
+			Geo.add_box_basis(st, Vector3(side * 0.272, 0.292, 0.0), Vector3(0.145, 0.036, 0.175), WRAP, Basis(Vector3.BACK, -side * 0.30))
+			Geo.add_box_basis(st, Vector3(side * 0.25, 0.392, 0.0), Vector3(0.05, 0.022, 0.12), TABARD.darkened(0.15), Basis(Vector3.BACK, -side * 0.12))
 	if _level >= 3:
 		for side in [-1.0, 1.0]:
 			Geo.add_box_basis(st, Vector3(side * 0.10, -0.06, 0.13), Vector3(0.10, 0.32, 0.03), TABARD, Basis(Vector3.RIGHT, 0.10))
+			Geo.add_box_basis(st, Vector3(side * 0.10, -0.225, 0.147), Vector3(0.105, 0.035, 0.032), WRAP, Basis(Vector3.RIGHT, 0.10))
 	_add_rig_mesh("HeadSolid", st, cloth_mat)
 	st = Geo.begin()
-	Geo.add_cyl(st, Vector3(0.0, 0.315, 0.0), 0.085, 0.09, 0.035, 10, Color(0.15, 0.15, 0.18))
-	Geo.add_box(st, Vector3(0.0, 0.30, -0.085), Vector3(0.05, 0.035, 0.02), Color(0.72, 0.60, 0.30))
+	Geo.add_cyl(st, Vector3(0.0, 0.305, 0.0), 0.086, 0.092, 0.04, 8, Color(0.15, 0.15, 0.18))
+	Geo.add_cyl(st, Vector3(0.0, 0.335, 0.0), 0.074, 0.080, 0.022, 8, Color(0.24, 0.26, 0.32))
+	Geo.add_box(st, Vector3(0.0, 0.30, -0.086), Vector3(0.05, 0.036, 0.022), Color(0.72, 0.60, 0.30))
+	if _level >= 2:
+		# Umhangverschluss mit blauem Stein (Stufe 2).
+		Geo.add_box(st, Vector3(0.0, 0.255, -0.098), Vector3(0.085, 0.03, 0.024), Color(0.64, 0.66, 0.72))
+		Geo.add_sphere(st, Vector3(0.0, 0.255, -0.112), 0.022, Color(0.28, 0.52, 0.86), 6, 3, Basis.IDENTITY, Vector3(1.0, 1.0, 0.5))
+	if _level >= 3:
+		# Ahsokas Akul-Zahn-Kette: helle und blaue Zähne an einer Schnur (Stufe 3).
+		for k in 5:
+			var tx := (float(k) - 2.0) * 0.048
+			var ty := 0.298 - absf(float(k) - 2.0) * 0.012
+			var tooth_col := Color(0.93, 0.93, 0.90) if (k % 2) == 0 else Color(0.22, 0.46, 0.80)
+			Geo.add_cyl(st, Vector3(tx, ty, -0.104), 0.0, 0.016, 0.058, 5, tooth_col, Basis(Vector3.RIGHT, PI))
 	_add_rig_mesh("DetailSolid", st, metal_mat)
 
 	# --- Kopf, Montrals, Lekku (Knoten "SkinSolid", Drehpunkt Hals) ---
 	st = Geo.begin()
-	_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.07, 0.0), Vector3(0.0, 0.04, 0.0), 0.075, SKIN_COL)
-	Geo.add_sphere(st, Vector3(0.0, 0.14, 0.0), 0.115, SKIN_COL, 12, 7, Basis.IDENTITY, Vector3(1.0, 1.08, 1.0))
+	_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.07, 0.0), Vector3(0.0, 0.04, 0.0), 0.076, SKIN_COL)
+	Geo.add_sphere(st, Vector3(0.0, 0.14, 0.0), 0.114, SKIN_COL, 12, 7, Basis.IDENTITY, Vector3(0.95, 1.08, 1.0))
+	# Schmaleres Kinn, Wangenknochen und Mundpartie
+	Geo.add_box_basis(st, Vector3(0.0, 0.082, -0.042), Vector3(0.100, 0.075, 0.112), SKIN_COL, Basis(Vector3.RIGHT, 0.12))
+	Geo.add_box_basis(st, Vector3(0.0, 0.052, -0.072), Vector3(0.070, 0.040, 0.065), SKIN_COL, Basis(Vector3.RIGHT, 0.22))
+	Geo.add_box(st, Vector3(0.0, 0.128, -0.119), Vector3(0.024, 0.044, 0.034), SKIN_COL)
+	Geo.add_sphere(st, Vector3(0.0, 0.112, -0.130), 0.016, SKIN_COL, 6, 4)
 	for side in [-1.0, 1.0]:
-		Geo.add_sphere(st, Vector3(side * 0.045, 0.155, -0.102), 0.021, Color(0.96, 0.97, 0.99), 6, 4, Basis.IDENTITY, Vector3(1.0, 0.9, 0.4))
-		Geo.add_sphere(st, Vector3(side * 0.045, 0.155, -0.112), 0.010, Color(0.22, 0.32, 0.48), 6, 4, Basis.IDENTITY, Vector3(1.0, 1.0, 0.4))
-	Geo.add_box(st, Vector3(0.0, 0.07, -0.109), Vector3(0.05, 0.014, 0.02), Color(0.62, 0.22, 0.20))
-	Geo.add_cyl(st, Vector3(0.0, 0.225, 0.0), 0.118, 0.122, 0.06, 12, Color(0.20, 0.22, 0.28))
+		# Wangenknochen & Schläfen (gibt dem Gesicht Kontur)
+		Geo.add_box_basis(st, Vector3(side * 0.066, 0.118, -0.082), Vector3(0.040, 0.036, 0.040), SKIN_COL.darkened(0.04), Basis(Vector3.BACK, side * 0.35))
+		# Mandelaugen: schmalere Lider, Iris mit Pupille und Lidstrich
+		Geo.add_sphere(st, Vector3(side * 0.045, 0.155, -0.099), 0.018, Color(0.95, 0.96, 0.98), 8, 4, Basis.IDENTITY, Vector3(1.05, 0.70, 0.42))
+		Geo.add_sphere(st, Vector3(side * 0.045, 0.154, -0.108), 0.0105, Color(0.20, 0.40, 0.66), 6, 4, Basis.IDENTITY, Vector3(1.0, 1.0, 0.45))
+		Geo.add_sphere(st, Vector3(side * 0.045, 0.154, -0.113), 0.0052, Color(0.05, 0.06, 0.10), 5, 3, Basis.IDENTITY, Vector3(1.0, 1.0, 0.45))
+		Geo.add_box_basis(st, Vector3(side * 0.045, 0.165, -0.104), Vector3(0.040, 0.007, 0.022), Color(0.10, 0.09, 0.11), Basis(Vector3.BACK, -side * 0.10))
+		# Brauen: dünner, leicht zusammengezogen
+		Geo.add_box_basis(st, Vector3(side * 0.047, 0.183, -0.101), Vector3(0.050, 0.011, 0.02), Color(0.13, 0.15, 0.24), Basis(Vector3.BACK, -side * 0.16))
+		Geo.add_box(st, Vector3(side * 0.112, 0.14, 0.015), Vector3(0.024, 0.052, 0.040), SKIN_COL.darkened(0.05))
+		# Weiße Togruta-Gesichtsmarkierungen auf den Wangen
+		Geo.add_box_basis(st, Vector3(side * 0.082, 0.148, -0.076), Vector3(0.020, 0.030, 0.022), Color(0.95, 0.96, 0.98), Basis(Vector3.BACK, side * 0.42))
+	# Lippen: schmaler, natürlicher Ton
+	Geo.add_box(st, Vector3(0.0, 0.074, -0.109), Vector3(0.046, 0.012, 0.020), Color(0.56, 0.24, 0.24))
+	Geo.add_box(st, Vector3(0.0, 0.063, -0.106), Vector3(0.038, 0.012, 0.019), SKIN_COL.darkened(0.12))
+	# Halsband mit Perle
+	Geo.add_box(st, Vector3(0.0, 0.012, -0.078), Vector3(0.062, 0.010, 0.016), Color(0.22, 0.24, 0.30))
+	Geo.add_sphere(st, Vector3(0.0, -0.004, -0.086), 0.013, Color(0.86, 0.88, 0.92), 6, 4)
+	# Stirnband mit Mittelplatte
+	Geo.add_cyl(st, Vector3(0.0, 0.225, 0.0), 0.118, 0.122, 0.058, 8, Color(0.20, 0.22, 0.28))
+	Geo.add_box(st, Vector3(0.0, 0.225, -0.116), Vector3(0.062, 0.05, 0.022), WRAP)
 	for side in [-1.0, 1.0]:
-		var base := Vector3(side * 0.072, 0.25, 0.02)
-		var tip := Vector3(side * 0.135, 0.56 + 0.025 * float(_level - 1), 0.03)
-		_add_limb(st, Vector3.ZERO, 1.0, base, tip, 0.085, WHITE)
-		_add_limb(st, Vector3.ZERO, 1.0, base.lerp(tip, 0.65), tip, 0.055, WHITE)
-		for k in 2:
-			var p := base.lerp(tip, 0.28 + 0.30 * float(k))
-			var rr := 0.066 - 0.016 * float(k)
-			Geo.add_cyl(st, p, rr, rr, 0.036, 10, STRIPE)
+		# Montrals: facettierte Hörner mit Ringen und Spitzenkegel
+		var m_base := Vector3(side * 0.072, 0.25, 0.02)
+		var m_mid := Vector3(side * 0.108, 0.43 + 0.012 * float(_level - 1), 0.026)
+		var m_tip := Vector3(side * 0.138, 0.57 + 0.03 * float(_level - 1), 0.032)
+		var d_lo := (m_mid - m_base).normalized()
+		var d_hi := (m_tip - m_mid).normalized()
+		_add_limb(st, Vector3.ZERO, 1.0, m_base, m_mid, 0.088, WHITE)
+		_add_limb(st, Vector3.ZERO, 1.0, m_mid, m_tip, 0.060, WHITE)
+		Geo.add_cyl(st, m_tip + d_hi * 0.025, 0.0, 0.028, 0.085, 5, WHITE, _basis_y(d_hi))
+		var m_rings: Array = [[0.22, 0.076, d_lo], [0.46, 0.072, d_lo], [0.80, 0.052, d_hi]]
+		for rg in m_rings:
+			var rp: Vector3 = m_base.lerp(m_tip, float(rg[0]))
+			Geo.add_cyl(st, rp, float(rg[1]), float(rg[1]), 0.032, 8, STRIPE, _basis_y(rg[2]))
+		# Lekku: drei facettierte Segmente mit Ringen und Spitzenkegel
 		var l0 := Vector3(side * 0.095, 0.17, 0.02)
 		var l1 := Vector3(side * 0.15, -0.02, -0.055)
 		var l2 := Vector3(side * 0.145, -0.23, -0.10)
-		_add_limb(st, Vector3.ZERO, 1.0, l0, l1, 0.105, WHITE)
-		_add_limb(st, Vector3.ZERO, 1.0, l1, l2, 0.085, WHITE)
-		_add_limb(st, Vector3.ZERO, 1.0, l1.lerp(l2, 0.8), l2 + Vector3(-side * 0.01, -0.07, 0.0), 0.06, WHITE)
-		Geo.add_cyl(st, l0.lerp(l1, 0.55), 0.062, 0.062, 0.04, 10, STRIPE, Basis(Vector3.BACK, -side * 0.35))
-		Geo.add_cyl(st, l1.lerp(l2, 0.30), 0.054, 0.054, 0.035, 10, STRIPE)
-		Geo.add_cyl(st, l1.lerp(l2, 0.72), 0.048, 0.048, 0.03, 10, STRIPE)
+		var l3 := Vector3(side * 0.136, -0.305, -0.105)
+		var dl1 := (l1 - l0).normalized()
+		var dl2 := (l2 - l1).normalized()
+		var dl3 := (l3 - l2).normalized()
+		_add_limb(st, Vector3.ZERO, 1.0, l0, l1, 0.108, WHITE)
+		_add_limb(st, Vector3.ZERO, 1.0, l1, l2, 0.088, WHITE)
+		_add_limb(st, Vector3.ZERO, 1.0, l2, l3, 0.062, WHITE)
+		Geo.add_cyl(st, l3 + dl3 * 0.025, 0.0, 0.03, 0.075, 5, WHITE, _basis_y(dl3))
+		Geo.add_cyl(st, l0.lerp(l1, 0.55), 0.074, 0.074, 0.036, 8, STRIPE, _basis_y(dl1))
+		Geo.add_cyl(st, l1.lerp(l2, 0.30), 0.064, 0.064, 0.032, 8, STRIPE, _basis_y(dl2))
+		Geo.add_cyl(st, l1.lerp(l2, 0.74), 0.062, 0.062, 0.03, 8, STRIPE, _basis_y(dl2))
+		Geo.add_cyl(st, l2.lerp(l3, 0.45), 0.042, 0.042, 0.028, 8, STRIPE, _basis_y(dl3))
 	_add_rig_mesh("SkinSolid", st, skin_mat)
 	st = Geo.begin()
-	Geo.add_box(st, Vector3(0.0, 0.225, -0.118), Vector3(0.048, 0.042, 0.02), Color.WHITE)
+	Geo.add_box(st, Vector3(0.0, 0.225, -0.128), Vector3(0.036, 0.024, 0.018), Color.WHITE)
 	_add_rig_mesh("HeadGlow", st, glow_mat, false)
 
 	# --- Beine und Arme (Knoten je Gliedmaße, Drehpunkte an Gelenken) ---
 	for side in [-1.0, 1.0]:
 		var suf := "R" if side > 0.0 else "L"
 		st = Geo.begin()
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.01, 0.0), Vector3(0.0, -0.33, 0.0), 0.135, OUTFIT)
+		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.02, 0.0), Vector3(0.0, -0.33, 0.0), 0.145, OUTFIT)
+		Geo.add_box(st, Vector3(0.0, -0.10, 0.0), Vector3(0.150, 0.035, 0.140), WRAP.darkened(0.10))
+		Geo.add_box_basis(st, Vector3(0.0, -0.17, -0.068), Vector3(0.10, 0.19, 0.03), TABARD, Basis(Vector3.RIGHT, -0.03))
 		_add_rig_mesh("LegUpper" + suf, st, cloth_mat)
 		st = Geo.begin()
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.0, 0.0), Vector3(0.0, -0.30, 0.0), 0.115, OUTFIT)
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.16, 0.0), Vector3(0.0, -0.28, 0.0), 0.135, WRAP)
-		Geo.add_box(st, Vector3(0.0, -0.37, -0.01), Vector3(0.135, 0.26, 0.19), BOOTS)
-		Geo.add_box(st, Vector3(0.0, -0.30, -0.068), Vector3(0.10, 0.03, 0.02), Color(0.55, 0.58, 0.66))
+		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.0, 0.0), Vector3(0.0, -0.30, 0.0), 0.12, OUTFIT)
+		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.15, 0.0), Vector3(0.0, -0.275, 0.0), 0.14, WRAP)
+		Geo.add_sphere(st, Vector3(0.0, -0.015, -0.058), 0.074, Color(0.24, 0.27, 0.34), 7, 4, Basis.IDENTITY, Vector3(1.0, 0.95, 0.70))
+		Geo.add_box_basis(st, Vector3(0.0, -0.012, -0.106), Vector3(0.082, 0.075, 0.034), Color(0.31, 0.37, 0.50), Basis(Vector3.RIGHT, 0.10))
+		Geo.add_box_basis(st, Vector3(0.0, -0.135, -0.068), Vector3(0.085, 0.20, 0.032), Color(0.24, 0.27, 0.34), Basis(Vector3.RIGHT, -0.02))
+		Geo.add_box(st, Vector3(0.0, -0.30, -0.088), Vector3(0.070, 0.022, 0.02), Color(0.56, 0.59, 0.66))
+		Geo.add_box(st, Vector3(0.0, -0.235, 0.0), Vector3(0.152, 0.05, 0.176), WRAP.darkened(0.08))
+		Geo.add_box(st, Vector3(0.0, -0.37, -0.01), Vector3(0.138, 0.25, 0.192), BOOTS)
+		Geo.add_box(st, Vector3(0.0, -0.30, -0.070), Vector3(0.10, 0.032, 0.022), Color(0.55, 0.58, 0.66))
+		Geo.add_box(st, Vector3(0.0, -0.37, -0.108), Vector3(0.09, 0.045, 0.02), Color(0.24, 0.27, 0.34))
 		_add_rig_mesh("LegLower" + suf, st, cloth_mat)
 		st = Geo.begin()
-		Geo.add_box(st, Vector3(0.0, -0.055, -0.055), Vector3(0.145, 0.09, 0.27), BOOTS)
+		Geo.add_box(st, Vector3(0.0, -0.052, -0.052), Vector3(0.145, 0.085, 0.27), BOOTS)
+		Geo.add_box_basis(st, Vector3(0.0, -0.068, -0.168), Vector3(0.15, 0.07, 0.075), Color(0.24, 0.27, 0.34), Basis(Vector3.RIGHT, -0.14))
+		Geo.add_box(st, Vector3(0.0, -0.092, -0.045), Vector3(0.152, 0.022, 0.285), Color(0.085, 0.09, 0.12))
 		_add_rig_mesh("Foot" + suf, st, cloth_mat)
 		st = Geo.begin()
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.02, 0.0), Vector3(0.0, -0.17, 0.0), 0.115, OUTFIT)
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.15, 0.0), Vector3(0.0, -0.27, 0.0), 0.082, SKIN_COL)
+		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.02, 0.0), Vector3(0.0, -0.17, 0.0), 0.12, OUTFIT)
+		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.15, 0.0), Vector3(0.0, -0.27, 0.0), 0.084, SKIN_COL)
+		Geo.add_box(st, Vector3(0.0, -0.125, 0.0), Vector3(0.103, 0.03, 0.103), WRAP)
 		_add_rig_mesh("ArmUpper" + suf, st, cloth_mat)
 		st = Geo.begin()
 		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.01, 0.0), Vector3(0.0, -0.25, 0.0), 0.098, WRAP)
+		Geo.add_box_basis(st, Vector3(0.0, -0.135, 0.0), Vector3(0.106, 0.13, 0.106), Color(0.24, 0.27, 0.34), Basis.IDENTITY)
 		if _level >= 2:
-			Geo.add_cyl(st, Vector3(0.0, -0.17, 0.0), 0.060, 0.060, 0.045, 10, Color(0.68, 0.70, 0.76))
+			Geo.add_cyl(st, Vector3(0.0, -0.185, 0.0), 0.064, 0.064, 0.042, 8, Color(0.68, 0.70, 0.76))
+			Geo.add_cyl(st, Vector3(0.0, -0.092, 0.0), 0.064, 0.064, 0.03, 8, Color(0.68, 0.70, 0.76))
+		if _level >= 3:
+			Geo.add_box_basis(st, Vector3(0.0, -0.135, -0.052), Vector3(0.07, 0.11, 0.022), TABARD, Basis.IDENTITY)
 		_add_rig_mesh("ArmLower" + suf, st, cloth_mat)
 
 
@@ -599,11 +684,25 @@ func _build_sabres(metal_mat: Material, cloth_mat: Material, blade_core_mat: Mat
 		var side: float = d[2]
 		# Griff
 		var st := Geo.begin()
-		Geo.add_cyl(st, Vector3(0.0, 0.02, 0.0), 0.026, 0.030, 0.22, 8, Color(0.66, 0.68, 0.73))
+		Geo.add_cyl(st, Vector3(0.0, 0.02, 0.0), 0.025, 0.031, 0.22, 8, Color(0.66, 0.68, 0.73))
 		for i in 3:
-			Geo.add_cyl(st, Vector3(0.0, -0.06 + 0.045 * float(i), 0.0), 0.031, 0.031, 0.018, 8, Color(0.12, 0.13, 0.15))
-		Geo.add_cyl(st, Vector3(0.0, 0.135, 0.0), 0.038, 0.028, 0.055, 8, Color(0.74, 0.76, 0.80))
+			Geo.add_cyl(st, Vector3(0.0, -0.06 + 0.045 * float(i), 0.0), 0.033, 0.033, 0.016, 8, Color(0.12, 0.13, 0.15))
+		Geo.add_cyl(st, Vector3(0.0, -0.10, 0.0), 0.030, 0.036, 0.035, 8, Color(0.12, 0.13, 0.15))
+		Geo.add_cyl(st, Vector3(0.0, -0.13, 0.0), 0.022, 0.028, 0.022, 8, Color(0.74, 0.76, 0.80))
+		Geo.add_box(st, Vector3(0.032, 0.055, 0.0), Vector3(0.022, 0.05, 0.03), Color(0.16, 0.17, 0.20))
+		Geo.add_box(st, Vector3(0.045, 0.068, 0.0), Vector3(0.012, 0.022, 0.014), Color(0.74, 0.30, 0.16))
+		Geo.add_box(st, Vector3(0.036, 0.118, 0.0), Vector3(0.016, 0.05, 0.036), Color(0.72, 0.74, 0.78))
+		Geo.add_box(st, Vector3(-0.036, 0.118, 0.0), Vector3(0.016, 0.05, 0.036), Color(0.72, 0.74, 0.78))
+		Geo.add_cyl(st, Vector3(0.0, 0.135, 0.0), 0.040, 0.028, 0.055, 8, Color(0.74, 0.76, 0.80))
 		Geo.add_cyl(st, Vector3(0.0, 0.172, 0.0), 0.024, 0.030, 0.03, 8, Color(0.14, 0.15, 0.18))
+		# Gebogene Klingenwächter (Togruta-Griffe), zweiter Schalter und Abschlussring
+		for side_w in [-1.0, 1.0]:
+			Geo.add_box_basis(st, Vector3(side_w * 0.052, 0.118, 0.0), Vector3(0.018, 0.085, 0.032), Color(0.70, 0.72, 0.78), Basis(Vector3.BACK, side_w * 0.42))
+			Geo.add_box(st, Vector3(side_w * 0.068, 0.160, 0.0), Vector3(0.022, 0.026, 0.034), Color(0.16, 0.17, 0.20))
+			Geo.add_box_basis(st, Vector3(side_w * 0.052, 0.082, 0.0), Vector3(0.014, 0.036, 0.026), Color(0.74, 0.76, 0.80), Basis(Vector3.BACK, side_w * 0.42))
+		Geo.add_box(st, Vector3(-0.036, 0.040, 0.0), Vector3(0.016, 0.036, 0.028), Color(0.20, 0.21, 0.25))
+		Geo.add_box(st, Vector3(-0.045, 0.050, 0.0), Vector3(0.010, 0.014, 0.016), Color(0.28, 0.56, 0.92))
+		Geo.add_cyl(st, Vector3(0.0, -0.152, 0.0), 0.030, 0.030, 0.016, 8, Color(0.16, 0.17, 0.20))
 		_add_mesh_to(holder, "Hilt", st, metal_mat)
 		# Hand mit Handschuh, Fingern um den Griff und Handgelenk
 		var hs := Geo.begin()
@@ -614,11 +713,13 @@ func _build_sabres(metal_mat: Material, cloth_mat: Material, blade_core_mat: Mat
 		for k in 4:
 			Geo.add_box(hs, Vector3(side * 0.020 * (float(k) - 1.5) * 0.4, -0.024 + 0.026 * float(k), -0.068), Vector3(0.020, 0.020, 0.012), SKIN_COL)
 		Geo.add_sphere(hs, Vector3(0.0, -0.055, 0.0), 0.048, SKIN_COL, 8, 5)
+		Geo.add_box(hs, Vector3(0.0, 0.075, 0.0), Vector3(0.09, 0.038, 0.092), WRAP)
+		Geo.add_box(hs, Vector3(0.0, 0.026, 0.046), Vector3(0.07, 0.05, 0.02), Color(0.24, 0.27, 0.34))
 		_add_mesh_to(holder, "Hand", hs, cloth_mat)
 		# Klinge: heller Kern + weicher Schein
 		var core_mesh := CylinderMesh.new()
-		core_mesh.top_radius = 0.018
-		core_mesh.bottom_radius = 0.024
+		core_mesh.top_radius = 0.017
+		core_mesh.bottom_radius = 0.022
 		core_mesh.height = blade_len
 		core_mesh.radial_segments = 8
 		core_mesh.rings = 1
@@ -630,8 +731,8 @@ func _build_sabres(metal_mat: Material, cloth_mat: Material, blade_core_mat: Mat
 		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(core)
 		var halo_mesh := CylinderMesh.new()
-		halo_mesh.top_radius = 0.070
-		halo_mesh.bottom_radius = 0.084
+		halo_mesh.top_radius = 0.058
+		halo_mesh.bottom_radius = 0.072
 		halo_mesh.height = blade_len + 0.04
 		halo_mesh.radial_segments = 8
 		halo_mesh.rings = 1

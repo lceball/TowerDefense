@@ -314,6 +314,14 @@ func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
 	check(s1.global_position.y > 8.0, "Snowspeeder fliegen über der Karte")
 
 
+func _pick(panel: SettingsPanel, key: String, value: Variant) -> void:
+	var select := panel.get_select(key)
+	var values: Array = select.get_meta("values")
+	var index := values.find(value)
+	select.select(index)
+	select.item_selected.emit(index)
+
+
 func test_weather_particles_follow_snow_and_quality_settings() -> void:
 	var weather := _game.map.get_weather()
 	check_not_null(weather)
@@ -330,109 +338,150 @@ func test_weather_particles_follow_snow_and_quality_settings() -> void:
 	# Einstellung Schneefall "Aus": keine 3D-Partikel mehr.
 	_game.open_settings()
 	var panel := _game.settings_panel
-	var snow_select := panel.get_select("snow")
-	snow_select.select(0)
-	snow_select.item_selected.emit(0)
+	_pick(panel, "snow", "off")
 	panel.press_apply()
+	check_eq(_game.settings.data["graphics"]["quality"], "custom", "Einzeländerung -> Benutzerdefiniert")
 	check_eq(weather.get_active_snow_count(), 0)
 	check(not snow.visible and not snow.emitting)
 	check(not dust.visible)
 	check_eq(_game.snow.get_flake_count(), 0, "auch das 2D-Overlay bleibt aus")
 
-	# Wieder Normal + Grafikqualität Niedrig: weniger Partikel, kein SSAO, keine Schatten.
+	# Grafikprofil Niedrig: weniger Schnee, kein SSAO, niedrige Schatten (2 Stufen, 56 m).
 	_game.open_settings()
 	panel = _game.settings_panel
-	var snow_again := panel.get_select("snow")
-	snow_again.select(2)
-	snow_again.item_selected.emit(2)
-	var quality := panel.get_select("quality")
-	quality.select(2)
-	quality.item_selected.emit(2)
+	_pick(panel, "quality", "low")
 	panel.press_apply()
-	check_eq(weather.get_active_snow_count(), 220, "Normal (400) mal Faktor 0,55 bei niedriger Qualität")
+	check_eq(_game.settings.data["graphics"]["quality"], "low")
+	check_eq(_game.settings.data["graphics"]["snow"], "low", "Profil Niedrig setzt auch den Schneefall")
+	check_eq(weather.get_active_snow_count(), 83, "3D-Schnee Wenig (150) mal Faktor 0,55 bei niedriger Umgebungsqualität")
+	check_eq(_game.snow.get_flake_count(), 30)
 	check(snow.visible and snow.emitting)
 	var env := (_game.get_node("WorldEnvironment") as HothEnvironment).environment
 	check(not env.ssao_enabled, "Niedrige Qualität schaltet SSAO aus")
-	check(not _game.sun.shadow_enabled)
+	check(_game.sun.shadow_enabled, "Niedrige Schatten bleiben aktiv, nur günstiger")
+	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
+	check_almost_eq(_game.sun.directional_shadow_max_distance, 56.0, 0.1)
 	check(env.glow_enabled)
 
-	# Zurück auf Hoch: SSAO, Schatten und volle Partikelmenge.
+	# Schnee einzeln auf Normal erhöhen (bleibt bei Umgebungsdetail Niedrig) -> Benutzerdefiniert.
 	_game.open_settings()
 	panel = _game.settings_panel
-	var q2 := panel.get_select("quality")
-	q2.select(0)
-	q2.item_selected.emit(0)
+	_pick(panel, "snow", "normal")
+	check_eq(panel.get_select("quality").selected, 5, "Auswahl zeigt Benutzerdefiniert")
 	panel.press_apply()
+	check_eq(_game.settings.data["graphics"]["quality"], "custom")
+	check_eq(weather.get_active_snow_count(), 220, "Normal (400) mal Faktor 0,55 bei niedriger Umgebungsqualität")
+	check_eq(_game.snow.get_flake_count(), 72, "Overlay: 130 mal Faktor 0,55")
+
+	# Zurück auf Hoch: SSAO aus, Schatten Hoch (4 Stufen, 95 m), volle Partikelmenge.
+	_game.open_settings()
+	panel = _game.settings_panel
+	_pick(panel, "quality", "high")
+	panel.press_apply()
+	check_eq(_game.settings.data["graphics"]["quality"], "high")
 	check(not env.ssao_enabled, "Hoch lässt SSAO standardmäßig aus")
 	check(_game.sun.shadow_enabled)
+	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
+	check_almost_eq(_game.sun.directional_shadow_max_distance, 95.0, 0.1)
 	check_eq(weather.get_active_snow_count(), 400)
+	check_eq(_game.snow.get_flake_count(), 130)
 
 
 func test_individual_graphics_options_apply_and_switch_quality_to_custom() -> void:
 	_begin_battle()
 	var env := (_game.get_node("WorldEnvironment") as HothEnvironment).environment
-	# SSAO einzeln einschalten → Qualität wird Benutzerdefiniert.
+	var vp := _game.get_viewport()
+	# SSAO einzeln auf Hoch → Qualität wird Benutzerdefiniert.
 	_game.open_settings()
 	var panel := _game.settings_panel
-	panel.get_switch("ssao").toggle()
+	_pick(panel, "ssao", "high")
+	check_eq(_game.settings.data["graphics"]["quality"], "high", "Vorschau speichert nicht")
 	panel.press_apply()
 	check_eq(_game.settings.data["graphics"]["quality"], "custom")
-	check_eq(_game.settings.data["graphics"]["ssao"], true)
+	check_eq(_game.settings.data["graphics"]["ssao"], "high")
 	check(env.ssao_enabled, "SSAO lässt sich einzeln einschalten")
+	check_almost_eq(env.ssao_radius, 1.7, 0.001)
+	check_almost_eq(env.ssao_intensity, 2.1, 0.001)
 	# Leuchteffekte einzeln ausschalten.
 	_game.open_settings()
 	panel = _game.settings_panel
-	panel.get_switch("glow").toggle()
+	_pick(panel, "glow", false)
 	panel.press_apply()
 	check(not env.glow_enabled, "Glow lässt sich einzeln ausschalten")
+	check(env.ssao_enabled, "andere Einzeloptionen bleiben erhalten")
 	# Voreinstellung Hoch stellt Einzelwerte und Effekte wieder her.
 	_game.open_settings()
 	panel = _game.settings_panel
-	var q1 := panel.get_select("quality")
-	q1.select(0)
-	q1.item_selected.emit(0)
+	_pick(panel, "quality", "high")
 	panel.press_apply()
 	check_eq(_game.settings.data["graphics"]["quality"], "high")
-	check_eq(_game.settings.data["graphics"]["ssao"], false)
+	check_eq(_game.settings.data["graphics"]["ssao"], "off")
 	check_eq(_game.settings.data["graphics"]["glow"], true)
 	check(env.glow_enabled and not env.ssao_enabled)
 	# MSAA 4×, 50 % 3D-Auflösung, Schatten aus → Benutzerdefiniert.
 	_game.open_settings()
 	panel = _game.settings_panel
-	var aa := panel.get_select("aa")
-	aa.select(3)
-	aa.item_selected.emit(3)
-	var scaling := panel.get_select("scaling")
-	scaling.select(0)
-	scaling.item_selected.emit(0)
-	var shadows := panel.get_select("shadows")
-	shadows.select(0)
-	shadows.item_selected.emit(0)
-	check_eq(panel.get_select("quality").selected, 3, "Abweichende Einzeloption zeigt Benutzerdefiniert")
+	_pick(panel, "aa", "msaa4")
+	_pick(panel, "scaling", 0.5)
+	_pick(panel, "shadows", "off")
+	check_eq(panel.get_select("quality").selected, 5, "Abweichende Einzeloption zeigt Benutzerdefiniert")
 	check(not panel.get_quality_hint_text().is_empty(), "Hinweis erklärt die Stufe")
 	panel.press_apply()
-	var vp := _game.get_viewport()
 	check_eq(vp.msaa_3d, Viewport.MSAA_4X, "MSAA 4× wird angewendet")
 	check_eq(vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED, "FXAA ist bei MSAA aus")
+	check(not vp.use_taa, "TAA ist aus")
 	check_almost_eq(vp.scaling_3d_scale, 0.5, 0.001, "3D-Auflösung 50 %")
 	check(not _game.sun.shadow_enabled, "Schatten aus")
 	check_eq(str(_game.settings.data["graphics"]["quality"]), "custom")
-	# FXAA einzeln einschalten (MSAA aus), Schatten Mittel.
+	# FXAA einzeln einschalten (MSAA aus), Schatten Mittel, FSR 2.2, 85 %, Nebel Niedrig, Aniso-Texturen.
 	_game.open_settings()
 	panel = _game.settings_panel
-	aa = panel.get_select("aa")
-	aa.select(1)
-	aa.item_selected.emit(1)
-	shadows = panel.get_select("shadows")
-	shadows.select(2)
-	shadows.item_selected.emit(2)
+	_pick(panel, "aa", "fxaa")
+	_pick(panel, "shadows", "medium")
+	_pick(panel, "scaling_mode", "fsr2")
+	_pick(panel, "scaling", 0.85)
+	_pick(panel, "fog", "low")
 	panel.press_apply()
 	check_eq(vp.msaa_3d, Viewport.MSAA_DISABLED, "FXAA schaltet MSAA aus")
 	check_eq(vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_FXAA)
+	check_eq(vp.scaling_3d_mode, Viewport.SCALING_3D_MODE_FSR2, "FSR 2.2 als Skalierungsmodus")
+	check_almost_eq(vp.scaling_3d_scale, 0.85, 0.001)
 	check(_game.sun.shadow_enabled)
 	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
 	check_almost_eq(_game.sun.directional_shadow_max_distance, 74.0, 0.1, "Mittlere Schattenstufe reicht 74 m")
+	check_almost_eq(env.fog_density, 0.0007, 0.00001, "Nebel Niedrig ist dünner")
+	var filter_level: String = str(_game.settings.data["graphics"]["texture_filter"])
+	check_eq(filter_level, "trilinear")
+	_pick(panel, "texture_filter", "aniso")
+	# TAA löst FXAA/MSAA ab.
+	_game.open_settings()
+	panel = _game.settings_panel
+	_pick(panel, "aa", "taa")
+	panel.press_apply()
+	check(vp.use_taa, "TAA wird über Viewport.use_taa aktiviert")
+	check_eq(vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED, "TAA und FXAA schließen sich aus")
+	check_eq(vp.msaa_3d, Viewport.MSAA_DISABLED, "TAA und MSAA schließen sich aus")
 	check_eq(str(_game.settings.data["graphics"]["quality"]), "custom")
+	# SSAO-Qualitätsstufen ändern echte Parameter.
+	_game.open_settings()
+	panel = _game.settings_panel
+	_pick(panel, "ssao", "low")
+	panel.press_apply()
+	check(env.ssao_enabled)
+	check_almost_eq(env.ssao_radius, 1.2, 0.001, "SSAO Niedrig: kleinerer Radius")
+	check_almost_eq(env.ssao_intensity, 1.4, 0.001)
+	_game.open_settings()
+	panel = _game.settings_panel
+	_pick(panel, "ssao", "ultra")
+	panel.press_apply()
+	check_almost_eq(env.ssao_radius, 1.9, 0.001, "SSAO Ultra: größerer Radius")
+	check_almost_eq(env.ssao_intensity, 2.3, 0.001)
+	# Nebel Aus.
+	_game.open_settings()
+	panel = _game.settings_panel
+	_pick(panel, "fog", "off")
+	panel.press_apply()
+	check(not env.fog_enabled, "Nebel Aus deaktiviert den Dunst")
 
 
 # --- Zusammenspiel mit dem Spiel ------------------------------------------------

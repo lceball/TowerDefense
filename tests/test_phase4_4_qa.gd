@@ -71,7 +71,7 @@ func test_menu_settings_all_tabs_apply_and_cancel_then_start_battle() -> void:
 	var panel := _game.settings_panel
 	check(panel.is_open())
 	check(not panel.is_return_box_visible(), "Im Hauptmenü gibt es keinen Rückkehr-Knopf in die laufende Schlacht")
-	for tab in ["graphics", "sound", "keys", "gameplay"]:
+	for tab in ["display", "quality", "advanced", "sound", "keys", "camera", "gameplay", "a11y"]:
 		panel.get_tab_button(tab).pressed.emit()
 		check_eq(panel.get_active_tab(), tab)
 		check(panel.is_pane_visible(tab), "Reiter %s zeigt seinen Inhalt" % tab)
@@ -81,35 +81,40 @@ func test_menu_settings_all_tabs_apply_and_cancel_then_start_battle() -> void:
 	check(_game.main_menu.is_open(), "Nach Abbrechen bleibt das Hauptmenü offen")
 	check_eq(Engine.time_scale, 1.0)
 
-	# Grafik ändern und übernehmen: gespeichert, Menü bleibt.
+	# Grafikprofil Mittel ändern und übernehmen: gespeichert, Menü bleibt.
 	panel = _game.settings_panel
 	_game.open_settings()
-	panel.get_tab_button("graphics").pressed.emit()
+	panel.get_tab_button("quality").pressed.emit()
 	var quality := panel.get_select("quality")
-	quality.select(1)
-	quality.item_selected.emit(1)
+	quality.select(2)
+	quality.item_selected.emit(2)
 	panel.press_apply()
 	check(not panel.is_open())
 	check_eq(_game.settings.data["graphics"]["quality"], "medium")
 	check_eq(_game.settings.data["graphics"]["aa"], "fxaa")
 	check_eq(_game.settings.data["graphics"]["shadows"], "medium")
+	check_eq(_game.settings.data["graphics"]["ssao"], "low")
 	check_eq(_game.get_viewport().msaa_3d, Viewport.MSAA_DISABLED)
 	check_eq(_game.get_viewport().screen_space_aa, Viewport.SCREEN_SPACE_AA_FXAA)
-	check_almost_eq(_game.get_viewport().scaling_3d_scale, 0.8, 0.001, "Mittel rendert die 3D-Welt mit 80 %")
+	check_almost_eq(_game.get_viewport().scaling_3d_scale, 0.85, 0.001, "Mittel rendert die 3D-Welt mit 85 %")
 	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "Mittel nutzt zwei Schattenstufen")
+	var env_medium := (_game.get_node("WorldEnvironment") as HothEnvironment).environment
+	check(env_medium.ssao_enabled, "Mittel aktiviert leichtes SSAO")
 	check(FileAccess.file_exists(TEST_SETTINGS_PATH))
 	check(_game.is_in_menu(), "Übernehmen aus dem Hauptmenü startet keine Schlacht")
 	# Zurück auf Hoch, damit die restlichen Prüfungen die Standardqualität nutzen.
 	_game.open_settings()
 	quality = _game.settings_panel.get_select("quality")
-	quality.select(0)
-	quality.item_selected.emit(0)
+	quality.select(3)
+	quality.item_selected.emit(3)
 	_game.settings_panel.press_apply()
 	check_eq(_game.settings.data["graphics"]["quality"], "high")
 	check_almost_eq(_game.get_viewport().scaling_3d_scale, 1.0, 0.001)
 	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
+	check(not env_medium.ssao_enabled, "Hoch schaltet SSAO wieder aus")
 
 	# Startknopf: über Planeten- und Kartenauswahl beginnt die Schlacht mit vollem HUD.
+	check(_game.is_in_menu() and _game.main_menu.is_open())
 	_game.main_menu.get_button("start").pressed.emit()
 	check(_game.is_in_menu() and _game.campaign_screen.is_open(), "Start öffnet die Planetenauswahl")
 	_game.campaign_screen.get_planet_card("hoth").pressed.emit()
@@ -508,6 +513,7 @@ func test_snow_overlay_uses_single_multimesh_and_follows_settings() -> void:
 	# Das Control zeichnet auch mit 0-Größe nicht fehlerhaft und hat im Spiel Größe.
 	check(_game.snow._flake_texture != null and _game.snow._flake_texture.get_width() == 32)
 	# Einstellungen: Aus blendet die Ebene aus, Hoch vergrößert die Instanzzahl.
+	_game.settings.data["graphics"]["quality"] = "custom"
 	_game.settings.data["graphics"]["snow"] = "off"
 	_game.snow.refresh()
 	check_eq(_game.snow.get_flake_count(), 0)
@@ -519,3 +525,9 @@ func test_snow_overlay_uses_single_multimesh_and_follows_settings() -> void:
 	check_eq(multimesh.instance_count, 220)
 	check_eq(multimesh.visible_instance_count, 220)
 	check(_game.snow.visible)
+	_game.settings.data["graphics"]["env_detail"] = "low"
+	_game.snow.refresh()
+	check_eq(_game.snow.get_flake_count(), 121, "Umgebungsdetail Niedrig skaliert das Overlay")
+	_game.settings.data["graphics"]["env_detail"] = "high"
+	_game.snow.refresh()
+	check_eq(_game.snow.get_flake_count(), 220)

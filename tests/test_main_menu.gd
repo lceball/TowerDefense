@@ -47,7 +47,8 @@ func test_open_shows_original_texts_and_buttons() -> void:
 	check(has_text(_menu, "REBELLEN-FLOTTE · RAND DER GALAXIS"))
 	check(has_text(_menu, "STAR FIGHT V1.0"))
 	check(has_text(_menu, "Zehn Wellen bis zum AT-AT"))
-	check(has_text(_menu, "Ziehen dreht die Kamera"))
+	check(has_text(_menu, "Steuerung in den Einstellungen frei belegbar"), "Fußzeile nennt die Belegung der Steuerung")
+	check(has_text(_menu, "Handbuch unter Hilfe & Anleitung"), "Fußzeile verweist auf das Handbuch")
 
 
 func test_gradient_title_uses_original_colors() -> void:

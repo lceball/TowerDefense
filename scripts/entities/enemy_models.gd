@@ -31,7 +31,3 @@ static func get_spec(type: String, variant: int = 0) -> Dictionary:
 
 static func cache_size() -> int:
 	return _cache.size()
-
-
-static func clear_cache() -> void:
-	_cache.clear()

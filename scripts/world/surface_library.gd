@@ -168,6 +168,7 @@ const PRESETS := {
 		"roughness_base": 0.56, "roughness_variation": 0.24, "metallic_base": 0.34,
 		"metallic_wear": 0.7, "bump_height": 0.22, "ground_grime": 0.0, "grime_height": 0.5,
 		"tint_variation": 0.10, "wear_tint": Color(0.46, 0.50, 0.58), "sparkle": 0.0,
+		"base_color": Color(0.66, 0.70, 0.78),
 		"micro_amount": 0.65,
 	},
 	# --- Venator-Rumpf der Republik ---------------------------------------------
@@ -178,6 +179,7 @@ const PRESETS := {
 		"roughness_base": 0.52, "roughness_variation": 0.24, "metallic_base": 0.32,
 		"metallic_wear": 0.7, "bump_height": 0.20, "ground_grime": 0.0, "grime_height": 0.5,
 		"tint_variation": 0.10, "wear_tint": Color(0.46, 0.46, 0.48), "sparkle": 0.0,
+		"base_color": Color(0.70, 0.71, 0.75),
 		"micro_amount": 0.65,
 	},
 	# --- Farbstreifen auf dem Venator -------------------------------------------

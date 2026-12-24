@@ -49,13 +49,6 @@ func set_wave_definitions(definitions: Array) -> void:
 	reset()
 
 
-func clear_wave_definitions() -> void:
-	if _active:
-		return
-	_definitions = []
-	reset()
-
-
 func uses_definitions() -> bool:
 	return not _definitions.is_empty()
 
@@ -166,10 +159,6 @@ func get_spawned_count() -> int:
 
 func get_total_to_spawn() -> int:
 	return _to_spawn
-
-
-func get_alive_count() -> int:
-	return _alive
 
 
 ## Share of the current wave that is already dealt with, 0..1 (original: waveProgress).

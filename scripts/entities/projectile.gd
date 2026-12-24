@@ -83,6 +83,7 @@ func launch(origin: Vector3, target: Enemy, damage: float, speed: float) -> void
 	_level = 1
 	_tower = null
 	global_position = origin
+	_apply_visual_sizes()
 	_show_kind()
 
 
@@ -262,10 +263,6 @@ func get_speed() -> float:
 	return _speed
 
 
-func get_land_position() -> Vector3:
-	return _land_pos
-
-
 func get_travel_time() -> float:
 	return _travel_time
 
@@ -285,20 +282,24 @@ func _ensure_visual() -> void:
 	if _visual_built:
 		return
 	_visual_built = true
-	var sphere := FXUtil.particle_sphere(1.0, null, 12, 6)
-	# Blaster: gestreckter Leuchtbolzen mit hellem Kern.
+	# Low-Poly-Bausteine: facettierte Kugeln und Kristallformen statt glatter Kugeln.
+	var orb_outer := _build_orb_mesh(10, 5)
+	var orb_mid := _build_orb_mesh(8, 4)
+	var orb_core := _build_orb_mesh(6, 2)
+	var orb_halo := _build_orb_mesh(10, 5)
+	# Blaster: facettierter Energie-Kristall (6-kant außen, 4-kant Kern).
 	_bolt = Node3D.new()
 	_bolt.name = "BlasterBolt"
 	add_child(_bolt)
 	_bolt_glow_mat = FXUtil.glow_material(Color(1.0, 0.82, 0.34, 0.62), true, false)
 	_bolt_glow = MeshInstance3D.new()
-	_bolt_glow.mesh = sphere
+	_bolt_glow.mesh = _build_bolt_mesh(6)
 	_bolt_glow.material_override = _bolt_glow_mat
 	_bolt_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bolt.add_child(_bolt_glow)
 	var core_mat := FXUtil.glow_material(Color(1.0, 0.97, 0.82, 0.98), true, false)
 	_bolt_core = MeshInstance3D.new()
-	_bolt_core.mesh = sphere
+	_bolt_core.mesh = _build_bolt_mesh(4)
 	_bolt_core.material_override = core_mat
 	_bolt_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bolt.add_child(_bolt_core)
@@ -309,14 +310,14 @@ func _ensure_visual() -> void:
 	add_child(_ion)
 	_ion_glow_mat = FXUtil.glow_material(Color(0.25, 0.70, 1.0, 0.58), true, false)
 	var ion_glow := MeshInstance3D.new()
-	ion_glow.mesh = sphere
+	ion_glow.mesh = orb_outer
 	ion_glow.material_override = _ion_glow_mat
 	ion_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ion.add_child(ion_glow)
 	var ion_mid_mat := FXUtil.glow_material(Color(0.45, 0.85, 1.0, 0.92), true, false)
 	var ion_mid := MeshInstance3D.new()
 	ion_mid.name = "IonMid"
-	ion_mid.mesh = sphere
+	ion_mid.mesh = orb_mid
 	ion_mid.material_override = ion_mid_mat
 	ion_mid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ion_mid.scale = Vector3.ONE * 0.55
@@ -324,7 +325,7 @@ func _ensure_visual() -> void:
 	var ion_white_mat := FXUtil.glow_material(Color(0.92, 0.99, 1.0, 1.0), true, false)
 	var ion_white := MeshInstance3D.new()
 	ion_white.name = "IonCore"
-	ion_white.mesh = sphere
+	ion_white.mesh = orb_core
 	ion_white.material_override = ion_white_mat
 	ion_white.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ion_white.scale = Vector3.ONE * 0.26
@@ -332,7 +333,7 @@ func _ensure_visual() -> void:
 	_ion_ring_mat = FXUtil.glow_material(Color(0.60, 0.90, 1.0, 0.85), true, false)
 	_ion_ring = MeshInstance3D.new()
 	_ion_ring.name = "IonRing"
-	_ion_ring.mesh = HothGeometry.build_ring_mesh(0.72, 1.0, 22)
+	_ion_ring.mesh = _build_ion_ring_mesh()
 	_ion_ring.material_override = _ion_ring_mat
 	_ion_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ion_ring.rotation = Vector3(PI * 0.5, 0.0, 0.0)
@@ -342,31 +343,23 @@ func _ensure_visual() -> void:
 	_sabre = Node3D.new()
 	_sabre.name = "SabreThrow"
 	add_child(_sabre)
-	var hilt_mat := SurfaceLibrary.create("trooper", {"base_color": Color(0.74, 0.77, 0.82), "roughness_base": 0.32, "metallic_base": 0.85})
+	var hilt_mat := SurfaceLibrary.create("trooper", {
+		"base_color": Color.WHITE, "roughness_base": 0.32, "metallic_base": 0.85,
+		"panel_scale": 6.0, "panel_strength": 0.45, "snow_amount": 0.0, "frost": 0.0,
+		"ground_grime": 0.0, "grime": 0.15, "wear": 0.22, "sparkle": 0.0,
+	})
 	var hilt := MeshInstance3D.new()
 	hilt.name = "Hilt"
-	var hilt_mesh := CylinderMesh.new()
-	hilt_mesh.top_radius = 0.028
-	hilt_mesh.bottom_radius = 0.034
-	hilt_mesh.height = 0.24
-	hilt_mesh.radial_segments = 10
-	hilt_mesh.rings = 1
-	hilt.mesh = hilt_mesh
+	hilt.mesh = _build_hilt_mesh()
 	hilt.material_override = hilt_mat
 	hilt.rotation = Vector3(0.0, 0.0, PI * 0.5)
-	hilt.position = Vector3(-0.40, 0.0, 0.0)
+	hilt.position = Vector3(-0.53, 0.0, 0.0)
 	hilt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_sabre.add_child(hilt)
 	_sabre_blade_mat = FXUtil.glow_material(Color(1.0, 0.98, 0.92, 1.0), true, false)
 	var blade := MeshInstance3D.new()
 	blade.name = "Blade"
-	var blade_mesh := CylinderMesh.new()
-	blade_mesh.top_radius = 0.024
-	blade_mesh.bottom_radius = 0.024
-	blade_mesh.height = 0.86
-	blade_mesh.radial_segments = 8
-	blade_mesh.rings = 1
-	blade.mesh = blade_mesh
+	blade.mesh = _build_blade_mesh(0.024, 0.86, 0.12, 6)
 	blade.material_override = _sabre_blade_mat
 	blade.rotation = Vector3(0.0, 0.0, PI * 0.5)
 	blade.position = Vector3(0.02, 0.0, 0.0)
@@ -375,13 +368,7 @@ func _ensure_visual() -> void:
 	_sabre_glow_mat = FXUtil.glow_material(Color(0.4, 0.8, 1.0, 0.42), true, false)
 	var glow := MeshInstance3D.new()
 	glow.name = "BladeGlow"
-	var glow_mesh := CylinderMesh.new()
-	glow_mesh.top_radius = 0.062
-	glow_mesh.bottom_radius = 0.062
-	glow_mesh.height = 0.94
-	glow_mesh.radial_segments = 8
-	glow_mesh.rings = 1
-	glow.mesh = glow_mesh
+	glow.mesh = _build_blade_mesh(0.062, 0.94, 0.14, 6)
 	glow.material_override = _sabre_glow_mat
 	glow.rotation = Vector3(0.0, 0.0, PI * 0.5)
 	glow.position = Vector3(0.02, 0.0, 0.0)
@@ -390,7 +377,7 @@ func _ensure_visual() -> void:
 	_sabre_halo_mat = FXUtil.glow_material(Color(0.4, 0.8, 1.0, 0.20), true, false)
 	var halo := MeshInstance3D.new()
 	halo.name = "SabreHalo"
-	halo.mesh = sphere
+	halo.mesh = orb_halo
 	halo.material_override = _sabre_halo_mat
 	halo.scale = Vector3(1.25, 0.36, 0.36)
 	halo.position = Vector3(0.02, 0.0, 0.0)
@@ -427,14 +414,14 @@ func _ensure_visual() -> void:
 	_marker_fill_mat = FXUtil.glow_material(Color(0.35, 0.70, 1.0, 0.16), true, false)
 	var fill := MeshInstance3D.new()
 	fill.name = "Fill"
-	fill.mesh = HothGeometry.build_disc_mesh(20, 0.0)
+	fill.mesh = HothGeometry.build_disc_mesh(8, 0.0)
 	fill.material_override = _marker_fill_mat
 	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_marker.add_child(fill)
 	_marker_ring_mat = FXUtil.glow_material(Color(0.35, 0.70, 1.0, 0.90), true, false)
 	var ring := MeshInstance3D.new()
 	ring.name = "Ring"
-	ring.mesh = HothGeometry.build_ring_mesh(0.82, 1.0, 24)
+	ring.mesh = _build_marker_ring_mesh()
 	ring.material_override = _marker_ring_mat
 	ring.position = Vector3(0.0, 0.01, 0.0)
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -525,3 +512,119 @@ func _animate_marker() -> void:
 	_marker.scale = Vector3.ONE * 0.42 * pulse
 	_marker_ring_mat.albedo_color = Color(_sabre_color.r, _sabre_color.g, _sabre_color.b, 0.85)
 	_marker_fill_mat.albedo_color = Color(_sabre_color.r, _sabre_color.g, _sabre_color.b, 0.16)
+
+
+# --- Low-Poly-Mesh-Bausteine (weiße Vertexfarbe, Material färbt) -----------------
+
+## Facettierter Energie-Bolzen entlang Z: Spindel aus mehreren Ringen mit harten
+## Kanten und Spitzen (Profil: [z, radius] von Heck zu Spitze).
+static func _build_bolt_mesh(sides: int) -> ArrayMesh:
+	var st := HothGeometry.begin()
+	var profile: Array = [[0.50, 0.0], [0.30, 0.62], [0.06, 1.0], [-0.22, 0.66], [-0.50, 0.0]]
+	for i in profile.size() - 1:
+		var za: float = profile[i][0]
+		var ra: float = profile[i][1]
+		var zb: float = profile[i + 1][0]
+		var rb: float = profile[i + 1][1]
+		for s in sides:
+			var a0 := TAU * float(s) / float(sides)
+			var a1 := TAU * float(s + 1) / float(sides)
+			var am := (a0 + a1) * 0.5
+			var out := Vector3(cos(am), sin(am), 0.0)
+			var pa0 := Vector3(cos(a0) * ra, sin(a0) * ra, za)
+			var pa1 := Vector3(cos(a1) * ra, sin(a1) * ra, za)
+			var pb0 := Vector3(cos(a0) * rb, sin(a0) * rb, zb)
+			var pb1 := Vector3(cos(a1) * rb, sin(a1) * rb, zb)
+			if ra <= 0.0001:
+				HothGeometry.add_tri(st, pa0, pb0, pb1, Color.WHITE, out)
+			elif rb <= 0.0001:
+				HothGeometry.add_tri(st, pa0, pa1, pb0, Color.WHITE, out)
+			else:
+				HothGeometry.add_tri(st, pa0, pa1, pb1, Color.WHITE, out)
+				HothGeometry.add_tri(st, pa0, pb1, pb0, Color.WHITE, out)
+	return HothGeometry.commit(st)
+
+
+## Facettierte Kugel (Einheitsradius) für Leuchtkerne und Schein.
+static func _build_orb_mesh(segments: int, rings: int) -> ArrayMesh:
+	var st := HothGeometry.begin()
+	HothGeometry.add_sphere(st, Vector3.ZERO, 1.0, Color.WHITE, segments, rings)
+	return HothGeometry.commit(st)
+
+
+## Ionen-Ring: schräg gestellter 12-eck-Ring mit vier facettierten Energiespitzen.
+static func _build_ion_ring_mesh() -> ArrayMesh:
+	var st := HothGeometry.begin()
+	var segments := 12
+	var r_in := 0.72
+	var r_out := 1.0
+	for s in segments:
+		var a0 := TAU * float(s) / float(segments)
+		var a1 := TAU * float(s + 1) / float(segments)
+		var p00 := Vector3(cos(a0) * r_in, -0.05, sin(a0) * r_in)
+		var p01 := Vector3(cos(a1) * r_in, -0.05, sin(a1) * r_in)
+		var p10 := Vector3(cos(a0) * r_out, 0.05, sin(a0) * r_out)
+		var p11 := Vector3(cos(a1) * r_out, 0.05, sin(a1) * r_out)
+		HothGeometry.add_tri(st, p00, p01, p11, Color.WHITE, Vector3.UP)
+		HothGeometry.add_tri(st, p00, p11, p10, Color.WHITE, Vector3.UP)
+	for k in 4:
+		var a := TAU * float(k) / 4.0 + TAU * 0.125
+		var yb := Vector3(cos(a), 0.0, sin(a))
+		var zb := Vector3.UP
+		var basis := Basis(yb.cross(zb), yb, zb)
+		HothGeometry.add_cyl(st, yb * 1.04, 0.0, 0.085, 0.26, 4, Color.WHITE, basis, false, true)
+	return HothGeometry.commit(st)
+
+
+## Klinge entlang der lokalen Y-Achse: Basis oben (+Y), facettierter Schaft und
+## scharfe Spitze unten (-Y).
+static func _build_blade_mesh(radius: float, length: float, tip_len: float, sides: int) -> ArrayMesh:
+	var st := HothGeometry.begin()
+	var hh := length * 0.5
+	var body_h := length - tip_len
+	HothGeometry.add_cyl(st, Vector3(0.0, tip_len * 0.5, 0.0), radius * 1.06, radius * 0.80, body_h, sides, Color.WHITE)
+	HothGeometry.add_cyl(st, Vector3(0.0, -hh + tip_len * 0.5, 0.0), radius * 0.80, 0.0, tip_len, sides, Color.WHITE, Basis.IDENTITY, false, false)
+	HothGeometry.add_cyl(st, Vector3(0.0, hh - 0.012, 0.0), radius * 1.12, radius * 1.24, 0.024, sides, Color.WHITE)
+	return HothGeometry.commit(st)
+
+
+## Lichtschwert-Griff: facettierter Strahler, geriffelter Silberkörper, goldener
+## Knauf und Aktivierungsknopf (Vertexfarben in sRGB).
+static func _build_hilt_mesh() -> ArrayMesh:
+	var st := HothGeometry.begin()
+	var silver := Color(0.84, 0.87, 0.92)
+	var dark := Color(0.30, 0.32, 0.38)
+	var gold := Color(0.95, 0.76, 0.36)
+	var emitter_col := Color(0.20, 0.22, 0.26)
+	# Strahler unten (-Y): dunkler Schacht mit goldener Ringschulter.
+	HothGeometry.add_cyl(st, Vector3(0.0, -0.107, 0.0), 0.030, 0.024, 0.026, 8, emitter_col)
+	HothGeometry.add_cyl(st, Vector3(0.0, -0.080, 0.0), 0.038, 0.038, 0.022, 8, gold)
+	# Griffkörper aus Silber mit drei dunklen Rillenringen.
+	HothGeometry.add_cyl(st, Vector3(0.0, -0.008, 0.0), 0.028, 0.028, 0.122, 8, silver)
+	for i in 3:
+		HothGeometry.add_cyl(st, Vector3(0.0, -0.042 + 0.034 * float(i), 0.0), 0.0325, 0.0325, 0.014, 8, dark)
+	# Knauf: silberner Hals und goldene Kappe.
+	HothGeometry.add_cyl(st, Vector3(0.0, 0.070, 0.0), 0.031, 0.029, 0.034, 8, silver)
+	HothGeometry.add_cyl(st, Vector3(0.0, 0.100, 0.0), 0.037, 0.031, 0.026, 8, gold)
+	# Aktivierungsknopf als kleine Quader an der Seite.
+	HothGeometry.add_box(st, Vector3(0.032, -0.006, 0.0), Vector3(0.018, 0.044, 0.024), gold)
+	HothGeometry.add_box(st, Vector3(0.0, -0.006, 0.032), Vector3(0.022, 0.030, 0.014), dark)
+	return HothGeometry.commit(st)
+
+
+## Zielmarkierung: 16-eck-Ring mit vier Markierungsspitzen nach innen.
+static func _build_marker_ring_mesh() -> ArrayMesh:
+	var st := HothGeometry.begin()
+	var segments := 16
+	for s in segments:
+		var a0 := TAU * float(s) / float(segments)
+		var a1 := TAU * float(s + 1) / float(segments)
+		var p0 := Vector3(cos(a0), 0.0, sin(a0))
+		var p1 := Vector3(cos(a1), 0.0, sin(a1))
+		HothGeometry.add_quad(st, p0, p1, p1 * 0.82, p0 * 0.82, Color.WHITE, Vector3.UP)
+	for k in 4:
+		var a := TAU * float(k) / 4.0
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var side := Vector3(-dir.z, 0.0, dir.x)
+		HothGeometry.add_tri(st, dir * 0.82 + side * 0.07, dir * 0.82 - side * 0.07, dir * 0.58, Color.WHITE, Vector3.UP)
+	return HothGeometry.commit(st)

@@ -7,13 +7,21 @@ extends RefCounted
 const UP := Vector3.UP
 
 
+## Aktiver Hautknochen für skelettierte Meshes (CharacterRig): Ist er >= 0, hängt
+## _add_vertex alle folgenden Vertices mit Gewicht 1 an diesen Knochen (starre
+## Segment-Skinning, typisch für Low-Poly-Actionfiguren). -1 = gewöhnliches Mesh.
+static var active_bone: int = -1
+
+
 static func begin() -> SurfaceTool:
+	active_bone = -1
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	return st
 
 
 static func commit(st: SurfaceTool, material: Material = null) -> ArrayMesh:
+	active_bone = -1
 	var mesh := st.commit()
 	if mesh != null and material != null and mesh.get_surface_count() > 0:
 		mesh.surface_set_material(0, material)
@@ -24,12 +32,17 @@ static func _add_vertex(st: SurfaceTool, position: Vector3, normal: Vector3, col
 	st.set_color(color)
 	st.set_normal(normal)
 	st.set_uv(uv)
+	if active_bone >= 0:
+		st.set_bones(PackedInt32Array([active_bone, 0, 0, 0]))
+		st.set_weights(PackedFloat32Array([1.0, 0.0, 0.0, 0.0]))
 	st.add_vertex(position)
 
 
-## Dreieck mit einheitlicher Normale; die Wicklung wird so gedreht, dass die
-## Vorderseite in Richtung desired_normal zeigt (Godot: Vorderseite = im Uhrzeigersinn,
-## deshalb zeigt die Frontnormale entgegen (b-a)x(c-a)).
+## Dreieck mit flacher Facetten-Normale (Low-Poly): jede Fläche wird eigenständig
+## beleuchtet. Die Wicklung wird so gedreht, dass die Vorderseite in Richtung
+## desired_normal zeigt (Godot: Vorderseite = im Uhrzeigersinn, deshalb zeigt die
+## Frontnormale entgegen (b-a)x(c-a)). Die Normale kommt aus der Dreiecksfläche;
+## bei entarteten Dreiecken gilt desired_normal.
 static func add_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: Color, desired_normal: Vector3, uva := Vector2.ZERO, uvb := Vector2.ZERO, uvc := Vector2.ZERO) -> void:
 	var n := desired_normal.normalized()
 	var cross := (b - a).cross(c - a)
@@ -40,26 +53,37 @@ static func add_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: 
 		var tmp_uv := uvb
 		uvb = uvc
 		uvc = tmp_uv
+		cross = (b - a).cross(c - a)
+	var face := -cross
+	var face_len := face.length_squared()
+	if face_len > 0.0000000001:
+		n = face / sqrt(face_len)
 	_add_vertex(st, a, n, color, uva)
 	_add_vertex(st, b, n, color, uvb)
 	_add_vertex(st, c, n, color, uvc)
 
 
-## Dreieck mit eigenen Normalen/Farben je Ecke. entries: [[pos, normal, color, uv], ...].
-## Die Wicklung wird so gedreht, dass die Vorderseite zu outward zeigt.
+## Dreieck mit eigenen Farben/UVs je Ecke. entries: [[pos, normal, color, uv], ...].
+## Die Normale ist flach über die ganze Fläche (Low-Poly); die Wicklung wird so
+## gedreht, dass die Vorderseite zu outward zeigt.
 static func add_tri_verts(st: SurfaceTool, entries: Array, outward: Vector3) -> void:
-	var e0: Array = entries[0]
-	var e1: Array = entries[1]
-	var e2: Array = entries[2]
-	var p0: Vector3 = e0[0]
-	var p1: Vector3 = e1[0]
-	var p2: Vector3 = e2[0]
+	var p0: Vector3 = entries[0][0]
+	var p1: Vector3 = entries[1][0]
+	var p2: Vector3 = entries[2][0]
 	if (p1 - p0).cross(p2 - p0).dot(outward) > 0.0:
 		var tmp: Array = entries[1]
 		entries[1] = entries[2]
 		entries[2] = tmp
+	var q0: Vector3 = entries[0][0]
+	var q1: Vector3 = entries[1][0]
+	var q2: Vector3 = entries[2][0]
+	var face := (q2 - q0).cross(q1 - q0)
+	var n := outward.normalized()
+	var face_len := face.length_squared()
+	if face_len > 0.0000000001:
+		n = face / sqrt(face_len)
 	for entry in entries:
-		_add_vertex(st, entry[0], entry[1], entry[2], entry[3])
+		_add_vertex(st, entry[0], n, entry[2], entry[3])
 
 
 ## Quad als zwei Dreiecke mit einheitlicher Normale.
@@ -112,25 +136,24 @@ static func add_box_basis(st: SurfaceTool, center: Vector3, size: Vector3, color
 
 
 ## Zylinder oder Kegelstumpf entlang der lokalen Y-Achse (Basis darf drehen).
-## Weiche Mantelnormalen, Deckel als Fächer. r_top = 0 ergibt eine Spitze.
+## Facettierter Mantel (jede Seite eine eigene Fläche, Low-Poly), Deckel als Fächer.
+## r_top = 0 ergibt eine Spitze.
 static func add_cyl(st: SurfaceTool, center: Vector3, r_top: float, r_bot: float, height: float, sides: int, color: Color, basis: Basis = Basis.IDENTITY, cap_top: bool = true, cap_bottom: bool = true) -> void:
 	var hh := height * 0.5
-	var slope := (r_bot - r_top) / maxf(height, 0.0001)
 	for s in sides:
 		var a0 := TAU * float(s) / float(sides)
 		var a1 := TAU * float(s + 1) / float(sides)
-		var n0 := (basis * Vector3(cos(a0), slope, sin(a0)).normalized()).normalized()
-		var n1 := (basis * Vector3(cos(a1), slope, sin(a1)).normalized()).normalized()
+		var am := (a0 + a1) * 0.5
+		var outward := (basis * Vector3(cos(am), 0.0, sin(am))).normalized()
 		var p00 := center + basis * Vector3(cos(a0) * r_bot, -hh, sin(a0) * r_bot)
 		var p01 := center + basis * Vector3(cos(a1) * r_bot, -hh, sin(a1) * r_bot)
-		var p10 := center + basis * Vector3(cos(a0) * r_top, hh, sin(a0) * r_top)
-		var p11 := center + basis * Vector3(cos(a1) * r_top, hh, sin(a1) * r_top)
-		var outward := (n0 + n1).normalized()
 		if r_top <= 0.0001:
-			add_tri_verts(st, [[p00, n0, color, Vector2.ZERO], [p01, n1, color, Vector2.ZERO], [p10, (n0 + Vector3.UP).normalized(), color, Vector2.ZERO]], outward)
+			add_tri(st, p00, p01, center + basis * Vector3(0.0, hh, 0.0), color, outward)
 		else:
-			add_tri_verts(st, [[p00, n0, color, Vector2.ZERO], [p01, n1, color, Vector2.ZERO], [p11, n1, color, Vector2.ZERO]], outward)
-			add_tri_verts(st, [[p00, n0, color, Vector2.ZERO], [p11, n1, color, Vector2.ZERO], [p10, n0, color, Vector2.ZERO]], outward)
+			var p10 := center + basis * Vector3(cos(a0) * r_top, hh, sin(a0) * r_top)
+			var p11 := center + basis * Vector3(cos(a1) * r_top, hh, sin(a1) * r_top)
+			add_tri(st, p00, p01, p11, color, outward)
+			add_tri(st, p00, p11, p10, color, outward)
 	var up := (basis * Vector3.UP).normalized()
 	if cap_top and r_top > 0.0001:
 		var ct := center + basis * Vector3(0.0, hh, 0.0)
@@ -146,7 +169,7 @@ static func add_cyl(st: SurfaceTool, center: Vector3, r_top: float, r_bot: float
 			add_tri(st, cb, cb + basis * Vector3(cos(a0) * r_bot, 0.0, sin(a0) * r_bot), cb + basis * Vector3(cos(a1) * r_bot, 0.0, sin(a1) * r_bot), color, -up)
 
 
-## Kugel (oder Ellipsoid über squash) mit weichen Normalen.
+## Kugel (oder Ellipsoid über squash) mit flachen Facetten (Low-Poly).
 static func add_sphere(st: SurfaceTool, center: Vector3, radius: float, color: Color, segments: int = 12, rings: int = 7, basis: Basis = Basis.IDENTITY, squash: Vector3 = Vector3.ONE) -> void:
 	for r in rings:
 		var phi0 := PI * float(r) / float(rings)
@@ -162,18 +185,90 @@ static func add_sphere(st: SurfaceTool, center: Vector3, radius: float, color: C
 			var p01 := center + basis * Vector3(d01.x * radius * squash.x, d01.y * radius * squash.y, d01.z * radius * squash.z)
 			var p10 := center + basis * Vector3(d10.x * radius * squash.x, d10.y * radius * squash.y, d10.z * radius * squash.z)
 			var p11 := center + basis * Vector3(d11.x * radius * squash.x, d11.y * radius * squash.y, d11.z * radius * squash.z)
-			var n00 := (basis * Vector3(d00.x / maxf(squash.x, 0.01), d00.y / maxf(squash.y, 0.01), d00.z / maxf(squash.z, 0.01)).normalized()).normalized()
-			var n01 := (basis * Vector3(d01.x / maxf(squash.x, 0.01), d01.y / maxf(squash.y, 0.01), d01.z / maxf(squash.z, 0.01)).normalized()).normalized()
-			var n10 := (basis * Vector3(d10.x / maxf(squash.x, 0.01), d10.y / maxf(squash.y, 0.01), d10.z / maxf(squash.z, 0.01)).normalized()).normalized()
-			var n11 := (basis * Vector3(d11.x / maxf(squash.x, 0.01), d11.y / maxf(squash.y, 0.01), d11.z / maxf(squash.z, 0.01)).normalized()).normalized()
-			var outward := (n00 + n11).normalized()
+			var outward := (p00 + p01 + p10 + p11) * 0.25 - center
+			if outward.length_squared() < 0.0000000001:
+				outward = basis * d00
+			outward = outward.normalized()
 			if r == 0:
-				add_tri_verts(st, [[p00, n00, color, Vector2.ZERO], [p10, n10, color, Vector2.ZERO], [p11, n11, color, Vector2.ZERO]], outward)
+				add_tri(st, p00, p10, p11, color, outward)
 			elif r == rings - 1:
-				add_tri_verts(st, [[p00, n00, color, Vector2.ZERO], [p01, n01, color, Vector2.ZERO], [p11, n11, color, Vector2.ZERO]], outward)
+				add_tri(st, p00, p01, p11, color, outward)
 			else:
-				add_tri_verts(st, [[p00, n00, color, Vector2.ZERO], [p01, n01, color, Vector2.ZERO], [p11, n11, color, Vector2.ZERO]], outward)
-				add_tri_verts(st, [[p00, n00, color, Vector2.ZERO], [p11, n11, color, Vector2.ZERO], [p10, n10, color, Vector2.ZERO]], outward)
+				add_tri(st, p00, p01, p11, color, outward)
+				add_tri(st, p00, p11, p10, color, outward)
+
+
+## Ikosaeder-Kugel: Einheiten-Richtungen aller Dreiecke als flache Liste
+## [a0, b0, c0, a1, b1, c1, ...] mit 20 * 4^subdivisions Dreiecken. Die Dreiecke sind
+## gleichmäßig groß (keine Längen-/Breitengrad-Streifen) und gegen den Uhrzeigersinn
+## von außen gewickelt.
+static func icosphere_triangles(subdivisions: int = 2) -> Array:
+	var t := (1.0 + sqrt(5.0)) * 0.5
+	var verts: Array[Vector3] = [
+		Vector3(-1.0, t, 0.0), Vector3(1.0, t, 0.0), Vector3(-1.0, -t, 0.0), Vector3(1.0, -t, 0.0),
+		Vector3(0.0, -1.0, t), Vector3(0.0, 1.0, t), Vector3(0.0, -1.0, -t), Vector3(0.0, 1.0, -t),
+		Vector3(t, 0.0, -1.0), Vector3(t, 0.0, 1.0), Vector3(-t, 0.0, -1.0), Vector3(-t, 0.0, 1.0),
+	]
+	for i in verts.size():
+		verts[i] = verts[i].normalized()
+	var faces: Array = [
+		[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+		[1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+		[3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+		[4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+	]
+	for _s in maxi(subdivisions, 0):
+		var next: Array = []
+		var cache := {}
+		for f in faces:
+			var fa: int = f[0]
+			var fb: int = f[1]
+			var fc: int = f[2]
+			var ab := _icosphere_midpoint(verts, cache, fa, fb)
+			var bc := _icosphere_midpoint(verts, cache, fb, fc)
+			var ca := _icosphere_midpoint(verts, cache, fc, fa)
+			next.append([fa, ab, ca])
+			next.append([fb, bc, ab])
+			next.append([fc, ca, bc])
+			next.append([ab, bc, ca])
+		faces = next
+	var out: Array = []
+	for f in faces:
+		var a: Vector3 = verts[f[0]]
+		var b: Vector3 = verts[f[1]]
+		var c: Vector3 = verts[f[2]]
+		if (b - a).cross(c - a).dot(a + b + c) < 0.0:
+			var tmp := b
+			b = c
+			c = tmp
+		out.append(a)
+		out.append(b)
+		out.append(c)
+	return out
+
+
+static func _icosphere_midpoint(verts: Array[Vector3], cache: Dictionary, a: int, b: int) -> int:
+	var key := "%d_%d" % [mini(a, b), maxi(a, b)]
+	if cache.has(key):
+		return int(cache[key])
+	var m := ((verts[a] + verts[b]) * 0.5).normalized()
+	verts.append(m)
+	var idx := verts.size() - 1
+	cache[key] = idx
+	return idx
+
+
+## Kugel aus gleichmäßigen Dreiecksfacetten (unterteilter Ikosaeder, flache Normalen je
+## Dreieck). Für Planeten, Monde und Kuppeln, bei denen kein Längen-/Breitengrad-Raster
+## sichtbar sein soll.
+static func add_icosphere(st: SurfaceTool, center: Vector3, radius: float, color: Color, subdivisions: int = 2, basis: Basis = Basis.IDENTITY) -> void:
+	var tris := icosphere_triangles(subdivisions)
+	for i in range(0, tris.size(), 3):
+		var a: Vector3 = tris[i]
+		var b: Vector3 = tris[i + 1]
+		var c: Vector3 = tris[i + 2]
+		var outward := (a + b + c).normalized()
+		add_tri(st, center + basis * (a * radius), center + basis * (b * radius), center + basis * (c * radius), color, basis * outward)
 
 
 ## Flacher Ring in der XZ-Ebene (weiße Vertexfarbe, Material färbt ihn). skip_every > 0 lässt
@@ -269,29 +364,6 @@ static func _grid_normal(height_fn: Callable, x: float, z: float, eps: float) ->
 	return Vector3(hl - hr, 2.0 * eps, hd - hu).normalized()
 
 
-## Band entlang einer Punktfolge (XZ) auf fester Höhe y.
-static func build_ribbon(points: Array[Vector2], half_width: float, lateral: float, y: float, extend: float, color: Color, fade_ends: bool = false) -> ArrayMesh:
-	var st := begin()
-	for i in points.size() - 1:
-		var a := points[i]
-		var b := points[i + 1]
-		var dir := (b - a).normalized()
-		if dir.length_squared() < 0.001:
-			continue
-		var n := Vector2(-dir.y, dir.x)
-		var ext := extend if not fade_ends else 0.0
-		var a_center := a + n * lateral - dir * (ext if i == 0 else 0.0)
-		var b_center := b + n * lateral + dir * (ext if i == points.size() - 2 else 0.0)
-		var ar := a_center + n * half_width
-		var al := a_center - n * half_width
-		var br := b_center + n * half_width
-		var bl := b_center - n * half_width
-		add_quad(st,
-			Vector3(ar.x, y, ar.y), Vector3(br.x, y, br.y), Vector3(bl.x, y, bl.y), Vector3(al.x, y, al.y),
-			color, UP)
-	return commit(st)
-
-
 ## Rundet die Ecken einer Punktfolge (XZ): jede Innenecke wird durch einen Kreisbogen
 ## mit dem Tangentenabstand radius ersetzt. Liefert eine dichte, stetige Punktfolge.
 static func round_polyline(points: Array[Vector2], radius: float, arc_steps: int = 10) -> Array[Vector2]:
@@ -344,7 +416,8 @@ static func round_polyline(points: Array[Vector2], radius: float, arc_steps: int
 
 ## Durchgehender Straßenstreifen entlang einer Punktfolge (XZ): keine Lücken oder
 ## Überlappungen an Kurven. UV.x = 0..1 über die Breite, UV.y = Meter entlang der Strecke.
-static func build_road_strip(points: Array[Vector2], half_width: float, lateral: float, y: float, color: Color = Color.WHITE) -> ArrayMesh:
+## v_start ist der UV.y-Wert am ersten Punkt (für nahtlose Straßenanschlüsse).
+static func build_road_strip(points: Array[Vector2], half_width: float, lateral: float, y: float, color: Color = Color.WHITE, v_start: float = 0.0) -> ArrayMesh:
 	var st := begin()
 	if points.size() < 2:
 		return commit(st)
@@ -362,7 +435,7 @@ static func build_road_strip(points: Array[Vector2], half_width: float, lateral:
 		var center := points[i] + n * lateral
 		lefts.append(center - n * half_width)
 		rights.append(center + n * half_width)
-	var dist := 0.0
+	var dist := v_start
 	for i in points.size() - 1:
 		var seg := (points[i + 1] - points[i]).length()
 		var v0 := dist
@@ -383,7 +456,8 @@ static func build_road_strip(points: Array[Vector2], half_width: float, lateral:
 
 ## Quergewölbte Fahrbahn: mehrere Längsstreifen über die Breite, leichte Wölbung in
 ## der Mitte und abgesenkte Ränder. UV.x = 0..1 über die Breite, UV.y = Meter.
-static func build_road_camber(points: Array[Vector2], half_width: float, y: float, crown: float, color: Color = Color.WHITE) -> ArrayMesh:
+## v_start ist der UV.y-Wert am ersten Punkt (für nahtlose Straßenanschlüsse).
+static func build_road_camber(points: Array[Vector2], half_width: float, y: float, crown: float, color: Color = Color.WHITE, v_start: float = 0.0) -> ArrayMesh:
 	var st := begin()
 	if points.size() < 2:
 		return commit(st)
@@ -404,7 +478,7 @@ static func build_road_camber(points: Array[Vector2], half_width: float, y: floa
 			var q := points[i] + n * (u * half_width)
 			row.append(Vector3(q.x, lifted, q.y))
 		rows.append(row)
-	var dist := 0.0
+	var dist := v_start
 	for i in points.size() - 1:
 		var seg := (points[i + 1] - points[i]).length()
 		var v0 := dist
@@ -479,71 +553,6 @@ static func build_plowed_banks(points: Array[Vector2], half_width: float, side: 
 			var p11: Vector3 = rows[i + 1][b + 1]
 			add_tri(st, p00, p10, p11, band_col[b], nn, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1))
 			add_tri(st, p00, p11, p01, band_col[b], nn, Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1))
-	return commit(st)
-
-
-## Aufgeworfene Schneewälle links und rechts des Pfads: durchgehende Bänder mit
-## weichen Normalen, die der gerundeten Straße lücken- und zackenfrei folgen.
-static func build_banks(points: Array[Vector2], half_width: float, side: float, color_inner: Color, color_outer: Color) -> ArrayMesh:
-	var st := begin()
-	if points.size() < 2:
-		return commit(st)
-	var foot_off := half_width + 0.02
-	var crest_off := half_width + 0.27
-	var outer_off := half_width + 0.74
-	var count := points.size()
-	var feet: Array[Vector3] = []
-	var crests: Array[Vector3] = []
-	var outers: Array[Vector3] = []
-	var outs: Array[Vector3] = []
-	var dist := 0.0
-	for i in count:
-		if i > 0:
-			dist += (points[i] - points[i - 1]).length()
-		var tangent: Vector2
-		if i == 0:
-			tangent = (points[1] - points[0]).normalized()
-		elif i == count - 1:
-			tangent = (points[i] - points[i - 1]).normalized()
-		else:
-			tangent = (points[i + 1] - points[i - 1]).normalized()
-		var n := Vector2(-tangent.y, tangent.x) * side
-		var p := points[i]
-		var f := p + n * foot_off
-		var c := p + n * crest_off
-		var o := p + n * outer_off
-		var crest_h := 0.20 + 0.02 * sin(dist * 0.9 + 0.7) + 0.012 * sin(dist * 2.3)
-		feet.append(Vector3(f.x, 0.015, f.y))
-		crests.append(Vector3(c.x, crest_h, c.y))
-		outers.append(Vector3(o.x, -0.01, o.y))
-		outs.append(Vector3(n.x, 0.0, n.y))
-	for i in count - 1:
-		var n_out := (outs[i] + outs[i + 1]).normalized()
-		var n_inner := (UP + n_out * 0.40).normalized()
-		var n_outer := (UP * 0.62 + n_out * 0.78).normalized()
-		var outward := (UP + n_out * 0.35).normalized()
-		# Innenflanke (Straße -> Kamm)
-		add_tri_verts(st, [
-			[feet[i], n_inner, color_inner, Vector2(0.0, 0.0)],
-			[feet[i + 1], n_inner, color_inner, Vector2(0.0, 0.0)],
-			[crests[i + 1], n_inner, color_inner, Vector2(0.0, 0.0)],
-		], outward)
-		add_tri_verts(st, [
-			[feet[i], n_inner, color_inner, Vector2(0.0, 0.0)],
-			[crests[i + 1], n_inner, color_inner, Vector2(0.0, 0.0)],
-			[crests[i], n_inner, color_inner, Vector2(0.0, 0.0)],
-		], outward)
-		# Außenflanke (Kamm -> Außenfuß)
-		add_tri_verts(st, [
-			[crests[i], n_outer, color_outer, Vector2(0.0, 0.0)],
-			[crests[i + 1], n_outer, color_outer, Vector2(0.0, 0.0)],
-			[outers[i + 1], n_outer, color_outer, Vector2(0.0, 0.0)],
-		], outward)
-		add_tri_verts(st, [
-			[crests[i], n_outer, color_outer, Vector2(0.0, 0.0)],
-			[outers[i + 1], n_outer, color_outer, Vector2(0.0, 0.0)],
-			[outers[i], n_outer, color_outer, Vector2(0.0, 0.0)],
-		], outward)
 	return commit(st)
 
 
@@ -698,16 +707,12 @@ static func build_dish_mesh(segments: int = 22, rings: int = 4) -> ArrayMesh:
 			var p01 := _dish_point(ta, a1)
 			var p10 := _dish_point(tb, a0)
 			var p11 := _dish_point(tb, a1)
-			var n00 := _dish_normal(ta, a0)
-			var n01 := _dish_normal(ta, a1)
-			var n10 := _dish_normal(tb, a0)
-			var n11 := _dish_normal(tb, a1)
 			var c0 := col_center.lerp(col_rim, ta)
 			var c1 := col_center.lerp(col_rim, tb)
-			var e00 := [p00, n00, c0, Vector2(ta, float(s) / float(segments))]
-			var e01 := [p01, n01, c0, Vector2(ta, float(s + 1) / float(segments))]
-			var e10 := [p10, n10, c1, Vector2(tb, float(s) / float(segments))]
-			var e11 := [p11, n11, c1, Vector2(tb, float(s + 1) / float(segments))]
+			var e00 := [p00, UP, c0, Vector2(ta, float(s) / float(segments))]
+			var e01 := [p01, UP, c0, Vector2(ta, float(s + 1) / float(segments))]
+			var e10 := [p10, UP, c1, Vector2(tb, float(s) / float(segments))]
+			var e11 := [p11, UP, c1, Vector2(tb, float(s + 1) / float(segments))]
 			if r == 0:
 				add_tri_verts(st, [e00, e11, e10], UP)
 			else:
@@ -718,18 +723,6 @@ static func build_dish_mesh(segments: int = 22, rings: int = 4) -> ArrayMesh:
 
 static func _dish_point(t: float, angle: float) -> Vector3:
 	return Vector3(cos(angle) * t, t * t, sin(angle) * t)
-
-
-static func _dish_normal(t: float, angle: float) -> Vector3:
-	# Ableitungen der Parabel nach Winkel und Radius; Normale zeigt in den Schüsselraum (+Y).
-	var da := Vector3(-sin(angle) * t, 0.0, cos(angle) * t)
-	var dt := Vector3(cos(angle), 2.0 * t, sin(angle))
-	var n := da.cross(dt)
-	if n.y < 0.0:
-		n = -n
-	if n.length_squared() < 0.000001:
-		return UP
-	return n.normalized()
 
 
 # --- Fahne --------------------------------------------------------------------

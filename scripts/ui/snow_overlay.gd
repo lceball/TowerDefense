@@ -16,6 +16,14 @@ var _count: int = 0
 var _suppressed: bool = false
 var _multimesh: MultiMesh = null
 var _flake_texture: GradientTexture2D = null
+# Vorberechnete Flocken-Konstanten für die aktuelle Ansichtsgröße (statt sin() je Flocke
+# und Frame). Werden bei Größen- oder Mengenänderung neu gebaut.
+var _tab_view: Vector2 = Vector2.ZERO
+var _tab_base_x: PackedFloat64Array = PackedFloat64Array()
+var _tab_base_y: PackedFloat64Array = PackedFloat64Array()
+var _tab_speed: PackedFloat64Array = PackedFloat64Array()
+var _tab_size: PackedVector2Array = PackedVector2Array()
+var _tab_color: PackedColorArray = PackedColorArray()
 
 
 func _ready() -> void:
@@ -31,14 +39,18 @@ func bind(settings: GameSettings) -> void:
 	refresh()
 
 
-## Liest Menge und Qualität aus den Einstellungen neu ein.
+## Liest Menge und Umgebungsdetails aus den Einstellungen neu ein.
 func refresh() -> void:
-	var snow := "normal"
-	var quality := "high"
 	if _settings != null:
-		snow = str(_settings.data["graphics"]["snow"])
-		quality = str(_settings.data["graphics"]["quality"])
-	_count = GameSettings.snow_flake_count(snow, quality)
+		apply_graphics(_settings.data["graphics"])
+	else:
+		apply_graphics({})
+
+
+## Wendet Grafikwerte (auch einen Vorschau-Entwurf) auf die Flockenmenge an.
+func apply_graphics(graphics: Dictionary) -> void:
+	var effective := GameSettings.effective_graphics(graphics)
+	_count = GameSettings.snow_flake_count(str(effective["snow"]), str(effective["env_detail"]))
 	visible = _count > 0 and not _suppressed
 	_sync_multimesh()
 	queue_redraw()
@@ -53,10 +65,6 @@ func set_space_suppressed(suppressed: bool) -> void:
 	if not _suppressed and _count > 0:
 		_update_flakes()
 	queue_redraw()
-
-
-func is_space_suppressed() -> bool:
-	return _suppressed
 
 
 func get_flake_count() -> int:
@@ -100,6 +108,28 @@ static func _make_flake_texture() -> GradientTexture2D:
 	return texture
 
 
+## Baut die Flocken-Konstanten für eine Ansicht der Größe view (einmalig bzw. bei Resize).
+func _build_tables(view: Vector2) -> void:
+	_tab_view = view
+	var span_x := view.x + 40.0
+	_tab_base_x.resize(_count)
+	_tab_base_y.resize(_count)
+	_tab_speed.resize(_count)
+	_tab_size.resize(_count)
+	_tab_color.resize(_count)
+	for i in _count:
+		var idx := float(i)
+		var speed := 24.0 + float(i % 5) * 10.0
+		_tab_speed[i] = speed
+		_tab_base_x[i] = _rnd(idx * 2.3 + 0.7) * span_x
+		_tab_base_y[i] = _rnd(idx * 1.7 + 1.3) * view.y
+		var radius := 0.8 + _rnd(idx * 5.1 + 2.1) * 1.7
+		var alpha := 0.3 + _rnd(idx + 0.37) * 0.45
+		var half := radius * FLAKE_QUAD_FACTOR
+		_tab_size[i] = Vector2(half * 2.0, half * 2.0)
+		_tab_color[i] = Color(1.0, 1.0, 1.0, alpha)
+
+
 ## Setzt Position, Größe und Helligkeit aller Flocken für die aktuelle Uhrzeit.
 func _update_flakes() -> void:
 	if _multimesh == null or _count <= 0:
@@ -110,17 +140,17 @@ func _update_flakes() -> void:
 		view = get_viewport_rect().size
 	if view.x <= 0.0 or view.y <= 0.0:
 		return
+	if view != _tab_view or _tab_base_x.size() != _count:
+		_build_tables(view)
 	var t := float(Time.get_ticks_msec()) / 1000.0
+	var span_x := view.x + 40.0
+	var view_y := view.y
 	for i in _count:
-		var idx := float(i)
-		var pos := _flake_position(i, t, view)
-		var px := pos.x
-		var py := pos.y
-		var radius := 0.8 + _rnd(idx * 5.1 + 2.1) * 1.7
-		var alpha := 0.3 + _rnd(idx + 0.37) * 0.45
-		var half := radius * FLAKE_QUAD_FACTOR
-		_multimesh.set_instance_transform_2d(i, Transform2D(0.0, Vector2(half * 2.0, half * 2.0), 0.0, Vector2(px, py)))
-		_multimesh.set_instance_color(i, Color(1.0, 1.0, 1.0, alpha))
+		var speed := _tab_speed[i]
+		var px := fposmod(_tab_base_x[i] - t * speed, span_x) - 20.0
+		var py := fposmod(_tab_base_y[i] + t * speed * 0.6, view_y)
+		_multimesh.set_instance_transform_2d(i, Transform2D(0.0, _tab_size[i], 0.0, Vector2(px, py)))
+		_multimesh.set_instance_color(i, _tab_color[i])
 
 
 ## Position der Flocke i zum Zeitpunkt t (Sekunden) in einer Ansicht der Größe view.

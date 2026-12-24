@@ -1,59 +1,86 @@
 class_name SettingsPanel
 extends CanvasLayer
-## Einstellungsfenster im Design des alten Spiels (Tabs links, Inhalt rechts, Fußleiste
-## mit Standardwerte / Abbrechen / Übernehmen). Arbeitet mit einem Entwurf: Sound-Regler
-## wirken sofort zur Vorschau, "Übernehmen" meldet den Entwurf an Game, "Abbrechen"
-## verwirft ihn. Die Tastenaufnahme nutzt dieselben Regeln wie das Original.
+## Einstellungsfenster im Design des Spiels (Tabs links, Inhalt rechts, Fußleiste mit
+## Standardwerte / Abbrechen / Übernehmen). Arbeitet mit einem Entwurf: Grafik-, Kamera-,
+## Komfort- und Sound-Änderungen werden zur Live-Vorschau gemeldet (preview_changed),
+## „Übernehmen“ meldet den Entwurf an Game (applied), „Abbrechen“ verwirft ihn.
 ##
-## Grafik: Voreinstellungen (Hoch / Mittel / Niedrig) setzen Kantenglättung, 3D-Auflösung,
-## Schatten, Umgebungsverdeckung und Leuchteffekte. Sobald eine Einzeloption abweicht,
-## steht die Qualität auf "Benutzerdefiniert"; die Einzeloptionen bleiben dann wirksam.
+## Grafikprofile (Sehr niedrig … Ultra) setzen alle Profilwerte gleichzeitig. Sobald eine
+## Einzeloption abweicht, steht das Profil auf „Benutzerdefiniert“. Anzeige-Einstellungen
+## (Auflösung, Fenstermodus) werden erst nach Bestätigung dauerhaft übernommen (Game).
 
 signal applied(next: Dictionary)
 signal cancelled
 signal return_to_menu_requested
+signal preview_changed(next: Dictionary)
 
 const PANEL_W := 980.0
 const PANEL_H := 820.0
 const TABS_WIDTH := 208.0
 
 const TABS := [
-	{"id": "graphics", "icon": "◐", "label": "Grafik"},
+	{"id": "display", "icon": "▣", "label": "Anzeige"},
+	{"id": "quality", "icon": "◈", "label": "Grafikqualität"},
+	{"id": "advanced", "icon": "⚙", "label": "Erweiterte Grafik"},
 	{"id": "sound", "icon": "♪", "label": "Sound"},
-	{"id": "keys", "icon": "⌨", "label": "Tastenbelegung"},
-	{"id": "gameplay", "icon": "✦", "label": "Spiel"},
+	{"id": "keys", "icon": "⌨", "label": "Steuerung"},
+	{"id": "camera", "icon": "◎", "label": "Kamera"},
+	{"id": "gameplay", "icon": "✦", "label": "Gameplay"},
+	{"id": "a11y", "icon": "◉", "label": "Barrierefreiheit"},
 ]
 
 const OPTION_SETS := {
-	"resolution": {
-		"labels": ["1280 × 720", "1360 × 860", "1440 × 900", "1600 × 900", "1920 × 1080", "2560 × 1440"],
-		"values": ["1280x720", "1360x860", "1440x900", "1600x900", "1920x1080", "2560x1440"],
-	},
 	"display_mode": {"labels": ["Fenster", "Randloses Fenster", "Vollbild"], "values": ["window", "borderless", "full"]},
-	"quality": {"labels": ["Hoch", "Mittel", "Niedrig", "Benutzerdefiniert"], "values": ["high", "medium", "low", "custom"]},
-	"aa": {"labels": ["Aus", "FXAA", "MSAA 2×", "MSAA 4×"], "values": ["off", "fxaa", "msaa2", "msaa4"]},
-	"scaling": {"labels": ["50 %", "65 %", "80 %", "100 %"], "values": [0.5, 0.65, 0.8, 1.0]},
-	"shadows": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch"], "values": ["off", "low", "medium", "high"]},
-	"fps_limit": {"labels": ["Unbegrenzt", "120 fps", "60 fps", "30 fps"], "values": [0, 120, 60, 30]},
+	"quality": {"labels": ["Sehr niedrig", "Niedrig", "Mittel", "Hoch", "Ultra", "Benutzerdefiniert"], "values": ["very_low", "low", "medium", "high", "ultra", "custom"]},
+	"scaling_mode": {"labels": ["Bilinear", "FSR 1.0", "FSR 2.2"], "values": ["bilinear", "fsr1", "fsr2"]},
+	"aa": {"labels": ["Aus", "FXAA", "MSAA 2×", "MSAA 4×", "MSAA 8×", "TAA"], "values": ["off", "fxaa", "msaa2", "msaa4", "msaa8", "taa"]},
+	"scaling": {"labels": ["50 %", "59 %", "67 %", "77 %", "85 %", "100 %", "125 % (Supersampling)", "150 % (Supersampling)"], "values": [0.5, 0.59, 0.67, 0.77, 0.85, 1.0, 1.25, 1.5]},
+	"shadows": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["off", "low", "medium", "high", "ultra"]},
+	"ssao": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["off", "low", "medium", "high", "ultra"]},
+	"glow": {"labels": ["Aus", "An"], "values": [false, true]},
+	"fog": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch"], "values": ["off", "low", "medium", "high"]},
+	"texture_filter": {"labels": ["Niedrig (Bilinear)", "Mittel (Trilinear)", "Hoch (Anisotrop)"], "values": ["bilinear", "trilinear", "aniso"]},
+	"aniso": {"labels": ["2× (Neustart)", "4× (Neustart)", "8× (Neustart)", "16× (Neustart)"], "values": ["2x", "4x", "8x", "16x"]},
+	"particles": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
 	"snow": {"labels": ["Aus", "Wenig", "Normal", "Viel"], "values": ["off", "low", "normal", "high"]},
+	"env_detail": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
+	"decor": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
+	"fps_limit": {"labels": ["Unbegrenzt", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps"], "values": [0, 30, 60, 90, 120, 144, 165, 240]},
+	"default_speed": {"labels": ["1× (Normal)", "2×", "3×"], "values": [1, 2, 3]},
 }
 
 const SWITCH_SECTION := {
 	"vsync": "graphics",
-	"ssao": "graphics",
 	"glow": "graphics",
 	"mute": "sound",
-	"camera_inertia": "gameplay",
+	"mute_music": "sound",
+	"mute_ambience": "sound",
+	"inertia": "camera",
+	"invert_x": "camera",
+	"invert_y": "camera",
 	"auto_start_new": "gameplay",
 	"pause_on_blur": "gameplay",
 	"show_all_hp": "gameplay",
+	"show_damage_numbers": "gameplay",
+	"screen_shake": "gameplay",
+	"show_tooltips": "gameplay",
+	"show_hints": "gameplay",
+	"confirm_dialogs": "gameplay",
+	"reduce_motion": "a11y",
+	"high_contrast": "a11y",
+}
+
+const SELECT_SECTION := {
+	"default_speed": "gameplay",
 }
 
 const QUALITY_HINTS := {
-	"high": "Hoch: volle 3D-Auflösung, FXAA, weiche Schatten in vier Stufen, Schnee in voller Menge. Umgebungsverdeckung bleibt aus, damit die Bildrate hoch bleibt – bei Bedarf unten einschalten.",
-	"medium": "Mittel: 80 % 3D-Auflösung, FXAA, Schatten in zwei Stufen, etwas weniger Schnee. Guter Kompromiss für schwächere Grafikkarten.",
-	"low": "Niedrig: 65 % 3D-Auflösung, keine Kantenglättung, keine Schatten, weniger Schnee. Schnellste Einstellung.",
-	"custom": "Benutzerdefiniert: eigene Mischung aus Kantenglättung, 3D-Auflösung, Schatten und Effekten. Eine Voreinstellung oben setzt alles zurück.",
+	"very_low": "Sehr niedrig: 50 % 3D-Auflösung, keine Kantenglättung, keine Schatten, kein SSAO, kein Glow, bilineare Texturen, minimale Partikel/Schnee/Umgebungsdetails, geringe Dekorationssichtweite. Für sehr schwache Hardware.",
+	"low": "Niedrig: 67 % 3D-Auflösung, kein AA, niedrige Schatten, kein SSAO, weniger Partikel/Schnee, geringe Dekorationssichtweite. Deutlich schneller, weicheres Bild.",
+	"medium": "Mittel: 85 % 3D-Auflösung, FXAA, mittlere Schatten (2 Stufen), leichtes SSAO, normale Partikel und mittlere Umgebungsdetails. Ausgewogener Kompromiss.",
+	"high": "Hoch (Standard): volle 3D-Auflösung, FXAA, weiche Schatten in 4 Stufen bis 95 m, voller Schnee und volle Partikel, SSAO aus. Entspricht dem bisherigen Bild.",
+	"ultra": "Ultra: 125 % Supersampling, MSAA 4×, Ultra-Schatten (4 Stufen, 120 m, 8192er-Atlas), SSAO hoch, anisotrope Texturen, mehr Partikel und Schnee. Höchste Qualität, deutlich mehr GPU-Last.",
+	"custom": "Benutzerdefiniert: eigene Mischung aus Kantenglättung, 3D-Auflösung, Schatten, Nachbearbeitung und Effekten. Eine Voreinstellung oben setzt alles zurück.",
 }
 
 const MSG_RETURN_CONFIRM := "Die laufende Schlacht geht verloren und wird nicht gespeichert. Zum Hauptmenü zurückkehren?"
@@ -75,6 +102,7 @@ var _notice_label: Label
 var _reset_button: Button
 var _cancel_button: Button
 var _apply_button: Button
+var _display_reset_button: Button
 var _tab_buttons: Dictionary = {}
 var _tab_panes: Dictionary = {}
 
@@ -90,10 +118,11 @@ var _keys_reset_button: Button
 var _return_margin: MarginContainer
 var _return_button: Button
 var _confirm: ConfirmDialog
+var _sound_test_button: Button
 
 
 func _ready() -> void:
-	layer = 60
+	layer = 62
 	_build()
 	_root.visible = false
 
@@ -105,12 +134,10 @@ func open(settings: GameSettings, from_menu: bool, in_game: bool) -> void:
 		return
 	_settings = settings
 	_draft = settings.data.duplicate(true)
-	# Beim Öffnen mit einer Voreinstellung: Einzeloptionen auf deren Werte bringen.
+	# Beim Öffnen mit einem Profil: Einzeloptionen auf dessen Werte bringen.
 	var draft_quality := str(_draft["graphics"].get("quality", "high"))
 	if GameSettings.QUALITY_PRESETS.has(draft_quality):
 		GameSettings.apply_quality_preset(_draft["graphics"], draft_quality)
-	elif draft_quality != GameSettings.QUALITY_CUSTOM:
-		_draft["graphics"]["quality"] = GameSettings.preset_matches(_draft["graphics"])
 	_from_menu = from_menu
 	_capturing_action = ""
 	_context_label.text = "Hauptmenü" if from_menu else "Laufende Schlacht · pausiert"
@@ -118,7 +145,7 @@ func open(settings: GameSettings, from_menu: bool, in_game: bool) -> void:
 	_set_notice("")
 	_set_conflict("", false)
 	_fill_ui()
-	select_tab("graphics")
+	select_tab("display")
 	_confirm.close()
 	_open = true
 	_root.visible = true
@@ -221,6 +248,14 @@ func get_tab_button(id: String) -> Button:
 	return entry.get("button", null)
 
 
+func get_sound_test_button() -> Button:
+	return _sound_test_button
+
+
+func get_display_reset_button() -> Button:
+	return _display_reset_button
+
+
 func is_pane_visible(id: String) -> bool:
 	var pane: Control = _tab_panes.get(id, null)
 	return pane != null and pane.visible
@@ -252,6 +287,10 @@ func press_cancel() -> void:
 
 func press_reset() -> void:
 	_on_reset_pressed()
+
+
+func press_reset_display() -> void:
+	_on_reset_display_pressed()
 
 
 func press_return_to_menu() -> void:
@@ -360,10 +399,10 @@ func _build() -> void:
 	var tabs_panel := PanelContainer.new()
 	tabs_panel.custom_minimum_size = Vector2(TABS_WIDTH, 0)
 	tabs_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tabs_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 0.0), 11, 14, 11, 14))
+	tabs_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 0.0), 11, 10, 11, 10))
 	body.add_child(tabs_panel)
 	var tabs_col := VBoxContainer.new()
-	tabs_col.add_theme_constant_override("separation", 4)
+	tabs_col.add_theme_constant_override("separation", 3)
 	tabs_panel.add_child(tabs_col)
 	for tab in TABS:
 		tabs_col.add_child(_make_tab_button(str(tab["id"]), str(tab["icon"]), str(tab["label"])))
@@ -387,10 +426,14 @@ func _build() -> void:
 	panes_root.add_theme_constant_override("separation", 0)
 	panes_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content_margin.add_child(panes_root)
-	_build_graphics_pane(panes_root)
+	_build_display_pane(panes_root)
+	_build_quality_pane(panes_root)
+	_build_advanced_pane(panes_root)
 	_build_sound_pane(panes_root)
 	_build_keys_pane(panes_root)
+	_build_camera_pane(panes_root)
 	_build_gameplay_pane(panes_root)
+	_build_a11y_pane(panes_root)
 
 	panel_col.add_child(_make_divider(UIStyle.DIVIDER))
 
@@ -425,62 +468,81 @@ func _build() -> void:
 	_confirm.confirmed.connect(func() -> void: return_to_menu_requested.emit())
 
 
-func _build_graphics_pane(parent: VBoxContainer) -> void:
-	var pane := _make_pane("graphics")
+func _build_display_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("display")
 	parent.add_child(pane)
-	pane.add_child(_make_intro("Darstellung und Leistung. Änderungen wirken nach „Übernehmen“ sofort. Die Qualitätsstufe setzt die Einzeloptionen; weicht eine Option ab, steht die Stufe auf „Benutzerdefiniert“."))
-
+	pane.add_child(_make_intro("Fensterdarstellung, Auflösung, V-Sync und Bildrate. Auflösung und Darstellungsmodus werden beim Übernehmen zur Bestätigung vorübergehend aktiviert; ohne Bestätigung kehrt das Spiel automatisch zur vorherigen Einstellung zurück."))
 	_add_section(pane, "Anzeige")
-	_add_option_row(pane, "resolution", "Auflösung", "Fenstergröße im Fenster- und randlosen Modus.")
-	_add_option_row(pane, "display_mode", "Darstellungsmodus", "Fenster, randloses Fenster oder Vollbild.")
-	_add_switch_row(pane, "vsync", "V-Sync", "Gleicht die Bildrate an den Bildschirm an. Verhindert Bildrisse, kann Eingaben aber leicht verzögern.")
-	_add_option_row(pane, "fps_limit", "Bildrate", "Obergrenze der Bilder pro Sekunde. „Unbegrenzt“ überlässt die Bildrate dem Bildschirm bzw. V-Sync.")
+	_add_resolution_row(pane)
+	_add_option_row(pane, "display_mode", "Darstellungsmodus", "Fenster, randloses Fenster (rahmenlos, bildschirmfüllend) oder Vollbild.")
+	_add_switch_row(pane, "vsync", "V-Sync", "Gleicht die Bildrate an den Bildschirm an. Verhindert Bildrisse, kann Eingaben aber leicht verzögern. Wirkt sofort.")
+	_add_option_row(pane, "fps_limit", "FPS-Limit", "Obergrenze der Bilder pro Sekunde. „Unbegrenzt“ überlässt die Bildrate dem Bildschirm bzw. V-Sync. Wirkt sofort.")
+	_add_section(pane, "Standard")
+	_add_display_reset_row(pane)
 
-	_add_section(pane, "Qualität und Leistung")
-	_add_option_row(pane, "quality", "Grafikqualität", "Voreinstellung für Kantenglättung, 3D-Auflösung, Schatten und Effekte.")
+
+func _build_quality_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("quality")
+	parent.add_child(pane)
+	pane.add_child(_make_intro("Grafikprofil und die wichtigsten Qualitätsstufen. Jedes Profil setzt alle Grafikwerte gleichzeitig; sobald eine Einzeloption abweicht, steht das Profil auf „Benutzerdefiniert“. Änderungen wirken sofort zur Vorschau."))
+	_add_section(pane, "Profil")
+	_add_option_row(pane, "quality", "Grafikprofil", "Voreinstellung für Auflösung, Kantenglättung, Schatten, Nachbearbeitung, Texturen und Effekte.")
 	_add_quality_hint(pane)
-	_add_option_row(pane, "aa", "Kantenglättung", "Glättet Kanten. FXAA kostet fast keine Leistung, MSAA braucht deutlich mehr.")
-	_add_option_row(pane, "scaling", "3D-Auflösung", "Interne Auflösung der 3D-Welt. Niedrigere Werte bringen viel Bildrate, das Bild wird weicher.")
-	_add_option_row(pane, "shadows", "Schatten", "Weite und Stufenzahl der Sonnenschatten. „Aus“ spart am meisten Leistung.")
-	_add_switch_row(pane, "ssao", "Umgebungsverdeckung (SSAO)", "Weiche Kontaktschatten in Ecken und Ritzen. Kostet spürbar Leistung.")
-	_add_switch_row(pane, "glow", "Leuchteffekte (Glow)", "Weicher Schein um helle Lichter und Triebwerke. Kostet kaum Leistung.")
+	_add_section(pane, "Bild und Kanten")
+	_add_option_row(pane, "scaling", "3D-Renderauflösung", "Interne Auflösung der 3D-Welt (die Oberfläche bleibt immer in voller Auflösung). Unter 100 % wird das Bild weicher, über 100 % (Supersampling) schärfer und teurer.")
+	_add_option_row(pane, "scaling_mode", "Skalierungsmodus", "Bilinear (einfach), FSR 1.0 oder FSR 2.2 (hochwertige Kantenrekonstruktion bei niedriger Renderauflösung).")
+	_add_option_row(pane, "aa", "Kantenglättung", "Glättet Kanten. FXAA kostet fast nichts, MSAA 2×/4×/8× belastet die GPU deutlich stärker, TAA nutzt zeitliche Glättung. Verfahren schließen sich gegenseitig aus.")
+	_add_section(pane, "Schatten und Umgebung")
+	_add_option_row(pane, "shadows", "Schattenqualität", "Auflösung des Schattenatlas, Reichweite, Filterung und Anzahl der Schattenstufen (Cascades). „Aus“ spart am meisten.")
+	_add_option_row(pane, "ssao", "Umgebungsverdeckung (SSAO)", "Weiche Kontaktschatten in Ecken und Ritzen mit eigener Qualitätsstufe. Kostet spürbar Leistung.")
 
-	_add_section(pane, "Atmosphäre")
-	_add_option_row(pane, "snow", "Schneefall", "Menge der Schneeflocken vor der Szene und der treibenden Flocken in 3D.")
 
-
-func _add_quality_hint(pane: VBoxContainer) -> void:
-	_quality_hint = UIStyle.label("", 12, UIStyle.TEXT_SOFT)
-	_quality_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_quality_hint.add_theme_constant_override("line_spacing", 2)
-	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 8.0), 12, 9, 12, 9))
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(_quality_hint)
-	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_top", 4)
-	pad.add_theme_constant_override("margin_bottom", 10)
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pad.add_child(box)
-	pane.add_child(pad)
+func _build_advanced_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("advanced")
+	parent.add_child(pane)
+	pane.add_child(_make_intro("Nachbearbeitung, Texturen, Effekte und Umgebung. Alle Optionen wirken sofort zur Vorschau; nur die Anisotropie-Stärke benötigt einen Neustart."))
+	_add_section(pane, "Nachbearbeitung")
+	_add_option_row(pane, "glow", "Leuchteffekte (Glow)", "Weicher Schein um helle Lichter, Triebwerke und Funken.")
+	_add_option_row(pane, "fog", "Nebel / Dunst", "Dichte des exponentiellen Hoth-Dunsts. Weniger Nebel = klarere Sicht, aber weniger Tiefe.")
+	_add_section(pane, "Texturen")
+	_add_option_row(pane, "texture_filter", "Texturfilterqualität", "Filter der Standard-Materialien: Bilinear (ohne Mipmaps), Trilinear (mit Mipmaps) oder Anisotrop (schärfste Texturen in flachen Winkeln).")
+	_add_option_row(pane, "aniso", "Anisotrope Filterung", "Stärke der anisotropen Filterung (2×/4×/8×/16×). Godot übernimmt die Stärke nur beim Start – Änderung wirkt nach Neustart. Die An/Aus-Wahl steckt in der Texturfilterqualität.")
+	_add_section(pane, "Effekte und Umgebung")
+	_add_option_row(pane, "particles", "Partikelqualität (Kampf)", "Menge der Funken, Glut, Rauch- und Trümmerpartikel bei Explosionen und Treffern. Rein optisch – Schaden und Treffererkennung bleiben unverändert.")
+	_add_option_row(pane, "snow", "Schneefall", "Menge der Schneeflocken vor der Szene und des treibenden 3D-Schnees.")
+	_add_option_row(pane, "env_detail", "Umgebungsdetailqualität", "Dichte von Eiskristallstaub und treibendem 3D-Schnee sowie Faktor für die Schneemenge des Overlays.")
+	_add_option_row(pane, "decor", "Dekorationssichtweite", "Wie weit ferne Dekoration (Sternenzerstörer, Snowspeeder) gezeichnet wird. Im Hauptmenü bleibt die Raumkulisse immer vollständig sichtbar.")
+	_add_section(pane, "Nicht verwendet")
+	pane.add_child(_make_note("Die Szenen nutzen weder SSIL, noch Bildschirmraumreflexionen (SSR), volumetrischen Nebel oder Tiefenunschärfe – dafür gibt es bewusst keine Optionen. Ein LOD-System ist nicht implementiert; die Dekorationssichtweite übernimmt diese Aufgabe."))
 
 
 func _build_sound_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("sound")
 	parent.add_child(pane)
-	pane.add_child(_make_intro("Alle Klänge werden live erzeugt. Die Regler wirken sofort zur Vorschau; „Übernehmen“ speichert sie, „Abbrechen“ stellt die alten Werte wieder her."))
+	pane.add_child(_make_intro("Die Regler steuern die Audio-Busse des Soundsystems live zur Vorschau: Master, Musik, Umgebung, Waffen, Explosionen, Einheiten, Gegner und Benutzeroberfläche. „Übernehmen“ speichert sie dauerhaft, „Abbrechen“ stellt die alten Werte wieder her. Musik und Umgebung lassen sich zusätzlich einzeln abschalten."))
 	_add_section(pane, "Lautstärke")
-	_add_slider_row(pane, "master", "Gesamtlautstärke", "Wirkung auf Musik und Effekte zusammen.", 0.0, 100.0, 1.0, "%", "sound")
-	_add_slider_row(pane, "music", "Musiklautstärke", "Ruhige Eiswüsten-Musik im Hintergrund.", 0.0, 100.0, 1.0, "%", "sound")
-	_add_slider_row(pane, "effects", "Effektlautstärke", "Türme, Explosionen, Wellen und Bedienung.", 0.0, 100.0, 1.0, "%", "sound")
-	_add_section(pane, "Ausgabe")
-	_add_switch_row(pane, "mute", "Ton stumm schalten", "Schaltet Musik und Effekte aus (Taste M).")
+	_add_slider_row(pane, "master", "Gesamtlautstärke", "Master-Bus: wirkt auf alle übrigen Busse zusammen.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "music", "Musik", "Music-Bus: Menü-, Kampagnen-, Gameplay-, Kampf-, Boss-, Sieges- und Niederlagenmusik.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "ambience", "Umgebung", "Ambience-Bus: Wind, Böen, Schneesturm, Tiefe, Generator, Radar und ferne Schiffe.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "weapons", "Waffen", "Weapons-Bus: Blaster, Ionenwaffen, Lichtschwerter, Projektile und Einschläge.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "explosions", "Explosionen", "Explosions-Bus: Flächenschaden, Artillerie-, Lichtschwert- und Gegnerexplosionen.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "units", "Einheiten", "Units-Bus: Lichtschwert-Brummen der Jedi und ihre Waffenmechanik.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "enemies", "Gegner", "Enemies-Bus: Schritte, Rüstung, Motoren, Treffer und Tod von Sturmtruppen, AT-ST und AT-AT.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_slider_row(pane, "ui", "Benutzeroberfläche", "UI-Bus: Klicks, Hover, Menüs, Dialoge, Schieberegler, Credit-Töne und Ereignis-Stinger.", 0.0, 100.0, 1.0, "%", "sound")
+	_add_section(pane, "Stummschaltung")
+	_add_switch_row(pane, "mute", "Ton stumm schalten", "Schaltet den Master-Bus stumm (Taste M).")
+	_add_switch_row(pane, "mute_music", "Musik deaktivieren", "Schaltet nur den Musik-Bus stumm – Umgebung und Effekte laufen weiter.")
+	_add_switch_row(pane, "mute_ambience", "Umgebung deaktivieren", "Schaltet nur den Umgebungs-Bus stumm – Musik und Effekte laufen weiter.")
+	_add_section(pane, "Test")
+	_sound_test_button = _make_btn("Testton abspielen", "ghost", 16, 9, 13)
+	_sound_test_button.pressed.connect(_on_sound_test_pressed)
+	_add_row(pane, "Test-Sound", "Spielt einen kurzen Testton über den aktuellen Einstellungs-Entwurf (Bus Benutzeroberfläche) ab.", _sound_test_button)
 
 
 func _build_keys_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("keys")
 	parent.add_child(pane)
-	pane.add_child(_make_intro("Klicke auf die Taste eines Befehls und drücke dann die neue Taste. Esc bricht die Aufnahme ab. Pfeiltasten bleiben zusätzlich für die Kamera belegt. Belegte Tasten werden nicht doppelt vergeben."))
+	pane.add_child(_make_intro("Klicke auf die Taste eines Befehls und drücke dann die neue Taste. Esc bricht die Aufnahme ab. Belegte Tasten werden nicht doppelt vergeben; Konflikte werden unten gemeldet. Pfeiltasten bleiben zusätzlich für die Kamera belegt."))
 	_add_section(pane, "Befehle")
 	var key_list := VBoxContainer.new()
 	key_list.add_theme_constant_override("separation", 0)
@@ -506,17 +568,36 @@ func _build_keys_pane(parent: VBoxContainer) -> void:
 	actions_row.add_child(_keys_reset_button)
 
 
+func _build_camera_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("camera")
+	parent.add_child(pane)
+	pane.add_child(_make_intro("Kamera-Empfindlichkeit, Rotations- und Zoomtempo, Trägheit und Achsen. Änderungen wirken sofort zur Vorschau; die Standardwerte entsprechen dem bisherigen Spielgefühl."))
+	_add_section(pane, "Geschwindigkeit")
+	_add_slider_row(pane, "sensitivity", "Maus-Empfindlichkeit", "Geschwindigkeit beim Drehen und Kippen mit Maus oder Tasten.", 40.0, 180.0, 5.0, "%", "camera")
+	_add_slider_row(pane, "rotate_speed", "Rotationsgeschwindigkeit", "Tempo beim Drehen und Kippen der Kamera (Maus und Tasten Q/E/R/F).", 50.0, 200.0, 5.0, "%", "camera")
+	_add_slider_row(pane, "zoom_speed", "Zoomgeschwindigkeit", "Stärke jedes Mausrad-Schritts beim Zoomen.", 50.0, 200.0, 5.0, "%", "camera")
+	_add_section(pane, "Verhalten")
+	_add_switch_row(pane, "inertia", "Kamera-Trägheit", "Die Kamera läuft nach dem Ziehen kurz weich nach.")
+	_add_switch_row(pane, "invert_x", "Horizontale Achse umkehren", "Dreht die Drehrichtung der Kamera um (Ziehen und Q/E).")
+	_add_switch_row(pane, "invert_y", "Vertikale Achse umkehren", "Dreht die Kipprichtung der Kamera um (Ziehen und R/F).")
+
+
 func _build_gameplay_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("gameplay")
 	parent.add_child(pane)
-	pane.add_child(_make_intro("Kamera, Komfort und Spielverhalten."))
-	_add_section(pane, "Kamera")
-	_add_slider_row(pane, "camera_sensitivity", "Kamera-Empfindlichkeit", "Geschwindigkeit beim Drehen und Kippen mit Maus oder Tasten.", 40.0, 180.0, 5.0, "%", "gameplay")
-	_add_switch_row(pane, "camera_inertia", "Kamera-Trägheit", "Die Kamera läuft nach dem Ziehen kurz weich nach.")
+	pane.add_child(_make_intro("Spielablauf, Anzeigen, Bildschirmbewegung und Dialoge. Alle Optionen sind reine Anzeige- oder Bedienvoreinstellungen und ändern weder Schaden noch Balance."))
 	_add_section(pane, "Spielablauf")
+	_add_option_row(pane, "default_speed", "Standard-Spielgeschwindigkeit", "Tempo, mit dem eine neue Schlacht startet (jederzeit im HUD änderbar).", "gameplay")
 	_add_switch_row(pane, "auto_start_new", "Autostart für neue Partien", "Startet die nächste Welle in neuen Spielen automatisch nach kurzer Pause.")
 	_add_switch_row(pane, "pause_on_blur", "Pause bei Fokusverlust", "Pausiert das Spiel, wenn das Fenster in den Hintergrund gerät.")
+	_add_section(pane, "Anzeige und Hinweise")
 	_add_switch_row(pane, "show_all_hp", "Lebensbalken immer anzeigen", "Zeigt auch bei unverletzten Gegnern einen Lebensbalken.")
+	_add_switch_row(pane, "show_damage_numbers", "Schadenszahlen anzeigen", "Blendet bei Treffern die verursachte Schadenshöhe über dem Gegner ein. Reine Anzeige.")
+	_add_switch_row(pane, "screen_shake", "Bildschirmwackeln", "Kurzes Wackeln bei Explosionen, Basisverlust und Bossabschüssen. Aus = ruhigeres Bild.")
+	_add_switch_row(pane, "show_tooltips", "Tooltips anzeigen", "Einblendungen mit Erklärungen beim Überfahren von Schaltflächen.")
+	_add_switch_row(pane, "show_hints", "Hinweise anzeigen", "Hilfetexte und Wellen-Hinweise im laufenden Spiel.")
+	_add_section(pane, "Dialoge")
+	_add_switch_row(pane, "confirm_dialogs", "Bestätigungsdialoge", "Sicherheitsabfrage vor dem Verlassen einer laufenden Schlacht.")
 
 	_return_margin = MarginContainer.new()
 	_return_margin.add_theme_constant_override("margin_top", 18)
@@ -545,6 +626,44 @@ func _build_gameplay_pane(parent: VBoxContainer) -> void:
 	_return_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_return_button.pressed.connect(_open_return_confirm)
 	return_row.add_child(_return_button)
+
+
+func _build_a11y_pane(parent: VBoxContainer) -> void:
+	var pane := _make_pane("a11y")
+	parent.add_child(pane)
+	pane.add_child(_make_intro("Barrierefreiheit: Skalierung der Oberfläche, reduzierte Bewegung und erhöhter Szenenkontrast. Alle Optionen wirken sofort zur Vorschau."))
+	_add_section(pane, "Oberfläche")
+	_add_slider_row(pane, "ui_scale", "UI-Skalierung", "Vergrößert oder verkleinert sämtliche Menüs, das HUD und die Einstellungen (80–140 %). Die 3D-Welt bleibt unverändert.", 80.0, 140.0, 5.0, "%", "a11y")
+	_add_section(pane, "Bewegung und Kontrast")
+	_add_switch_row(pane, "reduce_motion", "Reduzierte Bewegung", "Stoppt die Kamerafahrt im Hauptmenü, überspringt Kamerafahrten sofort und schaltet das Bildschirmwackeln ab.")
+	_add_switch_row(pane, "high_contrast", "Erhöhter Szenenkontrast", "Hebt Kontrast und Sättigung der 3D-Szene an, damit helle und dunkle Bereiche deutlicher trennen.")
+
+
+func _add_quality_hint(pane: VBoxContainer) -> void:
+	_quality_hint = UIStyle.label("", 12, UIStyle.TEXT_SOFT)
+	_quality_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_quality_hint.add_theme_constant_override("line_spacing", 2)
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 8.0), 12, 9, 12, 9))
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_quality_hint)
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_top", 4)
+	pad.add_theme_constant_override("margin_bottom", 10)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_child(box)
+	pane.add_child(pad)
+
+
+func _make_note(text: String) -> Control:
+	var label := UIStyle.label(text, 12, UIStyle.TEXT_SOFT)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_constant_override("line_spacing", 2)
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 8.0), 12, 9, 12, 9))
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(label)
+	return box
 
 
 func _make_pane(id: String) -> VBoxContainer:
@@ -593,16 +712,31 @@ func _add_section(pane: VBoxContainer, title: String) -> void:
 	row.add_child(line)
 
 
-func _add_option_row(pane: VBoxContainer, key: String, title: String, desc: String) -> void:
+func _add_resolution_row(pane: VBoxContainer) -> void:
+	var resolutions := GameSettings.available_resolutions()
+	var labels: Array = []
+	for res in resolutions:
+		var size := GameSettings.resolution_size(res)
+		labels.append("%d × %d" % [size.x, size.y])
+	_add_option_row_with(pane, "resolution", "Auflösung", "Fenstergröße im Fenster- und randlosen Modus. Angeboten werden die üblichen Modi bis zur physischen Bildschirmgröße.", labels, resolutions)
+
+
+func _add_option_row(pane: VBoxContainer, key: String, title: String, desc: String, section: String = "graphics") -> void:
 	var set_def: Dictionary = OPTION_SETS[key]
-	var select := _make_select(set_def["labels"], set_def["values"])
+	_add_option_row_with(pane, key, title, desc, set_def["labels"], set_def["values"], section)
+
+
+func _add_option_row_with(pane: VBoxContainer, key: String, title: String, desc: String, labels: Array, values: Array, section: String = "graphics") -> void:
+	var select := _make_select(labels, values)
 	select.item_selected.connect(_on_select_changed.bind(key))
-	_selects[key] = {"control": select, "values": set_def["values"]}
+	select.tooltip_text = desc
+	_selects[key] = {"control": select, "values": values, "section": section}
 	_add_row(pane, title, desc, select)
 
 
 func _add_slider_row(pane: VBoxContainer, key: String, title: String, desc: String, min_value: float, max_value: float, step: float, suffix: String, section: String) -> void:
 	var slider := _make_slider(min_value, max_value, step)
+	slider.tooltip_text = desc
 	var value_label := UIStyle.label("0", 13, UIStyle.RANGE_VALUE)
 	value_label.custom_minimum_size = Vector2(52, 0)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -611,19 +745,23 @@ func _add_slider_row(pane: VBoxContainer, key: String, title: String, desc: Stri
 	box.add_child(slider)
 	box.add_child(value_label)
 	_sliders[key] = {"control": slider, "value_label": value_label, "suffix": suffix, "section": section}
-	if section == "sound":
-		slider.value_changed.connect(_on_sound_slider_changed.bind(key))
-	else:
-		slider.value_changed.connect(_on_gameplay_slider_changed.bind(key))
+	slider.value_changed.connect(_on_slider_changed.bind(key))
 	_add_row(pane, title, desc, box)
 
 
 func _add_switch_row(pane: VBoxContainer, key: String, title: String, desc: String) -> void:
 	var switch := SwitchButton.new()
 	switch.name = "Switch_" + key
+	switch.tooltip_text = desc
 	switch.toggled.connect(_on_switch_toggled.bind(key))
 	_switches[key] = switch
 	_add_row(pane, title, desc, switch)
+
+
+func _add_display_reset_row(pane: VBoxContainer, _unused: String = "") -> void:
+	_display_reset_button = _make_btn("Anzeige auf Standard zurücksetzen", "ghost", 16, 9, 13)
+	_display_reset_button.pressed.connect(_on_reset_display_pressed)
+	_add_row(pane, "Anzeige-Standard", "Setzt Auflösung, Darstellungsmodus, V-Sync und FPS-Limit auf die Standardwerte zurück (Fenster 1360 × 860, V-Sync an, unbegrenzt).", _display_reset_button)
 
 
 func _add_row(pane: VBoxContainer, title: String, desc: String, control: Control) -> void:
@@ -696,7 +834,7 @@ func _make_slider(min_value: float, max_value: float, step: float) -> HSlider:
 func _make_tab_button(id: String, icon_glyph: String, label_text: String) -> Button:
 	var button := Button.new()
 	button.name = "Tab_" + id
-	button.custom_minimum_size = Vector2(0, 42)
+	button.custom_minimum_size = Vector2(0, 38)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
 	button.pressed.connect(func() -> void: select_tab(id))
@@ -704,9 +842,9 @@ func _make_tab_button(id: String, icon_glyph: String, label_text: String) -> But
 	var content := MarginContainer.new()
 	content.set_anchors_preset(Control.PRESET_FULL_RECT)
 	content.add_theme_constant_override("margin_left", 12)
-	content.add_theme_constant_override("margin_right", 12)
-	content.add_theme_constant_override("margin_top", 10)
-	content.add_theme_constant_override("margin_bottom", 10)
+	content.add_theme_constant_override("margin_right", 10)
+	content.add_theme_constant_override("margin_top", 8)
+	content.add_theme_constant_override("margin_bottom", 8)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(content)
 	var row := HBoxContainer.new()
@@ -760,8 +898,8 @@ func _style_tab(id: String, active: bool, hover: bool = false) -> void:
 
 func _make_key_row(action_id: String, label_text: String, desc: String) -> Control:
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_top", 8)
-	pad.add_theme_constant_override("margin_bottom", 8)
+	pad.add_theme_constant_override("margin_top", 7)
+	pad.add_theme_constant_override("margin_bottom", 7)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
@@ -862,13 +1000,7 @@ func _layout_panel() -> void:
 # --- Datenfluss ---------------------------------------------------------------
 
 func _fill_ui() -> void:
-	for key in _selects:
-		var entry: Dictionary = _selects[key]
-		var control: OptionButton = entry["control"]
-		var values: Array = entry["values"]
-		var current: Variant = _draft["graphics"].get(key)
-		var index := values.find(current)
-		control.selected = maxi(0, index)
+	_sync_graphics_controls()
 	for key in _sliders:
 		var entry: Dictionary = _sliders[key]
 		var slider: HSlider = entry["control"]
@@ -878,7 +1010,6 @@ func _fill_ui() -> void:
 	for key in _switches:
 		var section: String = SWITCH_SECTION.get(key, "gameplay")
 		_switches[key].set_pressed_no_signal(_draft[section].get(key, false) == true, true)
-	_update_quality_hint()
 	_update_key_buttons()
 
 
@@ -886,9 +1017,11 @@ func _fill_ui() -> void:
 func _sync_graphics_controls() -> void:
 	var graphics: Dictionary = _draft["graphics"]
 	for key in _selects:
-		var control: OptionButton = _selects[key]["control"]
-		var values: Array = _selects[key]["values"]
-		control.selected = maxi(0, values.find(graphics.get(key)))
+		var entry: Dictionary = _selects[key]
+		var control: OptionButton = entry["control"]
+		var values: Array = entry["values"]
+		var section: String = entry["section"]
+		control.selected = maxi(0, values.find(_draft[section].get(key)))
 	for key in _switches:
 		if SWITCH_SECTION.get(key, "") == "graphics":
 			_switches[key].set_pressed_no_signal(graphics.get(key, false) == true, true)
@@ -907,15 +1040,16 @@ func _pull_draft_from_controls() -> void:
 		var entry: Dictionary = _selects[key]
 		var control: OptionButton = entry["control"]
 		var values: Array = entry["values"]
+		var section: String = entry["section"]
 		if control.selected >= 0 and control.selected < values.size():
-			_draft["graphics"][key] = values[control.selected]
+			_draft[section][key] = values[control.selected]
 	for key in _sliders:
-		var entry: Dictionary = _sliders[key]
-		var slider: HSlider = entry["control"]
-		_draft[entry["section"]][key] = int(round(slider.value))
+		var entry2: Dictionary = _sliders[key]
+		var slider: HSlider = entry2["control"]
+		_draft[entry2["section"]][key] = int(round(slider.value))
 	for key in _switches:
-		var section: String = SWITCH_SECTION.get(key, "gameplay")
-		_draft[section][key] = _switches[key].is_pressed()
+		var section2: String = SWITCH_SECTION.get(key, "gameplay")
+		_draft[section2][key] = _switches[key].is_pressed()
 
 
 func _update_slider_label(key: String) -> void:
@@ -930,6 +1064,12 @@ func _update_slider_label(key: String) -> void:
 func _preview_sound() -> void:
 	if _settings != null:
 		_settings.apply_sound_preview(_draft["sound"])
+
+
+func _emit_preview() -> void:
+	# Live-Vorschau: Grafik, Kamera, Komfort und Barrierefreiheit sofort anwenden.
+	# Anzeige-Einstellungen (Auflösung, Fenstermodus) prüft Game beim Übernehmen.
+	preview_changed.emit(_draft.duplicate(true))
 
 
 func _set_notice(text: String) -> void:
@@ -951,33 +1091,42 @@ func _on_select_changed(_index: int, key: String) -> void:
 		var picked := str(_draft["graphics"]["quality"])
 		if picked != GameSettings.QUALITY_CUSTOM:
 			GameSettings.apply_quality_preset(_draft["graphics"], picked)
-	else:
+	elif key in GameSettings.PRESET_KEYS:
 		_draft["graphics"]["quality"] = GameSettings.preset_matches(_draft["graphics"])
 	_sync_graphics_controls()
 	_mark_dirty()
+	_emit_preview()
 
 
-func _on_sound_slider_changed(_value: float, key: String) -> void:
+func _on_slider_changed(_value: float, key: String) -> void:
 	_update_slider_label(key)
 	_pull_draft_from_controls()
-	_preview_sound()
-	_mark_dirty()
-
-
-func _on_gameplay_slider_changed(_value: float, key: String) -> void:
-	_update_slider_label(key)
-	_pull_draft_from_controls()
+	var section: String = _sliders[key]["section"]
+	if section == "sound":
+		_preview_sound()
+	else:
+		_emit_preview()
 	_mark_dirty()
 
 
 func _on_switch_toggled(_pressed: bool, key: String) -> void:
 	_pull_draft_from_controls()
-	if SWITCH_SECTION.get(key, "") == "graphics":
+	var section: String = SWITCH_SECTION.get(key, "")
+	if section == "graphics":
 		_draft["graphics"]["quality"] = GameSettings.preset_matches(_draft["graphics"])
 		_sync_graphics_controls()
-	if key == "mute":
+	if section == "sound":
 		_preview_sound()
+	else:
+		_emit_preview()
 	_mark_dirty()
+
+
+## Testton mit dem aktuellen Entwurf (Regler/Stummschaltung wirken sofort).
+func _on_sound_test_pressed() -> void:
+	_pull_draft_from_controls()
+	_preview_sound()
+	AudioManager.play_ui("ui_test")
 
 
 func _on_reset_pressed() -> void:
@@ -986,7 +1135,17 @@ func _on_reset_pressed() -> void:
 	_set_conflict("", false)
 	_fill_ui()
 	_preview_sound()
+	_emit_preview()
 	_set_notice(GameSettings.MSG_NOTICE_DEFAULTS)
+
+
+func _on_reset_display_pressed() -> void:
+	var fresh: Dictionary = GameSettings.defaults()["graphics"]
+	for key in ["resolution", "display_mode", "vsync", "fps_limit"]:
+		_draft["graphics"][key] = fresh[key]
+	_sync_graphics_controls()
+	_mark_dirty()
+	_emit_preview()
 
 
 func _on_cancel_pressed() -> void:
@@ -1004,6 +1163,9 @@ func _on_apply_pressed() -> void:
 
 
 func _open_return_confirm() -> void:
+	if not bool(_draft["gameplay"].get("confirm_dialogs", true)):
+		return_to_menu_requested.emit()
+		return
 	_confirm.open("Zum Hauptmenü zurückkehren?", MSG_RETURN_CONFIRM, "Zum Hauptmenü")
 
 

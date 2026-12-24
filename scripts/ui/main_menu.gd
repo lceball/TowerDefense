@@ -15,7 +15,7 @@ signal quit_pressed
 const LEAD_TEXT := "Die imperiale Flotte rückt in die äußeren Systeme vor. Auf Hoth beginnt der Kampf um die Galaxis: Errichte Verteidigungslinien gegen Sturmtruppen, AT-ST und AT-AT, halte zehn Wellen stand und schütze den Schildgenerator. Weitere Planeten folgen."
 const TOP_LEFT_TEXT := "Rebellen-Flotte · Rand der Galaxis"
 const VERSION_TEXT := "Star Fight v1.0"
-const FOOT_LEFT_TEXT := "Ziehen dreht die Kamera · Mausrad zoomt · Tasten in den Einstellungen frei belegbar"
+const FOOT_LEFT_TEXT := "Steuerung in den Einstellungen frei belegbar · Handbuch unter Hilfe & Anleitung"
 const FOOT_RIGHT_TEXT := "Zehn Wellen bis zum AT-AT"
 const SECTOR_TEXT := "Sektor Hoth"
 const KICKER_TEXT := "Kampagne · Eiswelt"
@@ -717,9 +717,10 @@ class MenuFrame extends Control:
 		var pts: Array[Vector2] = [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(0, h)]
 		for i in 4:
 			var corner: Vector2 = pts[i]
+			# Richtung von der Ecke ins Bild hinein (früher zeigten die Klammern nach außen und lagen außerhalb des Bildes).
 			var sx := 1.0 if corner.x <= 0.0 else -1.0
 			var sy := 1.0 if corner.y <= 0.0 else -1.0
-			var c := Vector2(corner.x + (-sx) * INSET, corner.y + (-sy) * INSET)
+			var c := Vector2(corner.x + sx * INSET, corner.y + sy * INSET)
 			draw_line(c, c + Vector2(sx * ARM, 0.0), COLOR, 1.5, true)
 			draw_line(c, c + Vector2(0.0, sy * ARM), COLOR, 1.5, true)
 		# Kleine gelbe Markierung an der oberen linken Klammer.

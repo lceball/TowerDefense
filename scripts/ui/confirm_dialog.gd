@@ -96,13 +96,14 @@ func open(title_text: String, text: String, ok_text: String = "Zum Hauptmenü") 
 	_text_label.text = text
 	_ok_button.text = ok_text
 	_open = true
+	AudioManager.play_ui("ui_dialog")
 	_root.visible = true
 	_root.modulate.a = 0.0
 	var tween := create_tween()
 	tween.set_ignore_time_scale(true)
 	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tween.tween_property(_root, "modulate:a", 1.0, 0.16)
-	_cancel_button.grab_focus()
+	_cancel_button.grab_focus.call_deferred()
 
 
 func close() -> void:
@@ -128,12 +129,11 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
 		return
+	# Enter/Leertaste löst den fokussierten Knopf aus (Standardfokus: „Hier bleiben“).
+	# Nur Esc wird hier abgefangen, damit Enter nicht am Fokus vorbei bestätigt.
 	if key.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		_on_cancel_pressed()
-	elif key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER:
-		get_viewport().set_input_as_handled()
-		_on_ok_pressed()
 
 
 func _on_ok_pressed() -> void:

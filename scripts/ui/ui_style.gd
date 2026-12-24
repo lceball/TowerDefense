@@ -242,6 +242,7 @@ static func clear_font_cache() -> void:
 	_display_fonts.clear()
 	_icon_fonts.clear()
 	_circle_textures.clear()
+	_theme = null
 
 
 ## Font mit zusätzlichem Buchstabenabstand in Pixeln (CSS: letter-spacing).
@@ -253,16 +254,6 @@ static func spaced(font: Font, letter_spacing_px: float) -> Font:
 		variation.spacing_glyph = int(roundf(letter_spacing_px))
 		_spaced_fonts[key] = variation
 	return _spaced_fonts[key]
-
-
-## Font mit engerem Zeilenabstand (negative Werte für oben/unten, in Pixeln).
-## Wird für die großen Menütitel benutzt (CSS: line-height .8 bzw. 1).
-static func tight(font: Font, top_px: float, bottom_px: float) -> Font:
-	var variation := FontVariation.new()
-	variation.base_font = font
-	variation.spacing_top = int(roundf(top_px))
-	variation.spacing_bottom = int(roundf(bottom_px))
-	return variation
 
 
 # --- StyleBox-Bausteine -------------------------------------------------------
@@ -479,16 +470,6 @@ static func toast_box() -> GlassStyleBox:
 	box.shadow_offset = Vector2(0.0, 6.0)
 	box.accent_left_color = FOCUS_RING
 	box.accent_left_width = 3.0
-	return box
-
-
-## End-Overlay-Kasten ("Echo Base hält!" / "Echo Base gefallen").
-static func overlay_box() -> GlassStyleBox:
-	var box := make_box(OVERLAY_BG, OVERLAY_BG, OVERLAY_BORDER, 14.0)
-	box.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
-	box.shadow_size = 26.0
-	box.shadow_offset = Vector2(0.0, 14.0)
-	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
 	return box
 
 

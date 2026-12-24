@@ -1,31 +1,14 @@
 class_name CampaignScreen
 extends CanvasLayer
-## Auswahl nach „Spiel starten“: zuerst sechs Planeten (Hoth ist frei, fünf weitere mit Schloss),
-## danach die Kartenauswahl des gewählten Planeten (Echo Base ist frei, fünf weitere mit Schloss).
-## Die Planetenbilder und Karten-Vorschauen werden ohne Dateien prozedural erzeugt und
-## zwischengespeichert. Gesperrte Einträge sind nicht anklickbar und tragen ein Schloss-Symbol.
+## Auswahl nach „Spiel starten“: Planeten- und Kartenauswahl aus der zentralen
+## Kampagnenregistrierung (CampaignData). Angezeigt werden ausschließlich die tatsächlich
+## vorhandenen, spielbaren Inhalte – derzeit der Eisplanet Hoth mit der Karte Echo Base.
+## Es gibt keine gesperrten Platzhalter-Planeten oder -Karten. Die Planetenbilder und
+## Karten-Vorschauen werden ohne Dateien prozedural erzeugt und zwischengespeichert.
 
 signal planet_selected(planet_id: String)
 signal map_selected(planet_id: String, map_id: String)
 signal back_pressed
-
-const PLANETS := [
-	{"id": "hoth", "name": "Hoth", "kind": "ice", "seed": 11, "unlocked": true, "subtitle": "Eiswelt · Äußerer Rand"},
-	{"id": "tatooine", "name": "Tatooine", "kind": "desert", "seed": 23, "unlocked": false, "subtitle": "Wüstenwelt · Arkanis-Sektor"},
-	{"id": "dagobah", "name": "Dagobah", "kind": "swamp", "seed": 37, "unlocked": false, "subtitle": "Sumpfwelt · Äußerer Rand"},
-	{"id": "bespin", "name": "Bespin", "kind": "gas", "seed": 41, "unlocked": false, "subtitle": "Gasriese · Anoat-Sektor"},
-	{"id": "mustafar", "name": "Mustafar", "kind": "lava", "seed": 53, "unlocked": false, "subtitle": "Vulkanwelt · Äußerer Rand"},
-	{"id": "endor", "name": "Endor", "kind": "forest", "seed": 67, "unlocked": false, "subtitle": "Waldmond · Moddell-Sektor"},
-]
-
-const HOTH_MAPS := [
-	{"id": "echo_base", "name": "Echo Base", "seed": 7, "unlocked": true, "subtitle": "Schildgenerator verteidigen · 10 Wellen"},
-	{"id": "eiswind_kamm", "name": "Eiswind-Kamm", "seed": 19, "unlocked": false, "subtitle": "Schmale Grate, wenig Bauplatz"},
-	{"id": "wampa_hoehlen", "name": "Wampa-Höhlen", "seed": 29, "unlocked": false, "subtitle": "Eishöhlen im Norden"},
-	{"id": "gletscherspalte", "name": "Gletscherspalte", "seed": 43, "unlocked": false, "subtitle": "Tiefe Spalten, enge Wege"},
-	{"id": "atat_korridor", "name": "AT-AT-Korridor", "seed": 59, "unlocked": false, "subtitle": "Lange Straßen für schwere Läufer"},
-	{"id": "nordlicht_plateau", "name": "Nordlicht-Plateau", "seed": 71, "unlocked": false, "subtitle": "Weites Hochplateau unter Polarlichtern"},
-]
 
 const PLANET_CARD_SIZE := Vector2(236, 238)
 const MAP_CARD_SIZE := Vector2(330, 230)
@@ -33,7 +16,7 @@ const MAP_IMAGE_SIZE := Vector2(302, 126)
 const GRID_COLUMNS := 3
 const TEXT_PLANETS_TITLE := "PLANET WÄHLEN"
 const TEXT_MAPS_TITLE := "KARTE WÄHLEN"
-const TEXT_LOCKED_HINT := "Gesperrt – folgt in einem späteren Update."
+const TEXT_UNAVAILABLE_HINT := "Nicht verfügbar."
 
 # Zwischenspeicher der prozedural erzeugten Bilder (einmal je Sitzung berechnet).
 static var _planet_textures: Dictionary = {}
@@ -149,10 +132,6 @@ func get_map_cards() -> Dictionary:
 
 func get_back_button() -> Button:
 	return _back_button
-
-
-func press_back() -> void:
-	_on_back_pressed()
 
 
 # --- Aufbau -------------------------------------------------------------------
@@ -297,7 +276,7 @@ func _rebuild_cards() -> void:
 			_grid.add_child(card)
 			_map_cards[str(def["id"])] = card
 	else:
-		for def in PLANETS:
+		for def in CampaignData.planets():
 			var card := _make_planet_card(def)
 			_grid.add_child(card)
 			_planet_cards[str(def["id"])] = card
@@ -307,36 +286,31 @@ func _update_texts() -> void:
 	if _stage == "maps":
 		_eyebrow.text = "%s · %s" % [str(_planet_def(_selected_planet).get("name", "Planet")).to_upper(), str(_planet_def(_selected_planet).get("subtitle", "")).to_upper()]
 		_title.text = TEXT_MAPS_TITLE
-		_subtitle.text = "Wähle eine Karte auf %s. Weitere Karten werden nach und nach freigeschaltet." % str(_planet_def(_selected_planet).get("name", "diesem Planeten"))
+		_subtitle.text = "Wähle eine Karte auf %s." % str(_planet_def(_selected_planet).get("name", "diesem Planeten"))
 		_back_button.text = "← Zurück zu den Planeten"
-		_count_label.text = "%d von %d Karten freigeschaltet" % [_unlocked_count(_maps_for(_selected_planet)), _maps_for(_selected_planet).size()]
+		_count_label.text = "%d von %d Karten verfügbar" % [_available_count(_maps_for(_selected_planet)), _maps_for(_selected_planet).size()]
 	else:
 		_eyebrow.text = "KAMPAGNE · SEKTORÜBERSICHT"
 		_title.text = TEXT_PLANETS_TITLE
-		_subtitle.text = "Wähle einen Planeten für die nächste Schlacht. Weitere Planeten werden nach und nach freigeschaltet."
+		_subtitle.text = "Wähle einen Planeten für die nächste Schlacht."
 		_back_button.text = "← Zurück zum Hauptmenü"
-		_count_label.text = "%d von %d Planeten freigeschaltet" % [_unlocked_count(PLANETS), PLANETS.size()]
+		_count_label.text = "%d von %d Planeten verfügbar" % [_available_count(CampaignData.planets()), CampaignData.planets().size()]
 
 
-func _unlocked_count(entries: Array) -> int:
+func _available_count(entries: Array) -> int:
 	var count := 0
 	for def in entries:
-		if bool(def.get("unlocked", false)):
+		if bool(def.get("unlocked", true)):
 			count += 1
 	return count
 
 
 func _planet_def(planet_id: String) -> Dictionary:
-	for def in PLANETS:
-		if str(def["id"]) == planet_id:
-			return def
-	return {}
+	return CampaignData.get_planet(planet_id)
 
 
 func _maps_for(planet_id: String) -> Array:
-	if planet_id == "hoth":
-		return HOTH_MAPS
-	return []
+	return CampaignData.levels_for(planet_id)
 
 
 func _focus_default() -> void:
@@ -344,9 +318,11 @@ func _focus_default() -> void:
 		return
 	var target: Button = null
 	if _stage == "maps":
-		target = get_map_card("echo_base")
+		var maps := _maps_for(_selected_planet)
+		if not maps.is_empty():
+			target = get_map_card(str(maps[0]["id"]))
 	else:
-		target = get_planet_card("hoth")
+		target = get_planet_card(CampaignData.DEFAULT_PLANET_ID)
 	if target != null and not target.disabled:
 		target.grab_focus()
 	elif _back_button != null:
@@ -424,12 +400,13 @@ func _make_chip(text: String, active: bool) -> CenterContainer:
 
 func _make_planet_card(def: Dictionary) -> Button:
 	var id := str(def["id"])
-	var unlocked := bool(def.get("unlocked", false))
+	var unlocked := bool(def.get("unlocked", true))
 	var button := _make_card_base(PLANET_CARD_SIZE)
 	button.name = "Planet_" + id
 	var col := _make_card_content([12, 12, 12, 10])
 	button.add_child(col.get_parent())
-	var holder := _make_image_holder(Vector2(112, 112), planet_texture(str(def["kind"]), int(def["seed"])), unlocked, Vector2(44, 48))
+	var kind := str(def.get("icon_kind", def.get("biome", "ice")))
+	var holder := _make_image_holder(Vector2(112, 112), planet_texture(kind, int(def["seed"])), unlocked, Vector2(44, 48))
 	col.add_child(holder)
 	var name_label := UIStyle.label(str(def["name"]), 16, UIStyle.TEXT_BRIGHT if unlocked else UIStyle.MENU_DISABLED_TEXT, 600, true, true, 1.6)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -437,25 +414,26 @@ func _make_planet_card(def: Dictionary) -> Button:
 	var sub := UIStyle.label(str(def.get("subtitle", "")), 11, UIStyle.MUTED if unlocked else UIStyle.MENU_DISABLED_SUB)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
-	col.add_child(_make_chip("FREIGESCHALTET" if unlocked else "GESPERRT", unlocked))
+	col.add_child(_make_chip("VERFÜGBAR" if unlocked else "GESPERRT", unlocked))
 	button.disabled = not unlocked
 	if unlocked:
 		button.pressed.connect(_on_planet_pressed.bind(id))
 		UIStyle.attach_motion(button, 1.03, 0.98)
 	else:
-		button.tooltip_text = TEXT_LOCKED_HINT
+		button.tooltip_text = TEXT_UNAVAILABLE_HINT
 	return button
 
 
 func _make_map_card(def: Dictionary) -> Button:
 	var id := str(def["id"])
-	var unlocked := bool(def.get("unlocked", false))
+	var unlocked := bool(def.get("unlocked", true))
 	var planet := _planet_def(_selected_planet)
 	var button := _make_card_base(MAP_CARD_SIZE)
 	button.name = "Map_" + id
 	var col := _make_card_content([14, 10, 14, 10])
 	button.add_child(col.get_parent())
-	var holder := _make_image_holder(MAP_IMAGE_SIZE, map_texture(def, str(planet.get("kind", "ice")), GameData.tower_color("clone_trooper")), unlocked, Vector2(46, 50))
+	var kind := str(planet.get("icon_kind", planet.get("biome", "ice")))
+	var holder := _make_image_holder(MAP_IMAGE_SIZE, map_texture(def, kind, GameData.tower_color("clone_trooper")), unlocked, Vector2(46, 50))
 	col.add_child(holder)
 	var name_label := UIStyle.label(str(def["name"]), 16, UIStyle.TEXT_BRIGHT if unlocked else UIStyle.MENU_DISABLED_TEXT, 600, true, true, 1.6)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -469,14 +447,14 @@ func _make_map_card(def: Dictionary) -> Button:
 		button.pressed.connect(_on_map_pressed.bind(id))
 		UIStyle.attach_motion(button, 1.025, 0.985)
 	else:
-		button.tooltip_text = TEXT_LOCKED_HINT
+		button.tooltip_text = TEXT_UNAVAILABLE_HINT
 	return button
 
 
 # --- Eingaben -----------------------------------------------------------------
 
 func _on_planet_pressed(planet_id: String) -> void:
-	if _stage != "planets" or _planet_def(planet_id).is_empty() or not bool(_planet_def(planet_id).get("unlocked", false)):
+	if _stage != "planets" or _planet_def(planet_id).is_empty() or not bool(_planet_def(planet_id).get("unlocked", true)):
 		return
 	_selected_planet = planet_id
 	_stage = "maps"
@@ -491,7 +469,7 @@ func _on_map_pressed(map_id: String) -> void:
 	var found := false
 	for def in _maps_for(_selected_planet):
 		if str(def["id"]) == map_id:
-			found = bool(def.get("unlocked", false))
+			found = bool(def.get("unlocked", true))
 			break
 	if not found:
 		return
@@ -527,12 +505,13 @@ static func start_prewarm() -> void:
 	if _prewarm_group >= 0 or _prewarm_done:
 		return
 	var pending: Array = []
-	for def in PLANETS:
-		var key := "%s:%d" % [str(def["kind"]), int(def["seed"])]
+	for def in CampaignData.planets():
+		var kind := str(def.get("icon_kind", def.get("biome", "ice")))
+		var key := "%s:%d" % [kind, int(def["seed"])]
 		if not _planet_textures.has(key):
-			pending.append({"cache": "planet", "key": key, "kind": str(def["kind"]), "seed": int(def["seed"])})
-	for def in HOTH_MAPS:
-		var map_key := "%s:ice" % str(def["id"])
+			pending.append({"cache": "planet", "key": key, "kind": kind, "seed": int(def["seed"])})
+	for def in CampaignData.levels_for(CampaignData.DEFAULT_PLANET_ID):
+		var map_key := "%s:%s" % [str(def["id"]), "ice"]
 		if not _map_textures.has(map_key):
 			pending.append({"cache": "map", "key": map_key, "def": def, "kind": "ice"})
 	if pending.is_empty():
@@ -594,34 +573,78 @@ static func planet_texture(kind: String, seed_value: int) -> ImageTexture:
 	return tex
 
 
+const PLANET_GEO := preload("res://scripts/world/hoth_geometry.gd")
+
+
+## Low-Poly-Planet als echte facettierte Kugel: Ein unterteilter Ikosaeder (320 gleich
+## große Dreiecke) wird mit flachen Farbton-Facetten, harter Tag-/Nacht-Stufe,
+## Atmosphärenrand und weichem Lichthof gezeichnet. Kein Pixel- oder Kachelmuster.
 static func _build_planet_image(kind: String, seed_value: int) -> Image:
 	var n := 120
 	var img := Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
-	var light := Vector3(-0.48, 0.42, 0.77).normalized()
+	var light := Vector3(-0.48, 0.44, 0.76).normalized()
+	var light2 := Vector2(light.x, light.y).normalized()
 	var atmosphere := _atmosphere(kind)
+	var center := Vector2(float(n) * 0.5, float(n) * 0.5)
+	var radius := float(n) * 0.43
+	# Weicher Lichthof hinter dem Planeten.
 	for py in n:
 		for px in n:
-			var u := (float(px) + 0.5) / float(n) * 2.0 - 1.0
-			var v := (float(py) + 0.5) / float(n) * 2.0 - 1.0
-			var r2 := u * u + v * v
-			if r2 >= 1.08:
-				continue
-			if r2 >= 1.0:
-				var halo := 1.0 - smoothstep(1.0, 1.08, r2)
-				img.set_pixel(px, py, Color(atmosphere.r, atmosphere.g, atmosphere.b, 0.24 * halo * halo))
-				continue
-			var z := sqrt(maxf(0.0, 1.0 - r2))
-			var normal := Vector3(u, -v, z).normalized()
-			var base := _planet_surface(kind, normal, seed_value)
-			var ndl := maxf(normal.dot(light), 0.0)
-			var shade := 0.08 + 0.98 * pow(ndl, 0.9)
-			var rim := pow(1.0 - z, 2.8) * 0.5
-			img.set_pixel(px, py, Color(
-				clampf(base.r * shade + 0.045 + atmosphere.r * rim, 0.0, 1.0),
-				clampf(base.g * shade + 0.058 + atmosphere.g * rim, 0.0, 1.0),
-				clampf(base.b * shade + 0.085 + atmosphere.b * rim, 0.0, 1.0),
-				1.0))
+			var d := Vector2(float(px) + 0.5, float(py) + 0.5).distance_to(center) / radius
+			if d > 1.0 and d < 1.14:
+				var halo := 1.0 - (d - 1.0) / 0.14
+				img.set_pixel(px, py, Color(atmosphere.r, atmosphere.g, atmosphere.b, 0.26 * halo * halo))
+	# Facetten sammeln (nur die sichtbare Seite, nach Tiefe sortiert → vorn zuletzt).
+	var tris := PLANET_GEO.icosphere_triangles(2)
+	var seed_f := float(seed_value) * 0.37
+	var facets: Array = []
+	for i in range(0, tris.size(), 3):
+		var a: Vector3 = tris[i]
+		var b: Vector3 = tris[i + 1]
+		var c: Vector3 = tris[i + 2]
+		var cen := (a + b + c).normalized()
+		if cen.z < -0.40:
+			continue
+		var nrm := (b - a).cross(c - a).normalized()
+		if nrm.dot(cen) < 0.0:
+			nrm = -nrm
+		facets.append({"a": a, "b": b, "c": c, "cen": cen, "n": nrm, "depth": cen.z})
+	facets.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return float(x["depth"]) < float(y["depth"]))
+	for f in facets:
+		var cen: Vector3 = f["cen"]
+		var nrm: Vector3 = f["n"]
+		var h := _hash(cen.x * 71.0 + cen.y * 37.0, cen.z * 53.0, seed_f)
+		var h2 := _hash(cen.x * 97.0 - cen.y * 29.0, cen.z * 61.0 + 5.0, seed_f + 9.7)
+		var base := _planet_surface(kind, cen, h, h2)
+		var ndl := nrm.dot(light)
+		var day := smoothstep(-0.16, 0.22, ndl)
+		var shade := 0.10 + 0.90 * day
+		var col := Color(
+			clampf(base.r * shade + 0.035, 0.0, 1.0),
+			clampf(base.g * shade + 0.045, 0.0, 1.0),
+			clampf(base.b * shade + 0.065, 0.0, 1.0),
+			1.0)
+		var a2: Vector3 = f["a"]
+		var b2: Vector3 = f["b"]
+		var c2: Vector3 = f["c"]
+		_fill_triangle(img,
+			center + Vector2(a2.x, -a2.y) * radius,
+			center + Vector2(b2.x, -b2.y) * radius,
+			center + Vector2(c2.x, -c2.y) * radius, col)
+	# Atmosphärenrand: die äußersten Pixel zur Tagseite hin zum Typ-Himmelston aufhellen.
+	var r_in := radius * 0.935
+	for py in n:
+		for px in n:
+			var dx := float(px) + 0.5 - center.x
+			var dy := float(py) + 0.5 - center.y
+			var dist := sqrt(dx * dx + dy * dy)
+			if dist >= r_in and dist <= radius + 0.75:
+				var old := img.get_pixel(px, py)
+				if old.a > 0.5:
+					var rim := clampf((dist - r_in) / (radius - r_in), 0.0, 1.0) * 0.42
+					var lit := clampf(0.45 + 0.55 * Vector2(dx, -dy).normalized().dot(light2), 0.0, 1.0)
+					img.set_pixel(px, py, old.lerp(atmosphere, rim * lit))
 	return img
 
 
@@ -640,34 +663,95 @@ static func map_texture(def: Dictionary, planet_kind: String, accent: Color) -> 
 	return tex
 
 
+## Low-Poly-Kartenvorschau: flache Geländefläche, einzelne Dreiecksberge und -schollen
+## mit Lichtkante, klare Straße mit dunklem Rand und eine achteckige Basis-Markierung.
 static func _build_map_image(def: Dictionary, planet_kind: String, accent: Color) -> Image:
 	var w := 200
 	var h := 84
 	var seed_value := int(def.get("seed", 1))
 	var colors := _map_colors(planet_kind)
+	var ground: Color = colors[0]
+	var ground_hi: Color = colors[1]
+	var dark: Color = colors[2]
+	var road: Color = colors[3]
 	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(ground)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value * 7919 + 13
+	# Untere Ebene: große, flache Schollen.
+	for i in 9:
+		var cx := rng.randf_range(0.02, 0.98) * float(w)
+		var cy := rng.randf_range(0.30, 0.98) * float(h)
+		var rad := rng.randf_range(16.0, 34.0)
+		var a := Vector2(cx - rad, cy + rng.randf_range(0.10, 0.40) * rad)
+		var b := Vector2(cx + rad * rng.randf_range(0.70, 1.15), cy + rng.randf_range(0.05, 0.35) * rad)
+		var c := Vector2(cx + rng.randf_range(-0.6, 0.6) * rad, cy - rad * rng.randf_range(0.35, 0.70))
+		var tone := rng.randf()
+		var col: Color = ground.lerp(dark, 0.10 + 0.22 * tone)
+		_fill_triangle(img, a, b, c, col)
+		_fill_triangle(img, a.lerp(c, 0.55), b.lerp(c, 0.55), c, col.lerp(ground_hi, 0.40))
+	# Obere Ebene: spitze Dreiecksberge, oben und an den Seiten verteilt.
+	for i in 15:
+		var top := i < 10
+		var cx := rng.randf_range(0.03, 0.97) * float(w)
+		var cy: float
+		if top:
+			cy = rng.randf_range(0.05, 0.36) * float(h)
+		else:
+			cy = rng.randf_range(0.60, 0.93) * float(h)
+		var rad := rng.randf_range(9.0, 24.0)
+		var a := Vector2(cx - rad, cy + rng.randf_range(0.20, 0.55) * rad)
+		var b := Vector2(cx + rad * rng.randf_range(0.65, 1.10), cy + rng.randf_range(0.12, 0.45) * rad)
+		var c := Vector2(cx + rng.randf_range(-0.45, 0.45) * rad, cy - rad * rng.randf_range(0.75, 1.20))
+		var tone := rng.randf()
+		var col: Color = ground.lerp(dark, 0.32 + 0.42 * tone)
+		if tone > 0.55:
+			col = col.lerp(ground_hi, 0.50)
+		_fill_triangle(img, a, b, c, col.darkened(0.10))
+		# Lichtkante oben links, Schattenseite bleibt dunkel.
+		_fill_triangle(img, a.lerp(c, 0.42), c, c.lerp(b, 0.30), col.lerp(ground_hi, 0.72))
+		_fill_triangle(img, c.lerp(b, 0.30), b, c, col.darkened(0.16))
+	# Klare Randstufe (Vignette als harte Kante).
 	for y in h:
 		for x in w:
-			var u := float(x) / float(w)
-			var v := float(y) / float(h)
-			var n1 := _vnoise(u * 3.2 + float(seed_value) * 0.31, v * 1.8, float(seed_value) * 0.57)
-			var n2 := _vnoise(u * 7.0 - float(seed_value) * 0.21, v * 4.0 + float(seed_value) * 0.43, 2.7)
-			var col: Color = (colors[0] as Color).lerp(colors[1], clampf(n1 * 0.85 + 0.1, 0.0, 1.0))
-			col = col.lerp(colors[2], smoothstep(0.60, 0.80, n2) * 0.55)
-			var edge := minf(minf(u, 1.0 - u) * 7.0, minf(v, 1.0 - v) * 5.0)
-			col = col.darkened(clampf(1.0 - edge, 0.0, 1.0) * 0.22)
-			img.set_pixel(x, y, col)
+			var edge := minf(minf(float(x), float(w - 1 - x)) / 6.0, minf(float(y), float(h - 1 - y)) / 5.0)
+			if edge < 1.0:
+				img.set_pixel(x, y, img.get_pixel(x, y).darkened((1.0 - edge) * 0.28))
+	# Straße: helle Fahrbahn mit dunklem Rand, dazwischen die Teamfarbe der Türme.
 	var path_points := _map_path_points(def)
-	_draw_map_path(img, path_points, colors[3])
+	_draw_map_path(img, path_points, road, accent)
+	# Basis-Markierung: flaches Achteck in Teamfarbe.
 	var base_uv: Vector2
 	if str(def["id"]) == "echo_base":
 		base_uv = _world_to_uv(GameData.base_point_world())
 	else:
 		base_uv = path_points[path_points.size() - 1]
 	var base_px := Vector2(base_uv.x * float(w), base_uv.y * float(h))
-	_stamp(img, base_px, 5.5, accent.darkened(0.15))
-	_stamp(img, base_px, 2.6, Color(0.86, 0.94, 1.0))
+	_stamp(img, base_px, 8.0, Color(0.08, 0.12, 0.18))
+	_stamp(img, base_px, 5.5, accent)
+	_stamp(img, base_px, 2.6, Color(0.92, 0.96, 1.0))
 	return img
+
+
+## Füllt ein Dreieck mit einer festen Farbe (harte Kante, kein Weichzeichnen).
+static func _fill_triangle(img: Image, a: Vector2, b: Vector2, c: Vector2, color: Color) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var x0 := clampi(int(floorf(minf(a.x, minf(b.x, c.x)))), 0, w - 1)
+	var x1 := clampi(int(ceilf(maxf(a.x, maxf(b.x, c.x)))), 0, w - 1)
+	var y0 := clampi(int(floorf(minf(a.y, minf(b.y, c.y)))), 0, h - 1)
+	var y1 := clampi(int(ceilf(maxf(a.y, maxf(b.y, c.y)))), 0, h - 1)
+	var ab := b - a
+	var bc := c - b
+	var ca := a - c
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var p := Vector2(float(x) + 0.5, float(y) + 0.5)
+			var w0 := ab.x * (p.y - a.y) - ab.y * (p.x - a.x)
+			var w1 := bc.x * (p.y - b.y) - bc.y * (p.x - b.x)
+			var w2 := ca.x * (p.y - c.y) - ca.y * (p.x - c.x)
+			if (w0 >= 0.0 and w1 >= 0.0 and w2 >= 0.0) or (w0 <= 0.0 and w1 <= 0.0 and w2 <= 0.0):
+				img.set_pixel(x, y, color)
 
 
 static func _atmosphere(kind: String) -> Color:
@@ -686,56 +770,50 @@ static func _atmosphere(kind: String) -> Color:
 			return Color(0.58, 0.78, 1.0)
 
 
-static func _planet_surface(kind: String, p: Vector3, seed_value: int) -> Color:
-	var f := float(seed_value) * 0.37
-	var lat := asin(clampf(p.y, -1.0, 1.0))
+## Harte Stufe: 1.0, wenn value >= edge, sonst 0.0 (wie step() im Shader).
+static func _step(edge: float, value: float) -> float:
+	return 1.0 if value >= edge else 0.0
+
+
+## Flacher, fester Farbton je Planetentyp: Die Facetten-Kennung (h, h2) wählt zwischen
+## wenigen klaren Palettenfarben; Pole, Meere und Wolken sind harte Stufen.
+static func _planet_surface(kind: String, p: Vector3, h: float, h2: float) -> Color:
+	var lat := absf(p.y)
 	match kind:
 		"desert":
-			var base := Color(0.88, 0.68, 0.42)
-			var n1 := _vnoise(p.x * 2.2 + f, p.y * 3.4, p.z * 2.2)
-			var band := 0.5 + 0.5 * sin(lat * 9.0 + n1 * 3.2 + f)
-			var col := base.lerp(Color(0.66, 0.44, 0.25), band * 0.32)
-			col = col.lerp(Color(0.95, 0.80, 0.55), smoothstep(0.62, 0.85, n1) * 0.45)
-			return col.lerp(Color(0.98, 0.90, 0.78), smoothstep(1.12, 1.35, absf(lat)) * 0.45)
+			var col := Color(0.90, 0.70, 0.42).lerp(Color(0.80, 0.60, 0.35), _step(0.68, h) * 0.80)
+			col = col.lerp(Color(0.96, 0.82, 0.55), _step(0.86, h2) * 0.75)
+			col = col.lerp(Color(0.70, 0.46, 0.28), _step(0.93, h) * _step(0.88, h2) * 0.60)
+			return col.lerp(Color(0.99, 0.92, 0.80), _step(0.80, lat) * 0.60)
 		"swamp":
-			var base := Color(0.24, 0.34, 0.26)
-			var n1 := _vnoise(p.x * 3.0 + f, p.y * 3.4 + f, p.z * 3.0)
-			var n2 := _vnoise(p.x * 6.5 - f, p.y * 6.5, p.z * 6.5 + f)
-			var col := base.lerp(Color(0.36, 0.46, 0.30), n1)
-			col = col.lerp(Color(0.12, 0.20, 0.20), smoothstep(0.56, 0.74, n2) * 0.65)
-			return col.lerp(Color(0.58, 0.58, 0.40), smoothstep(0.70, 0.86, n1) * 0.35)
+			var col := Color(0.27, 0.39, 0.29).lerp(Color(0.38, 0.50, 0.33), _step(0.64, h) * 0.80)
+			col = col.lerp(Color(0.13, 0.22, 0.22), _step(0.86, h2) * 0.80)
+			col = col.lerp(Color(0.56, 0.56, 0.38), _step(0.93, h2) * _step(0.6, h) * 0.70)
+			return col.lerp(Color(0.70, 0.74, 0.56), _step(0.86, lat) * 0.45)
 		"gas":
-			var base := Color(0.86, 0.70, 0.48)
-			var wobble := _vnoise(p.x * 1.8 + f, p.y * 2.4, p.z * 1.8) * 1.6 + sin(p.x * 3.0 + f) * 0.35
-			var band := 0.5 + 0.5 * sin(lat * 15.0 + wobble * 2.2)
-			var band2 := 0.5 + 0.5 * sin(lat * 31.0 + wobble * 3.4 + 1.7)
-			var col := base.lerp(Color(0.64, 0.42, 0.28), band * 0.55)
-			return col.lerp(Color(0.95, 0.86, 0.70), band2 * 0.28)
+			var band := 0.5 + 0.5 * sin(p.y * 13.0 + h * 0.9)
+			var col := Color(0.90, 0.74, 0.50).lerp(Color(0.64, 0.42, 0.27), _step(0.50, band) * 0.85)
+			col = col.lerp(Color(0.97, 0.88, 0.72), _step(0.86, h2) * 0.65)
+			return col.lerp(Color(0.56, 0.34, 0.22), _step(0.18, band) * 0.55)
 		"lava":
-			var rock := Color(0.20, 0.15, 0.16)
-			var n1 := _vnoise(p.x * 1.7 + f, p.y * 1.7, p.z * 1.7)
-			var n2 := _vnoise(p.x * 4.2 - f, p.y * 4.2 + f, p.z * 4.2)
-			var col := rock.lerp(Color(0.34, 0.24, 0.22), n1)
-			var crack := 1.0 - smoothstep(0.0, 0.075, absf(n2 - 0.5))
-			return col.lerp(Color(1.0, 0.52, 0.16), clampf(crack + (n1 - 0.62) * 1.4, 0.0, 1.0) * 0.92)
+			var col := Color(0.21, 0.15, 0.16).lerp(Color(0.34, 0.24, 0.22), _step(0.62, h) * 0.80)
+			col = col.lerp(Color(0.78, 0.28, 0.08), _step(0.88, h2) * 0.88)
+			return col.lerp(Color(1.0, 0.60, 0.16), _step(0.95, h) * _step(0.55, h2) * 0.90)
 		"forest":
-			var ocean := Color(0.20, 0.36, 0.52)
-			var land := Color(0.26, 0.48, 0.27)
-			var n1 := _vnoise(p.x * 2.4 + f, p.y * 2.8, p.z * 2.4 - f) * 0.72 + _vnoise(p.x * 5.2, p.y * 5.2 + f, p.z * 5.2) * 0.28
-			var col := ocean.lerp(Color(0.14, 0.28, 0.44), smoothstep(0.35, 0.7, n1) * 0.6)
-			col = col.lerp(land, smoothstep(0.52, 0.62, n1) * 0.95)
-			col = col.lerp(Color(0.42, 0.58, 0.32), smoothstep(0.72, 0.84, n1) * 0.5)
-			var cloud := smoothstep(0.56, 0.72, 0.5 + 0.5 * sin(lat * 13.0 + n1 * 5.0))
-			col = col.lerp(Color(0.94, 0.96, 0.98), cloud * 0.30)
-			return col.lerp(Color(0.92, 0.96, 1.0), smoothstep(1.12, 1.36, absf(lat)) * 0.55)
+			# Zusammenhängende Landmassen (Nordhalbkugel) statt Schachbrett: die Facetten-
+			# Kennung verschiebt nur die Küstenlinie.
+			var sea := Color(0.20, 0.38, 0.56).lerp(Color(0.15, 0.31, 0.47), _step(0.62, h) * 0.80)
+			var land_h := _step(0.55, h2 + p.y * 0.62 + 0.12)
+			var col := sea.lerp(Color(0.27, 0.50, 0.28), land_h * 0.96)
+			col = col.lerp(Color(0.44, 0.60, 0.32), _step(0.84, h) * land_h * 0.70)
+			col = col.lerp(Color(0.86, 0.90, 0.94), _step(0.95, h2) * _step(0.5, p.y) * 0.50)
+			return col.lerp(Color(0.94, 0.97, 1.0), _step(0.84, lat) * 0.90)
 		_:
-			# "ice": helle Eisfläche mit kälteren Flecken und weißen Polkappen.
-			var base := Color(0.82, 0.90, 0.98)
-			var n1 := _vnoise(p.x * 2.6 + f, p.y * 2.6, p.z * 2.6 - f)
-			var n2 := _vnoise(p.x * 6.0 - f, p.y * 6.0 + f, p.z * 6.0)
-			var col := base.lerp(Color(0.52, 0.68, 0.88), clampf((n1 - 0.42) * 2.2, 0.0, 1.0) * 0.55)
-			col = col.lerp(Color(0.40, 0.58, 0.84), smoothstep(0.62, 0.80, n2) * 0.6)
-			return col.lerp(Color(0.96, 0.98, 1.0), smoothstep(1.02, 1.32, absf(lat)) * 0.7)
+			# "ice": helle Eisschollen, einzelne dunklere Meereisflächen, weiße Polkappen.
+			var col := Color(0.87, 0.92, 0.98).lerp(Color(0.76, 0.86, 0.96), _step(0.62, h) * 0.80)
+			col = col.lerp(Color(0.55, 0.72, 0.91), _step(0.88, h2) * 0.78)
+			col = col.lerp(Color(0.94, 0.97, 1.0), _step(0.80, h2) * _step(0.45, h) * 0.65)
+			return col.lerp(Color(0.97, 0.985, 1.0), _step(0.76, lat) * 0.92)
 
 
 static func _map_colors(planet_kind: String) -> Array:
@@ -784,23 +862,29 @@ static func _map_path_points(def: Dictionary) -> Array:
 	return points
 
 
-static func _draw_map_path(img: Image, points: Array, road: Color) -> void:
+## Straße der Kartenvorschau: dunkler Rand, helle Fahrbahn, klare Kanten (keine Punkte).
+static func _draw_map_path(img: Image, points: Array, road: Color, accent: Color) -> void:
 	var w := float(img.get_width())
 	var h := float(img.get_height())
 	var pixels: Array = []
 	for p in points:
 		pixels.append(Vector2((p as Vector2).x * w, (p as Vector2).y * h))
-	for pass_index in 2:
-		var radius := 3.4 if pass_index == 0 else 2.0
-		var color := road.lightened(0.30) if pass_index == 0 else road
+	var passes := [
+		[4.6, Color(0.07, 0.10, 0.16)],
+		[3.0, road.lerp(Color(0.90, 0.94, 1.0), 0.72)],
+		[1.3, accent.darkened(0.05)],
+	]
+	for pass_def in passes:
+		var half: float = float(pass_def[0])
+		var color: Color = pass_def[1]
 		for i in range(pixels.size() - 1):
 			var a: Vector2 = pixels[i]
 			var b: Vector2 = pixels[i + 1]
-			var dist := a.distance_to(b)
-			var steps := maxi(1, int(ceil(dist / 0.7)))
-			for s in steps + 1:
-				var pt := a.lerp(b, float(s) / float(steps))
-				_stamp(img, pt, radius, color)
+			var n := (b - a).normalized().orthogonal() * half
+			_fill_triangle(img, a + n, b + n, b - n, color)
+			_fill_triangle(img, a + n, b - n, a - n, color)
+		for pt in pixels:
+			_stamp(img, pt, half, color)
 
 
 static func _stamp(img: Image, center: Vector2, radius: float, color: Color) -> void:
@@ -817,23 +901,6 @@ static func _stamp(img: Image, center: Vector2, radius: float, color: Color) -> 
 				var a := clampf(radius + 0.5 - d, 0.0, 1.0)
 				var old := img.get_pixel(x, y)
 				img.set_pixel(x, y, old.lerp(color, a))
-
-
-static func _vnoise(x: float, y: float, z: float) -> float:
-	var ix := floorf(x)
-	var iy := floorf(y)
-	var iz := floorf(z)
-	var fx := x - ix
-	var fy := y - iy
-	var fz := z - iz
-	var ux := fx * fx * (3.0 - 2.0 * fx)
-	var uy := fy * fy * (3.0 - 2.0 * fy)
-	var uz := fz * fz * (3.0 - 2.0 * fz)
-	var x00 := lerpf(_hash(ix, iy, iz), _hash(ix + 1.0, iy, iz), ux)
-	var x10 := lerpf(_hash(ix, iy + 1.0, iz), _hash(ix + 1.0, iy + 1.0, iz), ux)
-	var x01 := lerpf(_hash(ix, iy, iz + 1.0), _hash(ix + 1.0, iy, iz + 1.0), ux)
-	var x11 := lerpf(_hash(ix, iy + 1.0, iz + 1.0), _hash(ix + 1.0, iy + 1.0, iz + 1.0), ux)
-	return lerpf(lerpf(x00, x10, uy), lerpf(x01, x11, uy), uz)
 
 
 static func _hash(x: float, y: float, z: float) -> float:

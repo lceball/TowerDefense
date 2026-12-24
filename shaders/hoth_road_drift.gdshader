@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, shadows_disabled;
-// Windverwehter Schneeschleier über der Fahrbahn: feine, quer wehende Schleier und
-// feiner Schneestaub. Liegt transparent über IceRoad.
+// Windverwehter Schneeschleier über der Fahrbahn im Low-Poly-Stil: einzelne
+// harte Schneeflecken (Kacheln), die über dem Eis liegen. Liegt transparent über IceRoad.
 // UV: x = 0..1 über die Breite, y = Meter entlang der Strecke.
 
 uniform vec3 snow_color : source_color = vec3(0.920, 0.962, 1.000);
@@ -13,39 +13,20 @@ float hash21(vec2 p) {
 	return fract(p.x * p.y);
 }
 
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-float fbm(vec2 p) {
-	float sum = 0.0;
-	float amp = 0.5;
-	for (int i = 0; i < 3; i++) {
-		sum += amp * vnoise(p);
-		p = p * 2.07 + vec2(11.7, 5.3);
-		amp *= 0.5;
-	}
-	return sum;
+float rut_band(float ax) {
+	float d = (ax - 0.43) / 0.155;
+	return exp(-d * d);
 }
 
 void fragment() {
 	float x = (UV.x - 0.5) * 2.0;
-	float y = UV.y;
 	float ax = abs(x);
-	float warp = fbm(vec2(x * 1.2 + 3.0, y * 0.16)) - 0.5;
-	float streak = fbm(vec2((x + warp * 0.55) * 2.8, y * 0.14 + 2.4));
-	float wisp = smoothstep(0.58, 0.86, streak);
-	float grains = smoothstep(0.72, 0.95, vnoise(vec2(x * 46.0, y * 22.0)));
-	float edge = 1.0 - smoothstep(0.58, 0.98, ax);
-	float rut = exp(-pow((ax - 0.43) / 0.16, 2.0));
-	float mask = (wisp * 0.78 + grains * 0.20) * edge * (1.0 - 0.60 * rut);
+	float lane = floor((x * 0.5 + 0.5) * 6.0);
+	float row = floor(UV.y * 0.5 + hash21(vec2(lane, 2.3)) * 2.0);
+	float wisp = step(0.60, hash21(vec2(lane, row) + 4.0));
+	float edge = 1.0 - step(0.88, ax);
+	float rut = smoothstep(0.42, 0.58, rut_band(ax));
+	float mask = wisp * edge * (1.0 - 0.75 * rut);
 	ALBEDO = snow_color;
 	ALPHA = clamp(mask * strength, 0.0, 1.0);
 	ROUGHNESS = 0.94;

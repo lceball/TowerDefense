@@ -533,6 +533,14 @@ func test_help_popup_and_escape_order() -> void:
 
 # --- Einstellungen im Spiel ---------------------------------------------------
 
+func _pick(panel: SettingsPanel, key: String, value: Variant) -> void:
+	var select := panel.get_select(key)
+	var values: Array = select.get_meta("values")
+	var index := values.find(value)
+	select.select(index)
+	select.item_selected.emit(index)
+
+
 func test_settings_from_hud_pause_and_apply_graphics_live() -> void:
 	_begin_battle()
 	_game.hud.get_icon_button("settings").pressed.emit()
@@ -544,12 +552,12 @@ func test_settings_from_hud_pause_and_apply_graphics_live() -> void:
 	check_eq(_game.hud.get_pause_badge_text(), "Pausiert")
 	check_eq(panel.get_context_text(), "Laufende Schlacht · pausiert")
 	check(panel.is_return_box_visible())
-	check_eq(panel.get_active_tab(), "graphics")
+	check_eq(panel.get_active_tab(), "display")
 
-	# Schneefall auf "Aus" stellen und übernehmen.
-	var snow_select := panel.get_select("snow")
-	snow_select.select(0)
-	snow_select.item_selected.emit(0)
+	# Schneefall auf "Aus" stellen: Live-Vorschau wirkt sofort, Übernehmen speichert.
+	_pick(panel, "snow", "off")
+	check_eq(_game.snow.get_flake_count(), 0, "Live-Vorschau blendet den Schnee schon vor dem Übernehmen aus")
+	check_eq(_game.settings.data["graphics"]["snow"], "normal", "Vorschau ändert die gespeicherten Werte nicht")
 	panel.press_apply()
 	check(not panel.is_open())
 	check(not _game.is_paused_for_settings())
@@ -557,6 +565,7 @@ func test_settings_from_hud_pause_and_apply_graphics_live() -> void:
 	check(not _game.hud.is_pause_badge_visible())
 	check_eq(_game.hud.get_toast_text(), "Einstellungen übernommen.")
 	check_eq(_game.settings.data["graphics"]["snow"], "off")
+	check_eq(_game.settings.data["graphics"]["quality"], "custom")
 	check_eq(_game.snow.get_flake_count(), 0)
 	check(not _game.snow.visible)
 	check(FileAccess.file_exists(TEST_SETTINGS_PATH), "Übernehmen speichert in user://settings.cfg")
@@ -564,38 +573,28 @@ func test_settings_from_hud_pause_and_apply_graphics_live() -> void:
 	check_eq(saved.load(TEST_SETTINGS_PATH), OK)
 	check_eq(saved.get_value("graphics", "values", {}).get("snow", ""), "off")
 
-	# Qualität Niedrig + 30 fps + Schnee Normal.
+	# Grafikprofil Niedrig + 30 fps.
 	_game.open_settings()
 	panel = _game.settings_panel
-	var quality := panel.get_select("quality")
-	quality.select(2)
-	quality.item_selected.emit(2)
-	var fps := panel.get_select("fps_limit")
-	fps.select(3)
-	fps.item_selected.emit(3)
-	var snow_again := panel.get_select("snow")
-	snow_again.select(2)
-	snow_again.item_selected.emit(2)
+	_pick(panel, "quality", "low")
+	_pick(panel, "fps_limit", 30)
 	panel.press_apply()
 	check_eq(_game.settings.data["graphics"]["quality"], "low")
 	check_eq(_game.settings.data["graphics"]["fps_limit"], 30)
 	check_eq(Engine.max_fps, 30)
 	check_eq(_game.get_viewport().msaa_3d, Viewport.MSAA_DISABLED)
 	check_eq(_game.get_viewport().screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED, "Niedrig schaltet auch FXAA aus")
-	check_almost_eq(_game.get_viewport().scaling_3d_scale, 0.65, 0.001, "Niedrig rendert die 3D-Welt mit 65 %")
-	check(not _game.sun.shadow_enabled, "Niedrige Qualität schaltet Schatten aus")
-	check_eq(_game.snow.get_flake_count(), 72, "Normal (130) mal Faktor 0,55 bei niedriger Qualität")
+	check_almost_eq(_game.get_viewport().scaling_3d_scale, 0.67, 0.001, "Niedrig rendert die 3D-Welt mit 67 %")
+	check(_game.sun.shadow_enabled, "Niedrige Schatten bleiben aktiv")
+	check_almost_eq(_game.sun.directional_shadow_max_distance, 56.0, 0.1)
+	check_eq(_game.snow.get_flake_count(), 30, "Wenig (55) mal Faktor 0,55 bei niedriger Umgebungsqualität")
 	check(_game.snow.visible)
 
-	# Zurück auf Hoch + Unbegrenzt + Normal.
+	# Zurück auf Hoch + Unbegrenzt.
 	_game.open_settings()
 	panel = _game.settings_panel
-	var q2 := panel.get_select("quality")
-	q2.select(0)
-	q2.item_selected.emit(0)
-	var f2 := panel.get_select("fps_limit")
-	f2.select(0)
-	f2.item_selected.emit(0)
+	_pick(panel, "quality", "high")
+	_pick(panel, "fps_limit", 0)
 	panel.press_apply()
 	check_eq(_game.get_viewport().msaa_3d, Viewport.MSAA_DISABLED, "Hoch nutzt FXAA statt MSAA")
 	check_eq(_game.get_viewport().screen_space_aa, Viewport.SCREEN_SPACE_AA_FXAA)

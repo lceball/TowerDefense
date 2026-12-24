@@ -8,8 +8,16 @@ const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
 
 const HIT_DURATION := 0.24
 const HIT_FLASH_DURATION := 0.14
+## Dauer des Schuss-Rückstoßes (Schulter kickt nach hinten, sammelt sich wieder).
+const FIRE_DURATION := 0.24
 const DEATH_DURATIONS := {"stormtrooper": 0.65, "atSt": 1.0, "atAt": 1.55}
 const STRIDE_RATES := {"stormtrooper": 9.6, "atSt": 7.6, "atAt": 3.4}
+## Übergangsgeschwindigkeit zwischen Idle und Lauf (1/s): schwere Läufer blenden weicher.
+const MOVE_BLEND_RATES := {"stormtrooper": 8.0, "atSt": 5.5, "atAt": 2.8}
+## Maximale Kopfdrehung des AT-AT (der Hals bleibt in diesem Bereich geschlossen).
+const ATAT_HEAD_PITCH_MAX := EnemyModelAtAt.NECK_PITCH_LIMIT
+const ATAT_HEAD_YAW_MAX := EnemyModelAtAt.NECK_YAW_LIMIT
+const ATAT_HEAD_ROLL_MAX := EnemyModelAtAt.NECK_ROLL_LIMIT
 
 var enemy_type: String = ""
 var variant: int = 0
@@ -32,12 +40,31 @@ var _walk_phase: float = 0.0
 var _move_blend: float = 0.0
 var _speed_ratio: float = 1.0
 var _hit_time: float = 0.0
+var _fire_time: float = 0.0
 var _flash_time: float = 0.0
 var _glow_mult: float = 1.0
 var _death_time: float = 0.0
 var _death_duration: float = 0.0
 var _death_finished: bool = false
 var _death_side: float = 1.0
+
+# Fußkontakt: je Beinkette Hüft-/Knie-Drehpunkt und untere Kontaktpunkte des Fußes.
+# Parallel-Arrays statt Wörterbücher: _apply_ground_contact läuft pro Gegner und Tick.
+var _foot_chains: Array = []
+var _chain_leg: Array[Node3D] = []
+var _chain_shin: Array[Node3D] = []
+var _chain_foot: Array[Node3D] = []
+var _chain_hip: PackedVector3Array = PackedVector3Array()
+var _chain_knee: PackedVector3Array = PackedVector3Array()
+var _chain_ankle: PackedVector3Array = PackedVector3Array()
+var _chain_points: Array[PackedVector2Array] = []
+var _rest_ground_y: float = 0.0
+var _last_hit_energy: float = -1.0
+var _last_hit_color: Color = Color(-1.0, -1.0, -1.0, -1.0)
+## Schritt-/Bodenkontaktzähler: Jede halbe Gangperiode (Halbkreis π) ist ein Fußkontakt.
+var _last_step_index: int = 0
+var _pending_steps: int = 0
+var _step_total: int = 0
 
 
 # --- Aufbau -------------------------------------------------------------------
@@ -72,6 +99,7 @@ func build(type: String, variant_id: int = 0) -> void:
 		_rest[node.name] = part_def["pivot"]
 		_add_mesh(node, "Solid", part_def.get("solid"), _solid_mat, true)
 		_add_mesh(node, "Glow", part_def.get("glow"), _glow_mat, false)
+	_setup_foot_contacts()
 	_create_slow_fx()
 	reset()
 
@@ -79,6 +107,14 @@ func build(type: String, variant_id: int = 0) -> void:
 func _clear() -> void:
 	_parts.clear()
 	_rest.clear()
+	_foot_chains.clear()
+	_chain_leg.clear()
+	_chain_shin.clear()
+	_chain_foot.clear()
+	_chain_hip.clear()
+	_chain_knee.clear()
+	_chain_ankle.clear()
+	_chain_points.clear()
 	_root = null
 	_slow_ring = null
 	_slow_mat = null
@@ -88,6 +124,8 @@ func _clear() -> void:
 
 
 func _create_materials() -> void:
+	_last_hit_energy = -1.0
+	_last_hit_color = Color(-1.0, -1.0, -1.0, -1.0)
 	# Detail-Material je Gegnertyp: Sturmtruppler tragen feine Rüstungsnähte,
 	# AT-ST/AT-AT schwere Paneele mit Schmutz, Frost und Schnee auf dem Dach.
 	var preset := "trooper" if enemy_type == "stormtrooper" else "walker"
@@ -160,9 +198,13 @@ func reset() -> void:
 	_time = 0.0
 	_phase = float(variant) * 1.37 + float(enemy_type.length()) * 0.53
 	_walk_phase = 0.0
+	_last_step_index = 0
+	_pending_steps = 0
+	_step_total = 0
 	_move_blend = 0.0
 	_speed_ratio = 1.0
 	_hit_time = 0.0
+	_fire_time = 0.0
 	_flash_time = 0.0
 	_death_time = 0.0
 	_death_duration = 0.0
@@ -193,6 +235,17 @@ func play_hit() -> void:
 	_flash_time = HIT_FLASH_DURATION
 
 
+## Schussanimation für Sturmtruppler: kurzer Rückstoß in Schulter, Arm und Rumpf.
+func play_fire() -> void:
+	if _state == "death" or _root == null or enemy_type != "stormtrooper":
+		return
+	_fire_time = FIRE_DURATION
+
+
+func is_firing() -> bool:
+	return _fire_time > 0.0
+
+
 ## Startet die Todesanimation und liefert ihre Dauer in Sekunden.
 func play_death() -> float:
 	if _root == null:
@@ -203,6 +256,7 @@ func play_death() -> float:
 	_death_time = 0.0
 	_death_finished = false
 	_hit_time = 0.0
+	_fire_time = 0.0
 	_flash_time = 0.0
 	_death_duration = float(DEATH_DURATIONS.get(enemy_type, 0.65))
 	_slowed = false
@@ -219,6 +273,7 @@ func advance(delta: float, move_speed: float = 0.0, moving: bool = false) -> voi
 		return
 	_time += delta
 	_hit_time = maxf(0.0, _hit_time - delta)
+	_fire_time = maxf(0.0, _fire_time - delta)
 	_flash_time = maxf(0.0, _flash_time - delta)
 	if _state == "death":
 		_death_time += delta
@@ -227,15 +282,41 @@ func advance(delta: float, move_speed: float = 0.0, moving: bool = false) -> voi
 			_death_finished = true
 		_update_materials()
 		return
-	_update_slow_ring()
+	if _slowed:
+		_update_slow_ring()
 	var is_moving := moving and move_speed > 0.001
 	_state = "move" if is_moving else "idle"
-	_move_blend = move_toward(_move_blend, 1.0 if is_moving else 0.0, delta * 6.0)
+	var blend_rate := float(MOVE_BLEND_RATES.get(enemy_type, 7.0))
+	_move_blend = move_toward(_move_blend, 1.0 if is_moving else 0.0, delta * blend_rate)
 	if is_moving:
 		_speed_ratio = clampf(move_speed / maxf(_base_speed, 0.01), 0.35, 1.6)
 		_walk_phase += delta * get_stride_rate() * _speed_ratio
+		_track_steps()
 	_apply_locomotion_pose()
 	_update_materials()
+
+
+## Zählt Fußkontakte anhand der Gangphase (jede halbe Periode setzt der nächste Fuß auf).
+func _track_steps() -> void:
+	var step_index := int(floor(_walk_phase / PI))
+	if step_index != _last_step_index:
+		var diff := step_index - _last_step_index
+		if diff > 0:
+			_pending_steps = mini(_pending_steps + diff, 3)
+			_step_total += diff
+		_last_step_index = step_index
+
+
+## Liefert die seit dem letzten Aufruf fälligen Fußkontakte (maximal 3) und leert den Zähler.
+func consume_steps() -> int:
+	var n := _pending_steps
+	_pending_steps = 0
+	return n
+
+
+## Gesamtzahl der seit reset() registrierten Fußkontakte (für Tests).
+func get_step_count() -> int:
+	return _step_total
 
 
 func _apply_locomotion_pose() -> void:
@@ -252,69 +333,306 @@ func _apply_locomotion_pose() -> void:
 			_pose_at_at(blend, ph, breath)
 		_:
 			_pose_trooper(blend, ph, breath)
-	_apply_hit_pose()
+	# Bodenkontakt zuletzt: der tiefste Fußpunkt liegt immer exakt auf dem Boden.
+	# Im ruhenden Stand (Beine gestreckt, Wurzel unbewegt) ist der Kontakt exakt Null.
+	if blend > 0.0 or _hit_time > 0.0 or _fire_time > 0.0 or _root.position.y != 0.0 or _root.rotation.x != 0.0:
+		_apply_ground_contact()
+		_apply_fire_pose()
+		_apply_hit_pose()
 
 
+## Überlagerter Schuss-Rückstoß: Schulter und Waffe schlagen kurz nach hinten oben.
+func _apply_fire_pose() -> void:
+	if _fire_time <= 0.0 or enemy_type != "stormtrooper":
+		return
+	var k := clampf(_fire_time / FIRE_DURATION, 0.0, 1.0)
+	var kick := k * k
+	_root.position += Vector3(0.0, 0.0, 0.045 * kick)
+	(_parts["ArmR"] as Node3D).rotation.x -= 0.11 * kick
+	(_parts["ArmL"] as Node3D).rotation.x -= 0.065 * kick
+	# Rumpf federt mit (vorher zusätzlich über die Wurzel: kippte die Füße in den Boden).
+	(_parts["Torso"] as Node3D).rotation.x -= 0.10 * kick
+	(_parts["Head"] as Node3D).rotation.x -= 0.04 * kick
+
+
+# =====================================================================================
+#  Laufanimationen – Compass-Gang mit bodengenauem Standfuß
+#  Grundsatz: In der Standphase bleibt der Fuß flach auf dem Boden (Fußneigung =
+#  Hüftwinkel + Kniewinkel), das Schwungbein hebt über die Kniebeuge ab. Nach jeder
+#  Pose wird der Körper so verschoben, dass der tiefste Punkt irgendeines Fußes exakt
+#  auf der Bodenebene (y = 0) liegt: kein Fuß dringt in den Boden ein, und beim Laufen
+#  steht immer mindestens ein Fuß auf dem Boden.
+# =====================================================================================
+
+## Hüftamplitude (rad), 3. Harmonische (AT-AT, gegenphasig zu cos), Kniehub im Schwung,
+## Fußneigung beim Aufsetzen und beim Abstoßen sowie Vorlauf des Abrollens über die Spitze.
+const GAIT_HIP_AMP := {"stormtrooper": 0.30, "atSt": 0.205, "atAt": 0.175}
+const GAIT_HIP_THIRD := {"stormtrooper": 0.0, "atSt": 0.0, "atAt": 0.035}
+const GAIT_KNEE_LIFT := {"stormtrooper": 0.95, "atSt": 0.80, "atAt": 0.62}
+const GAIT_HEEL_STRIKE := {"stormtrooper": 0.16, "atSt": 0.04, "atAt": 0.04}
+const GAIT_TOE_OFF := {"stormtrooper": 0.36, "atSt": 0.10, "atAt": 0.09}
+const GAIT_ROLL_LEAD := {"stormtrooper": 0.85, "atSt": 0.70, "atAt": 0.70}
+
+
+func _setup_foot_contacts() -> void:
+	# Kontaktpunkte (untere Hülle der Fuß-Meshes) je Beinkette in Fuß-Koordinaten.
+	_foot_chains.clear()
+	_chain_leg.clear()
+	_chain_shin.clear()
+	_chain_foot.clear()
+	_chain_hip.clear()
+	_chain_knee.clear()
+	_chain_ankle.clear()
+	_chain_points.clear()
+	_rest_ground_y = 0.0
+	var pairs: Array = [["LegL", "KneeL", "FootL"], ["LegR", "KneeR", "FootR"]]
+	if enemy_type == "atSt":
+		pairs = [["LegL", "ShinL", "FootL"], ["LegR", "ShinR", "FootR"]]
+	elif enemy_type == "atAt":
+		pairs = [["LegFL", "ShinFL", "FootFL"], ["LegFR", "ShinFR", "FootFR"], ["LegBL", "ShinBL", "FootBL"], ["LegBR", "ShinBR", "FootBR"]]
+	var rest_min := INF
+	for pair in pairs:
+		var leg: Node3D = _parts.get(pair[0]) as Node3D
+		var shin: Node3D = _parts.get(pair[1]) as Node3D
+		var foot: Node3D = _parts.get(pair[2]) as Node3D
+		if leg == null or shin == null or foot == null:
+			continue
+		var hull := _contact_points(foot)
+		if hull.is_empty():
+			continue
+		var hip: Vector3 = leg.position
+		var knee: Vector3 = shin.position
+		var ankle: Vector3 = foot.position
+		_chain_leg.append(leg)
+		_chain_shin.append(shin)
+		_chain_foot.append(foot)
+		_chain_hip.append(hip)
+		_chain_knee.append(knee)
+		_chain_ankle.append(ankle)
+		_chain_points.append(hull)
+		for p in hull:
+			rest_min = minf(rest_min, hip.y + knee.y + ankle.y + p.y)
+	if is_finite(rest_min):
+		_rest_ground_y = rest_min
+
+
+## Untere Kontaktpunkte eines Schienbein-/Fuß-Meshes: tiefste Vertex-Schicht, reduziert
+## auf ihre konvexe Hülle in der (z, y)-Ebene. Bei Drehung um die X-Achse liegt der
+## tiefste Punkt des Fußes immer auf dieser Hülle.
+func _contact_points(shin: Node3D) -> PackedVector2Array:
+	var mi := shin.get_node_or_null("Solid") as MeshInstance3D
+	if mi == null or mi.mesh == null or mi.mesh.get_surface_count() == 0:
+		return PackedVector2Array()
+	var verts: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	if verts.is_empty():
+		return PackedVector2Array()
+	var min_y := INF
+	for v in verts:
+		min_y = minf(min_y, v.y)
+	var band := min_y + 0.16
+	var pts: Array[Vector2] = []
+	for v in verts:
+		if v.y <= band:
+			var p := Vector2(v.z, v.y)
+			if not pts.has(p):
+				pts.append(p)
+	return _convex_hull(pts)
+
+
+func _convex_hull(points: Array[Vector2]) -> PackedVector2Array:
+	if points.size() <= 2:
+		return PackedVector2Array(points)
+	var sorted: Array[Vector2] = points.duplicate()
+	sorted.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		if not is_equal_approx(a.x, b.x):
+			return a.x < b.x
+		return a.y < b.y)
+	var lower: Array[Vector2] = []
+	for p in sorted:
+		while lower.size() >= 2 and _cross2(lower[lower.size() - 2], lower[lower.size() - 1], p) <= 0.0:
+			lower.pop_back()
+		lower.append(p)
+	var upper: Array[Vector2] = []
+	for i in range(sorted.size() - 1, -1, -1):
+		var p2: Vector2 = sorted[i]
+		while upper.size() >= 2 and _cross2(upper[upper.size() - 2], upper[upper.size() - 1], p2) <= 0.0:
+			upper.pop_back()
+		upper.append(p2)
+	lower.pop_back()
+	upper.pop_back()
+	return PackedVector2Array(lower + upper)
+
+
+func _cross2(o: Vector2, a: Vector2, b: Vector2) -> float:
+	return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+
+
+## Setzt den Körper so, dass der tiefste Punkt aller Füße auf der Bodenebene liegt.
+## Berücksichtigt Fuß-, Schienbein-, Hüft- und Wurzelneigung (X-Achse) sowie die
+## Kettendrehpunkte (Knöchel, Knie, Hüfte).
+func _apply_ground_contact() -> void:
+	var chain_count := _chain_leg.size()
+	if chain_count == 0:
+		return
+	var lowest := INF
+	var rx := _root.rotation.x
+	var srx := sin(rx)
+	var crx := cos(rx)
+	for i in chain_count:
+		var a := _chain_leg[i].rotation.x
+		var b := _chain_shin[i].rotation.x
+		var c := _chain_foot[i].rotation.x
+		var hip := _chain_hip[i]
+		var knee := _chain_knee[i]
+		var ankle := _chain_ankle[i]
+		# Gelenkversatz bis zur Wurzel (Fußpunkt = 0): ergibt den konstanten Anteil.
+		var sb := sin(b)
+		var cb := cos(b)
+		var sa := sin(a)
+		var ca := cos(a)
+		var y1 := ankle.y * cb - ankle.z * sb + knee.y
+		var z1 := ankle.y * sb + ankle.z * cb + knee.z
+		var y2 := y1 * ca - z1 * sa + hip.y
+		var z2 := y1 * sa + z1 * ca + hip.z
+		var offset_y := y2 * crx - z2 * srx
+		# Alle vier Drehungen (Fuß, Schienbein, Hüfte, Wurzel) wirken als eine Drehung
+		# um die Gesamtneigung auf den Fußpunkt: y3 = cos(theta)*p.y - sin(theta)*p.x + offset.
+		var theta := rx + a + b + c
+		var up := cos(theta)
+		var vp := -sin(theta)
+		var points := _chain_points[i]
+		for j in points.size():
+			var p := points[j]
+			var y3 := up * p.y + vp * p.x + offset_y
+			if y3 < lowest:
+				lowest = y3
+	if is_finite(lowest):
+		_root.position.y = _rest_ground_y - lowest
+
+
+## Beinphase p (0…2π): 0…π Standphase (Fuß flach), π…2π Schwungphase (Knie hebt ab).
+func _gait_hip(phase: float) -> float:
+	var amp := float(GAIT_HIP_AMP.get(enemy_type, 0.3))
+	var third := float(GAIT_HIP_THIRD.get(enemy_type, 0.0))
+	return amp * cos(phase) + third * cos(3.0 * phase)
+
+
+func _gait_foot_pitch(phase: float) -> float:
+	var q := fposmod(phase, TAU)
+	var hs := float(GAIT_HEEL_STRIKE.get(enemy_type, 0.1))
+	var toe := float(GAIT_TOE_OFF.get(enemy_type, 0.2))
+	var lead := float(GAIT_ROLL_LEAD.get(enemy_type, 0.75))
+	if q <= PI:
+		# Standphase: Ferse/Zehen setzen leicht auf, dann flach, zum Abstoßen Ferse heben.
+		if q < 0.45:
+			return hs * (1.0 - smoothstep(0.0, 0.45, q))
+		if q < PI - lead:
+			return 0.0
+		return -toe * smoothstep(PI - lead, PI, q)
+	# Schwungphase: Fuß kommt vom Abstoßen, steht flach und landet mit leichter Zehenstellung.
+	var u := (q - PI) / PI
+	if u < 0.40:
+		return lerpf(-toe, 0.0, smoothstep(0.0, 0.40, u))
+	return hs * smoothstep(0.65, 1.0, u)
+
+
+## Kniebeugung im Schwung (0 in der Standphase): 0 am Aufsetzen/Abheben, Maximum in
+## der Schwungmitte. Der Knöchel gleicht die Beugung aus, damit der Fuß waagerecht bleibt.
+func _gait_knee(phase: float) -> float:
+	var q := fposmod(phase, TAU)
+	if q <= PI:
+		return 0.0
+	var u := (q - PI) / PI
+	return pow(sin(PI * u), 1.2) * float(GAIT_KNEE_LIFT.get(enemy_type, 0.8))
+
+
+func _apply_gait_leg(leg_name: String, shin_name: String, foot_name: String, phase: float, blend: float) -> void:
+	var hip := _gait_hip(phase)
+	var bend := _gait_knee(phase)
+	var pitch := _gait_foot_pitch(phase)
+	(_parts[leg_name] as Node3D).rotation = Vector3(hip * blend, 0.0, 0.0)
+	(_parts[shin_name] as Node3D).rotation = Vector3(-bend * blend, 0.0, 0.0)
+	# Fußneigung = Hüftwinkel + Kniewinkel + Knöchelwinkel → der Fuß folgt exakt der
+	# Profilkurve (Standphase flach, Abrollen über Ferse/Spitze, im Schwung waagerecht).
+	(_parts[foot_name] as Node3D).rotation = Vector3((pitch - hip + bend) * blend, 0.0, 0.0)
+
+
+## Sturmtruppler-Gang: Ferse setzt auf, dann steht der Fuß flach auf dem Boden, zum
+## Abstoßen hebt sich die Ferse über die Fußspitze; das Schwungbein klappt über die
+## Kniebeuge hoch. Becken/Brustkorb drehen gegen, der Waffenarm bleibt ruhig am E-11,
+## der Helm gleicht aus. In Idle ruhen die Beine (rotation.x = 0); der Helm scannt.
 func _pose_trooper(blend: float, ph: float, breath: float) -> void:
-	var lean := 0.08 * blend
-	_root.position = Vector3(0.0, (absf(sin(ph)) * 0.05 - 0.02) * blend + breath * 0.004 * (1.0 - blend), 0.0)
-	_root.rotation = Vector3(-lean, 0.045 * sin(ph) * blend, 0.028 * sin(ph) * blend)
-	var swing := sin(ph) * 0.62 * blend
-	(_parts["LegL"] as Node3D).rotation.x = swing
-	(_parts["LegR"] as Node3D).rotation.x = -swing
-	(_parts["KneeL"] as Node3D).rotation.x = -pow(maxf(0.0, cos(ph)), 1.35) * 0.95 * blend
-	(_parts["KneeR"] as Node3D).rotation.x = -pow(maxf(0.0, -cos(ph)), 1.35) * 0.95 * blend
-	(_parts["ArmL"] as Node3D).rotation.x = -swing * 0.10 + breath * 0.025
-	(_parts["ArmR"] as Node3D).rotation.x = swing * 0.07 + breath * 0.025
-	var head: Node3D = _parts["Head"]
-	head.rotation = Vector3(0.03 * breath - 0.05 * lean, 0.17 * sin(_time * 0.65 + _phase) * (1.0 - 0.8 * blend) + 0.05 * sin(ph) * blend, 0.0)
+	var t := blend
+	_apply_gait_leg("LegL", "KneeL", "FootL", ph, t)
+	_apply_gait_leg("LegR", "KneeR", "FootR", ph + PI, t)
+	_root.position = Vector3.ZERO
+	_root.rotation = Vector3(-0.075 * t, 0.045 * sin(ph) * t, 0.0)
+	var swing := sin(ph) * t
+	# Arme: Hände bleiben am Blaster, die Schultern gleichen Rumpfdrehung und Schritt aus.
+	var arm_l: Node3D = _parts["ArmL"]
+	var arm_r: Node3D = _parts["ArmR"]
+	arm_l.rotation = Vector3(-0.085 * swing - 0.02 * sin(2.0 * ph) * t + breath * 0.028 * (1.0 - t), 0.07 * swing, -0.03 * t)
+	arm_r.rotation = Vector3(0.04 * swing + breath * 0.022 * (1.0 - t), 0.035 * swing, 0.015 * t)
 	var torso: Node3D = _parts["Torso"]
 	var torso_rest: Vector3 = _rest["Torso"]
-	torso.position = torso_rest + Vector3(0.0, breath * 0.012 * (1.0 - 0.5 * blend), 0.0)
+	torso.position = torso_rest + Vector3(0.0, breath * 0.012 * (1.0 - 0.5 * t) - 0.006 * t, 0.0)
+	torso.rotation = Vector3(-0.02 * t, -0.12 * swing, 0.03 * swing)
+	# Kopf stabilisiert den Blick (gleicht Rumpfdrehung und Nicken aus) + Helm-Scan in Idle.
+	var head: Node3D = _parts["Head"]
+	head.rotation = Vector3(
+		0.03 * breath * (1.0 - t) + 0.05 * t + 0.022 * sin(2.0 * ph) * t,
+		0.18 * sin(_time * 0.65 + _phase) * (1.0 - 0.85 * t) + 0.085 * sin(ph) * t,
+		-0.02 * sin(ph) * t)
 
 
+## AT-ST-Gang: mechanischer Zweibein-Compass-Gang. Das Schwungbein klappt über das
+## Schienbein hoch, der Standfuß steht flach auf dem Boden; das Cockpit federt leicht,
+## rollt, gierte gegen und nickt mechanisch mit; in Idle scannt und wippt es.
 func _pose_at_st(blend: float, ph: float, breath: float) -> void:
-	var swing := sin(ph) * 0.34 * blend
-	(_parts["LegL"] as Node3D).rotation.x = swing
-	(_parts["LegR"] as Node3D).rotation.x = -swing
-	(_parts["ShinL"] as Node3D).rotation.x = -pow(maxf(0.0, cos(ph)), 1.25) * 0.44 * blend
-	(_parts["ShinR"] as Node3D).rotation.x = -pow(maxf(0.0, -cos(ph)), 1.25) * 0.44 * blend
+	var t := blend
+	_apply_gait_leg("LegL", "ShinL", "FootL", ph, t)
+	_apply_gait_leg("LegR", "ShinR", "FootR", ph + PI, t)
 	var cockpit: Node3D = _parts["Cockpit"]
 	var rest_c: Vector3 = _rest["Cockpit"]
-	cockpit.position = rest_c + Vector3(0.0, absf(sin(ph)) * 0.065 * blend + breath * 0.012 * (1.0 - blend) + 0.012 * blend, 0.0)
+	cockpit.position = rest_c + Vector3(
+		0.018 * sin(ph) * t,
+		breath * 0.014 * (1.0 - t) + 0.012 * sin(2.0 * ph + 0.4) * t,
+		0.0)
 	cockpit.rotation = Vector3(
-		0.035 * sin(ph * 2.0) * blend + 0.012 * breath * (1.0 - blend),
-		0.24 * sin(_time * 0.55 + _phase) * (1.0 - 0.7 * blend) + 0.05 * sin(_time * 0.9 + _phase) * blend,
-		0.06 * sin(ph) * blend + 0.014 * sin(_time * 1.3 + _phase) * (1.0 - blend))
+		-0.030 * t + 0.038 * sin(2.0 * ph + 0.5) * t + 0.012 * breath * (1.0 - t),
+		0.24 * sin(_time * 0.55 + _phase) * (1.0 - 0.75 * t) + 0.055 * sin(ph + 0.4) * t,
+		0.070 * sin(ph) * t + 0.014 * sin(_time * 1.3 + _phase) * (1.0 - t))
 
 
+## AT-AT-Gang: schwerer Vierschritt im Diagonaltrott. Paar A (vorn links / hinten rechts)
+## und Paar B (vorn rechts / hinten links) setzen gegenphasig auf und ab; die Standfüße
+## bleiben flach am Boden, der Rumpf wankt und nickt träge, der Kopf wird im Halsbereich
+## begrenzt stabil gehalten.
 func _pose_at_at(blend: float, ph: float, breath: float) -> void:
-	var swing := 0.27 * blend
-	var bend_a := pow(maxf(0.0, cos(ph)), 1.3) * 0.36 * blend
-	var bend_b := pow(maxf(0.0, -cos(ph)), 1.3) * 0.36 * blend
-	_pose_at_at_leg("LegFL", "ShinFL", ph, swing, bend_a)
-	_pose_at_at_leg("LegFR", "ShinFR", ph + PI, swing, bend_b)
-	_pose_at_at_leg("LegBL", "ShinBL", ph + PI, swing, bend_b)
-	_pose_at_at_leg("LegBR", "ShinBR", ph, swing, bend_a)
+	var t := blend
+	_apply_gait_leg("LegFL", "ShinFL", "FootFL", ph, t)
+	_apply_gait_leg("LegBR", "ShinBR", "FootBR", ph, t)
+	_apply_gait_leg("LegFR", "ShinFR", "FootFR", ph + PI, t)
+	_apply_gait_leg("LegBL", "ShinBL", "FootBL", ph + PI, t)
+	_root.position = Vector3.ZERO
 	var body: Node3D = _parts["Body"]
 	var body_rest: Vector3 = _rest["Body"]
-	body.position = body_rest + Vector3(0.0, (absf(sin(ph * 2.0)) * 0.03 - 0.012) * blend + breath * 0.014 * (1.0 - blend), 0.0)
+	body.position = body_rest + Vector3(0.0, (0.014 * sin(2.0 * ph + 0.6) - 0.008) * t + breath * 0.014 * (1.0 - t), 0.0)
+	var roll := 0.042 * sin(ph) * t + 0.008 * sin(_time * 0.8 + _phase) * (1.0 - t)
 	body.rotation = Vector3(
-		0.014 * sin(ph * 2.0 + 0.5) * blend + 0.008 * sin(_time * 1.1 + _phase) * (1.0 - blend),
-		0.0,
-		0.024 * sin(ph) * blend + 0.010 * sin(_time * 0.8 + _phase) * (1.0 - blend))
+		0.016 * sin(ph + 0.4) * t + 0.008 * sin(_time * 1.1 + _phase) * (1.0 - t),
+		0.012 * sin(ph) * t,
+		roll)
 	var head: Node3D = _parts["Head"]
 	var head_rest: Vector3 = _rest["Head"]
-	head.position = head_rest + Vector3(0.0, 0.018 * sin(ph * 2.0 + 1.1) * blend + 0.012 * sin(_time * 1.1 + _phase + 0.7) * (1.0 - blend), 0.0)
+	head.position = head_rest + Vector3(0.0, 0.016 * sin(2.0 * ph + 1.1) * t + 0.012 * sin(_time * 1.1 + _phase + 0.7) * (1.0 - t), 0.0)
+	var head_pitch := 0.045 * sin(ph + 1.0) * t + 0.03 * breath * (1.0 - t)
+	var head_yaw := 0.13 * sin(_time * 0.42 + _phase) * (1.0 - 0.85 * t) + 0.05 * sin(ph) * t
+	var head_roll := -0.5 * roll
 	head.rotation = Vector3(
-		0.035 * sin(ph * 2.0 + 1.3) * blend + 0.03 * breath * (1.0 - blend),
-		0.13 * sin(_time * 0.42 + _phase) * (1.0 - 0.8 * blend) + 0.035 * sin(ph) * blend,
-		0.0)
-
-
-func _pose_at_at_leg(leg_name: String, shin_name: String, phase: float, swing: float, bend: float) -> void:
-	(_parts[leg_name] as Node3D).rotation = Vector3(sin(phase) * swing, 0.0, 0.0)
-	(_parts[shin_name] as Node3D).rotation = Vector3(-bend, 0.0, 0.0)
+		clampf(head_pitch, -ATAT_HEAD_PITCH_MAX, ATAT_HEAD_PITCH_MAX),
+		clampf(head_yaw, -ATAT_HEAD_YAW_MAX, ATAT_HEAD_YAW_MAX),
+		clampf(head_roll, -ATAT_HEAD_ROLL_MAX, ATAT_HEAD_ROLL_MAX))
 
 
 func _recoil_factor() -> float:
@@ -344,6 +662,10 @@ func _apply_death_pose() -> void:
 	_root.position = Vector3.ZERO
 	_root.rotation = Vector3.ZERO
 	_root.scale = Vector3.ONE
+	# Füße für die Todespose gerade ausrichten (unabhängig von der letzten Laufpose).
+	for foot_name in ["FootL", "FootR", "FootFL", "FootFR", "FootBL", "FootBR"]:
+		if _parts.has(foot_name):
+			(_parts[foot_name] as Node3D).rotation = Vector3.ZERO
 	match enemy_type:
 		"atSt":
 			_death_at_st(t)
@@ -406,22 +728,32 @@ func _death_at_at(t: float) -> void:
 	var head: Node3D = _parts["Head"]
 	var head_rest: Vector3 = _rest["Head"]
 	head.position = head_rest + Vector3(0.0, -0.16 * fall, 0.0)
-	head.rotation = Vector3(0.32 * fall, side * -0.20 * fall, 0.0)
+	# Kopfdrehung bleibt innerhalb der Halsgrenzen (NECK_PITCH_LIMIT/NECK_YAW_LIMIT),
+	# damit der Kragen während der ganzen Todesanimation geschlossen bleibt.
+	head.rotation = Vector3(ATAT_HEAD_PITCH_MAX * fall, clampf(side * -0.20 * fall, -ATAT_HEAD_YAW_MAX, ATAT_HEAD_YAW_MAX), 0.0)
 
 
 func _update_materials() -> void:
 	var flash := clampf(_flash_time / HIT_FLASH_DURATION, 0.0, 1.0)
 	var slow_tint := _slowed and _state != "death"
 	if _solid_mat != null:
+		# Shader-Parameter nur schreiben, wenn sich der Wert wirklich ändert: der Aufruf
+		# aktualisiert das Material und läuft sonst bei jedem Gegner und Tick umsonst.
+		var energy := 0.0
+		var tint := _last_hit_color
 		if flash > 0.001:
-			_solid_mat.set_shader_parameter("hit_color", Color(0.50, 0.74, 1.0))
-			_solid_mat.set_shader_parameter("hit_energy", 0.42 * flash + (0.0 if not slow_tint else 0.12))
+			tint = Color(0.50, 0.74, 1.0)
+			energy = 0.42 * flash + (0.0 if not slow_tint else 0.12)
 		elif slow_tint:
 			# Eisiger Überzug: dezentes blaues Glühen, das langsam pulsiert (Modellstruktur bleibt sichtbar).
-			_solid_mat.set_shader_parameter("hit_color", Color(0.25, 0.68, 1.0))
-			_solid_mat.set_shader_parameter("hit_energy", 0.055 + 0.035 * (0.5 + 0.5 * sin(_time * 5.2 + _phase)))
-		else:
-			_solid_mat.set_shader_parameter("hit_energy", 0.0)
+			tint = Color(0.25, 0.68, 1.0)
+			energy = 0.055 + 0.035 * (0.5 + 0.5 * sin(_time * 5.2 + _phase))
+		if tint != _last_hit_color:
+			_last_hit_color = tint
+			_solid_mat.set_shader_parameter("hit_color", tint)
+		if energy != _last_hit_energy:
+			_last_hit_energy = energy
+			_solid_mat.set_shader_parameter("hit_energy", energy)
 	var mult := 0.88 + 0.16 * (0.5 + 0.5 * sin(_time * 2.6 + _phase)) + flash * 0.55
 	if _state == "death" and _death_duration > 0.0:
 		var t := clampf(_death_time / _death_duration, 0.0, 1.0)
@@ -447,10 +779,6 @@ func get_animation_state() -> String:
 
 func is_hit_reacting() -> bool:
 	return _hit_time > 0.0
-
-
-func is_death_finished() -> bool:
-	return _death_finished
 
 
 func get_death_progress() -> float:

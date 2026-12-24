@@ -10,6 +10,8 @@ var _active: bool = false
 var _time: float = 0.0
 var _ion: bool = false
 var _size: float = 1.0
+## Partikelqualität (nur Optik): skaliert die Funkenmenge.
+var _particle_scale: float = 1.0
 
 var _flash: MeshInstance3D = null
 var _flash_mat: StandardMaterial3D = null
@@ -67,6 +69,11 @@ func _init() -> void:
 	set_process(false)
 
 
+## Setzt den Partikel-Faktor (0.4 … 1.25) aus der Einstellung „Partikelqualität“.
+func set_particle_scale(factor: float) -> void:
+	_particle_scale = clampf(factor, 0.1, 2.0)
+
+
 ## Spielt einen Treffer an pos ab. ion = true für cyanfarbene Ionenenergie.
 ## color_override mit Alpha > 0 ersetzt die Farbe (z. B. für Lichtschwerttreffer).
 func play(pos: Vector3, ion: bool = false, size: float = 1.0, color_override: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
@@ -86,7 +93,7 @@ func play(pos: Vector3, ion: bool = false, size: float = 1.0, color_override: Co
 		[0.35, Color(col.r, col.g, col.b, 0.95)],
 		[1.0, Color(col.r * 0.6, col.g * 0.7, col.b, 0.0)],
 	])
-	_sparks.amount = 14 if ion else 9
+	_sparks.amount = maxi(1, int(round(float(14 if ion else 9) * _particle_scale)))
 	_sparks.restart()
 	_sparks.emitting = true
 	_apply()

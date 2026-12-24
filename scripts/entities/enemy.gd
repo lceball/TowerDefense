@@ -119,6 +119,15 @@ func deactivate() -> void:
 		_visual.reset()
 
 
+func _enter_tree() -> void:
+	# Pool-Nutzung ändert die Gruppe "enemies": gemeinsamen Ziel-Cache verwerfen.
+	Targeting.invalidate_cache()
+
+
+func _exit_tree() -> void:
+	Targeting.invalidate_cache()
+
+
 func _physics_process(delta: float) -> void:
 	advance(delta)
 
@@ -144,6 +153,7 @@ func advance(delta: float) -> void:
 		if _visual != null and _visual.has_model():
 			_visual.set_slowed(slow_time_left > 0.0 and slow_factor < 1.0)
 			_visual.advance(delta, current_speed, true)
+			_emit_footsteps()
 		_update_health_bar_position()
 	elif _dying:
 		_death_time += delta
@@ -152,6 +162,28 @@ func advance(delta: float) -> void:
 		_update_health_bar_position()
 		if _death_time >= _death_duration:
 			_finish_death()
+
+
+## Spielt fällige Schrittgeräusche an der Fußposition (an Fußkontakte der Ganganimation
+## gekoppelt, nicht pro Frame). Sturmtruppen setzen im Schnee auf; AT-ST/AT-AT lassen
+## schwere mechanische Schritte hören. Gelegentlich klirrt die Rüstung eines Trupplers.
+func _emit_footsteps() -> void:
+	var audio := AudioManager.instance
+	if audio == null or _visual == null:
+		return
+	var steps := _visual.consume_steps()
+	if steps <= 0:
+		return
+	for i in steps:
+		match enemy_type:
+			"atSt":
+				audio.play("step_atst", global_position)
+			"atAt":
+				audio.play("step_atat", global_position)
+			_:
+				audio.play("step_snow", global_position + Vector3(0.0, 0.06, 0.0))
+				if randf() < 0.22:
+					audio.play("armor_clank", global_position + Vector3(0.0, 0.85, 0.0))
 
 
 ## Wendet die Original-Verlangsamung an: Faktor 0..1 und Dauer in Sekunden.
@@ -306,16 +338,35 @@ func _update_health_bar() -> void:
 	_update_health_bar_position()
 
 
+## Kamera-Basis für die Lebensbalken-Ausrichtung, einmal je Physik-Tick berechnet.
+static var _bar_basis_frame: int = -1
+static var _bar_basis: Basis = Basis.IDENTITY
+static var _bar_has_cam: bool = false
+
+
 func _update_health_bar_position() -> void:
 	if _health_bar == null:
 		return
 	var pos := global_position + Vector3(0.0, health_bar_height, 0.0)
 	if _health_bar.visible and is_inside_tree():
-		var cam := get_viewport().get_camera_3d()
-		if cam != null:
-			# Der Balken zeigt zur Kamera, damit die Füllung (Billboard, +Z-Versatz) auch bei
-			# gedrehter Orbitkamera vor dem dunklen Hintergrund liegt.
-			var s := _health_bar.scale
-			_health_bar.global_transform = Transform3D(cam.global_transform.basis.orthonormalized().scaled(s), pos)
-			return
+		if Engine.is_in_physics_frame():
+			var frame := Engine.get_physics_frames()
+			if frame != _bar_basis_frame:
+				_bar_basis_frame = frame
+				var cam0 := get_viewport().get_camera_3d()
+				_bar_has_cam = cam0 != null
+				if cam0 != null:
+					_bar_basis = cam0.global_transform.basis.orthonormalized()
+			if _bar_has_cam:
+				var s0 := _health_bar.scale
+				_health_bar.global_transform = Transform3D(_bar_basis.scaled(s0), pos)
+				return
+		else:
+			var cam := get_viewport().get_camera_3d()
+			if cam != null:
+				# Der Balken zeigt zur Kamera, damit die Füllung (Billboard, +Z-Versatz) auch bei
+				# gedrehter Orbitkamera vor dem dunklen Hintergrund liegt.
+				var s := _health_bar.scale
+				_health_bar.global_transform = Transform3D(cam.global_transform.basis.orthonormalized().scaled(s), pos)
+				return
 	_health_bar.global_position = pos

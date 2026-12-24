@@ -8,7 +8,7 @@ extends Node3D
 const EXPLOSION_POOL_SIZE := 24
 const HIT_POOL_SIZE := 28
 const SCORCH_POOL_SIZE := 10
-const TEXT_POOL_SIZE := 12
+const TEXT_POOL_SIZE := 24
 
 const COLOR_ARTILLERY := Color(1.0, 0.482, 0.290)
 const COLOR_BLASTER_HIT := Color(1.0, 0.890, 0.478)
@@ -20,6 +20,11 @@ var deaths_played: int = 0
 var boss_bursts_scheduled: int = 0
 var scorches_played: int = 0
 var reward_texts_played: int = 0
+var damage_texts_played: int = 0
+
+## Partikelqualität (nur Optik): Faktor aus der Einstellung „Partikelqualität“.
+var _particle_factor: float = 1.0
+var _particle_level: String = "high"
 
 var _built: bool = false
 var _explosions: Array[FXExplosion] = []
@@ -73,7 +78,31 @@ func _ensure_built() -> void:
 		label.no_depth_test = true
 		label.visible = false
 		add_child(label)
-		_texts.append({"label": label, "time": 0.0, "duration": 0.0, "active": false, "base": Vector3.ZERO})
+		_texts.append({"label": label, "time": 0.0, "duration": 0.0, "active": false, "base": Vector3.ZERO, "color": Color(1.0, 0.89, 0.478, 1.0), "rise": 0.62, "scale": 0.65, "kind": "reward"})
+	_apply_particle_factor()
+
+
+## Übernimmt die Partikelqualität (low/medium/high/ultra) für alle gepoolten Effekte.
+func set_particle_quality(level: String) -> void:
+	_particle_level = level if level in GameSettings.PARTICLE_LEVELS else "high"
+	_particle_factor = GameSettings.particle_factor(_particle_level)
+	if _built:
+		_apply_particle_factor()
+
+
+func _apply_particle_factor() -> void:
+	for fx in _explosions:
+		fx.set_particle_scale(_particle_factor)
+	for hit in _hits:
+		hit.set_particle_scale(_particle_factor)
+
+
+func get_particle_level() -> String:
+	return _particle_level
+
+
+func get_particle_factor() -> float:
+	return _particle_factor
 
 
 func _process(delta: float) -> void:
@@ -181,12 +210,46 @@ func play_reward(pos: Vector3, text: String) -> void:
 	entry["active"] = true
 	entry["base"] = pos
 	var label: Label3D = entry["label"]
+	entry["color"] = Color(1.0, 0.89, 0.478, 1.0)
+	entry["rise"] = 0.62
+	entry["scale"] = 0.65
+	entry["kind"] = "reward"
+	label.font_size = 64
+	label.pixel_size = 0.0068
 	label.text = text
 	label.position = pos
 	label.modulate = Color(1.0, 0.89, 0.478, 1.0)
 	label.scale = Vector3.ONE * 0.65
 	label.visible = true
 	reward_texts_played += 1
+	_update_processing()
+
+
+## Schadenszahl bei einem Treffer: reine Anzeige, ändert weder Schaden noch Trefferlogik.
+func play_damage_number(pos: Vector3, amount: float, color: Color = Color(1.0, 0.97, 0.9, 1.0), critical: bool = false) -> void:
+	_ensure_built()
+	var value := int(round(amount))
+	if value <= 0:
+		return
+	var entry: Dictionary = _texts[_text_cursor]
+	_text_cursor = (_text_cursor + 1) % _texts.size()
+	entry["time"] = 0.0
+	entry["duration"] = 0.62
+	entry["active"] = true
+	entry["base"] = pos
+	entry["color"] = color
+	entry["rise"] = 0.55
+	entry["scale"] = 0.55
+	entry["kind"] = "damage"
+	var label: Label3D = entry["label"]
+	label.font_size = 54
+	label.pixel_size = 0.0060
+	label.text = ("%d!" if critical else "%d") % value
+	label.position = pos
+	label.modulate = color
+	label.scale = Vector3.ONE * 0.55
+	label.visible = true
+	damage_texts_played += 1
 	_update_processing()
 
 
@@ -252,9 +315,12 @@ func advance(delta: float) -> void:
 		any_active = true
 		var k := clampf(t / maxf(dur, 0.01), 0.0, 1.0)
 		var base: Vector3 = entry["base"]
-		label.position = base + Vector3(0.0, 0.62 * k, 0.0)
-		label.modulate.a = 1.0 - k * k
-		label.scale = Vector3.ONE * (0.65 + 0.35 * smoothstep(0.0, 0.25, k))
+		var rise := float(entry.get("rise", 0.62))
+		var start_scale := float(entry.get("scale", 0.65))
+		var col: Color = entry.get("color", Color(1.0, 0.89, 0.478, 1.0))
+		label.position = base + Vector3(0.0, rise * k, 0.0)
+		label.modulate = Color(col.r, col.g, col.b, 1.0 - k * k)
+		label.scale = Vector3.ONE * (start_scale + (1.0 - start_scale) * smoothstep(0.0, 0.25, k))
 	if not _scheduled.is_empty():
 		any_active = true
 	if not any_active:
@@ -356,8 +422,3 @@ func get_text_at(index: int) -> Label3D:
 	if index < 0 or index >= _texts.size():
 		return null
 	return _texts[index]["label"] as Label3D
-
-
-func pool_size_total() -> int:
-	_ensure_built()
-	return _explosions.size() + _hits.size() + _scorches.size() + _texts.size()

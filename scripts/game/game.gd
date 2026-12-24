@@ -73,9 +73,26 @@ var _press_pos := Vector2.ZERO
 var _right_press_pos := Vector2.ZERO
 var _last_click_ms: int = -1000000
 var _last_click_pos := Vector2.ZERO
+var _display_confirm: DisplayConfirmDialog = null
+var _pending_display: Dictionary = {}
+var _texture_materials_updated: int = 0
+var audio: AudioManager = null
+var _enemy_loops: Dictionary = {}
+var _boss_health_stage: Dictionary = {}
+var _last_resources_audio: int = -1
+var _quitting: bool = false
+
+
+## Vor dem Erzeugen der Szene: Anisotropie-Stärke (globale Projekteinstellung) setzen.
+func _enter_tree() -> void:
+	settings.load_from_disk()
+	GameSettings.apply_aniso_project_setting(str(settings.data["graphics"]["aniso"]))
 
 
 func _ready() -> void:
+	audio = AudioManager.new()
+	audio.name = "Audio"
+	add_child(audio)
 	_enemy_pool = NodePool.new(_create_enemy, map.path, ENEMY_POOL_INITIAL)
 	# Originalwellen aus GameData (zehn benannte Wellen, datengetrieben im WaveManager).
 	wave_manager.set_wave_definitions(GameData.WAVES)
@@ -112,7 +129,7 @@ func _ready() -> void:
 	hud.pause_pressed.connect(open_pause_menu)
 	hud.upgrade_pressed.connect(_on_upgrade_pressed)
 	hud.sell_pressed.connect(_on_sell_pressed)
-	hud.new_game_pressed.connect(start_new_game)
+	hud.new_game_pressed.connect(_on_restart_pressed)
 	hud.main_menu_pressed.connect(_return_to_menu)
 
 	main_menu.start_pressed.connect(_open_campaign)
@@ -126,7 +143,7 @@ func _ready() -> void:
 	pause_menu.resume_pressed.connect(close_pause_menu)
 	pause_menu.settings_pressed.connect(_on_pause_settings)
 	pause_menu.guide_pressed.connect(func() -> void: open_guide(false, true))
-	pause_menu.new_game_pressed.connect(func() -> void: start_new_game())
+	pause_menu.new_game_pressed.connect(func() -> void: _on_restart_pressed())
 	pause_menu.main_menu_pressed.connect(_return_to_menu)
 
 	guide_panel = GUIDE_PANEL_SCRIPT.new()
@@ -142,13 +159,21 @@ func _ready() -> void:
 
 	settings_panel.applied.connect(_on_settings_applied)
 	settings_panel.cancelled.connect(_on_settings_cancelled)
+	settings_panel.preview_changed.connect(_on_settings_preview)
 	settings_panel.return_to_menu_requested.connect(_return_to_menu)
+	_display_confirm = DisplayConfirmDialog.new()
+	_display_confirm.name = "DisplayConfirm"
+	add_child(_display_confirm)
+	_display_confirm.confirmed.connect(_confirm_display_change)
+	_display_confirm.reverted.connect(_revert_display_change)
 
 	camera.set_height_probe(Callable(map.get_terrain(), "height_at"))
 	snow.bind(settings)
 	settings.changed.connect(_on_settings_changed)
 	settings.load_from_disk()
 	settings.apply_current()
+	# Beenden über das Fensterkreuz läuft über denselben geordneten Pfad wie „Spiel beenden“.
+	get_tree().auto_accept_quit = false
 
 	_enter_menu(true)
 
@@ -179,6 +204,9 @@ func _open_campaign() -> void:
 		return
 	main_menu.close_animated()
 	campaign_screen.open()
+	if audio != null:
+		audio.play("ui_open")
+		audio.play_music("campaign")
 
 
 ## Kartenauswahl abgeschlossen: vorerst führt nur Hoth / Echo Base in die Schlacht.
@@ -193,6 +221,9 @@ func _on_campaign_back() -> void:
 		campaign_screen.close_instant()
 	if mode == Mode.MENU:
 		main_menu.open(true)
+		if audio != null:
+			audio.play("ui_back")
+			audio.play_music("menu")
 
 
 ## True, solange die Planeten- oder Kartenauswahl sichtbar ist.
@@ -208,14 +239,29 @@ func start_new_game() -> void:
 	_reset_world()
 	_set_space_mode(false)
 	mode = Mode.PLAYING
+	if audio != null:
+		audio.play("ui_start")
+		audio.set_ambience_state("gameplay")
+		audio.set_snow_level(str(settings.data["graphics"]["snow"]))
+		audio.update_camera(camera.global_position)
 	camera.go_to_gameplay(true)
 	_autostart = settings.data["gameplay"]["auto_start_new"] == true
 	_auto_timer = GameData.AUTOSTART_DELAY if _autostart else 0.0
 	main_menu.close_animated()
 	hud.hide_end_overlay()
 	hud.play_enter()
+	_speed = _default_speed()
+	hud.set_speed(_speed)
 	_refresh_all_hud()
 	_update_time_scale()
+	_update_music_state()
+
+
+## Neustart aus Pausenmenü oder End-Overlay: eigener Startton vor der neuen Schlacht.
+func _on_restart_pressed() -> void:
+	if audio != null:
+		audio.play("ui_restart")
+	start_new_game()
 
 
 func _enter_menu(initial: bool = false) -> void:
@@ -227,6 +273,10 @@ func _enter_menu(initial: bool = false) -> void:
 	main_menu.open(not initial)
 	camera.go_to_menu(not initial)
 	_update_time_scale()
+	if audio != null:
+		audio.release_all_loops()
+		audio.set_ambience_state("menu")
+		audio.play_music("menu")
 
 
 ## Weltraum-Hauptbildschirm ein/aus: zeigt die Raumschiff-Kulisse, schaltet den
@@ -240,6 +290,9 @@ func _set_space_mode(enabled: bool) -> void:
 	var env := map.get_environment()
 	if env != null:
 		env.set_space_mode(enabled)
+	if map != null:
+		# Im Weltraum-Menü bleibt die ferne Dekoration unabhängig von der Sichtweite sichtbar.
+		map.set_decor_space_mode(enabled)
 	if snow != null:
 		snow.set_space_suppressed(enabled)
 
@@ -255,10 +308,24 @@ func get_space_backdrop() -> Node3D:
 func _return_to_menu() -> void:
 	if mode == Mode.MENU:
 		return
+	if audio != null:
+		audio.play("ui_back")
 	_enter_menu(false)
 
 
 func _on_quit_pressed() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	AudioManager.play_ui("ui_quit")
+	# Abschiedston kurz ausklingen lassen, dann Quellen geordnet freigeben.
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 300:
+		await get_tree().process_frame
+	if audio != null:
+		audio.stop_all_sources()
+	for i in 4:
+		await get_tree().process_frame
 	get_tree().quit()
 
 
@@ -286,9 +353,17 @@ func _reset_pointer_state() -> void:
 	_right_dragged = false
 	_drag_pan_mode = false
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	if camera != null:
+		camera.end_drag()
 
 
 func _reset_world() -> void:
+	_last_resources_audio = -1
+	if audio != null:
+		audio.release_loops_with_prefix("enemy_")
+		audio.release_loops_with_prefix("tower_")
+	_enemy_loops.clear()
+	_boss_health_stage.clear()
 	wave_manager.abort()
 	_release_all_enemies()
 	projectile_pool.cancel_all()
@@ -338,8 +413,18 @@ func _show_all_hp() -> bool:
 	return settings.data["gameplay"]["show_all_hp"] == true
 
 
-func _hotkey_dict() -> Dictionary:
-	var keys: Dictionary = settings.data["keys"]
+func _show_damage_numbers() -> bool:
+	return settings.data["gameplay"]["show_damage_numbers"] == true
+
+
+func _default_speed() -> int:
+	var speed := int(settings.data["gameplay"].get("default_speed", 1))
+	return clampi(speed, 1, int(GameData.SPEEDS[GameData.SPEEDS.size() - 1]))
+
+
+func _hotkey_dict(keys: Dictionary = {}) -> Dictionary:
+	if keys.is_empty():
+		keys = settings.data["keys"]
 	return {
 		"clone_trooper": int(keys["clone_trooper"]),
 		"clone_heavy": int(keys["clone_heavy"]),
@@ -350,55 +435,173 @@ func _hotkey_dict() -> Dictionary:
 
 # --- Einstellungen ------------------------------------------------------------
 
-## Wendet Kantenglättung, 3D-Auflösung und Schatten auf das laufende Fenster an.
+## Wendet Kantenglättung, 3D-Renderauflösung, Skalierungsmodus, Texturfilter und Schatten
+## auf das laufende Fenster an. Jede Option setzt eine echte Engine-Eigenschaft.
 func apply_graphics_settings(effective: Dictionary) -> void:
 	var vp := get_viewport()
 	var aa := str(effective.get("aa", "fxaa"))
-	vp.msaa_3d = Viewport.MSAA_4X if aa == "msaa4" else (Viewport.MSAA_2X if aa == "msaa2" else Viewport.MSAA_DISABLED)
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == "fxaa" else Viewport.SCREEN_SPACE_AA_DISABLED
-	vp.use_taa = false
+	var msaa := Viewport.MSAA_DISABLED
+	var screen_aa := Viewport.SCREEN_SPACE_AA_DISABLED
+	var use_taa := false
+	match aa:
+		"fxaa":
+			screen_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		"msaa2":
+			msaa = Viewport.MSAA_2X
+		"msaa4":
+			msaa = Viewport.MSAA_4X
+		"msaa8":
+			msaa = Viewport.MSAA_8X
+		"taa":
+			use_taa = true
+	vp.msaa_3d = msaa
+	vp.screen_space_aa = screen_aa
+	vp.use_taa = use_taa
 	vp.scaling_3d_scale = clampf(float(effective.get("scaling", 1.0)), 0.25, 2.0)
+	var scaling_mode := str(effective.get("scaling_mode", "bilinear"))
+	if scaling_mode == "fsr1":
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+	elif scaling_mode == "fsr2":
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+	else:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	sun.shadow_enabled = str(effective.get("shadows", "high")) != "off"
+	_texture_materials_updated = MaterialQuality.apply_texture_filter(self, str(effective.get("texture_filter", "trilinear")))
 
 
-func _on_settings_changed() -> void:
-	var graphics: Dictionary = settings.data["graphics"]
-	apply_graphics_settings(GameSettings.effective_graphics(graphics))
-	snow.refresh()
-	map.apply_graphics(graphics)
-	camera.set_camera_options(float(settings.data["gameplay"]["camera_sensitivity"]), settings.data["gameplay"]["camera_inertia"] == true)
-	hud.set_sound_muted(settings.is_muted())
-	hud.set_hotkey_labels(_hotkey_dict())
+## Wendet alle Laufzeit-Einstellungen aus einem (auch ungespeicherten Vorschau-)Datenblock an.
+## Auflösung/Fenstermodus bleiben settings.apply_current() vorbehalten (Bestätigungsdialog).
+func _apply_runtime(data: Dictionary) -> void:
+	var graphics: Dictionary = data["graphics"]
+	var camera_data: Dictionary = data["camera"]
+	var gameplay: Dictionary = data["gameplay"]
+	var a11y: Dictionary = data["a11y"]
+	var effective := GameSettings.effective_graphics(graphics)
+	apply_graphics_settings(effective)
+	if audio != null:
+		audio.set_snow_level(str(graphics["snow"]))
+	snow.apply_graphics(graphics)
+	map.apply_graphics(graphics, a11y["high_contrast"] == true)
+	camera.set_camera_options(float(camera_data["sensitivity"]), camera_data["inertia"] == true)
+	camera.set_advanced_options(float(camera_data["rotate_speed"]), float(camera_data["zoom_speed"]), camera_data["invert_x"] == true, camera_data["invert_y"] == true)
+	var reduce_motion: bool = a11y["reduce_motion"] == true
+	camera.set_reduce_motion(reduce_motion)
+	camera.set_shake_enabled(gameplay["screen_shake"] == true and not reduce_motion)
+	if _combat_fx != null:
+		_combat_fx.set_particle_quality(str(effective["particles"]))
+	var window := get_window()
+	if window != null:
+		window.content_scale_factor = clampf(float(a11y["ui_scale"]) / 100.0, 0.5, 2.0)
+	Engine.max_fps = int(graphics["fps_limit"])
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if graphics["vsync"] == true else DisplayServer.VSYNC_DISABLED)
+	hud.set_sound_muted(GameSettings.to_bool(data["sound"]["mute"]))
+	hud.set_hotkey_labels(_hotkey_dict(data["keys"]))
+	hud.set_show_tooltips(gameplay["show_tooltips"] == true)
+	hud.set_show_hints(gameplay["show_hints"] == true)
 	for enemy in get_active_enemies():
-		enemy.set_always_show_health_bar(_show_all_hp())
+		enemy.set_always_show_health_bar(gameplay["show_all_hp"] == true)
 	_refresh_build_state()
 
 
+func get_texture_materials_updated() -> int:
+	return _texture_materials_updated
+
+
+func _on_settings_changed() -> void:
+	_apply_runtime(settings.data)
+
+
 func open_settings() -> void:
-	if settings_panel.is_open():
+	if settings_panel.is_open() or _display_confirm.is_open():
 		return
 	if mode == Mode.PLAYING:
 		_paused_for_settings = true
 		hud.set_help_visible(false)
+		_reset_pointer_state()
 	else:
 		_paused_for_settings = false
 	settings_panel.open(settings, mode == Mode.MENU, mode == Mode.PLAYING)
+	if audio != null:
+		audio.play("ui_settings_open")
 	_update_time_scale()
 
 
+## Live-Vorschau aus dem Einstellungsfenster: Entwurf sofort anwenden, nicht speichern.
+func _on_settings_preview(draft: Dictionary) -> void:
+	if not settings_panel.is_open():
+		return
+	_apply_runtime(GameSettings.sanitize(draft))
+
+
 func _on_settings_applied(next: Dictionary) -> void:
+	var clean := GameSettings.sanitize(next)
+	var previous_graphics: Dictionary = settings.data["graphics"]
+	var next_graphics: Dictionary = clean["graphics"]
+	var display_changed := str(previous_graphics["resolution"]) != str(next_graphics["resolution"]) or str(previous_graphics["display_mode"]) != str(next_graphics["display_mode"])
 	settings_panel.close()
+	if audio != null:
+		audio.play("ui_confirm")
 	_paused_for_settings = false
-	settings.apply(next)
+	if display_changed:
+		# Anzeige vorübergehend aktivieren und erst nach Bestätigung dauerhaft speichern.
+		_pending_display = {"previous": settings.data.duplicate(true), "next": clean.duplicate(true)}
+		settings.data = clean
+		settings.apply_current()
+		_update_time_scale()
+		var size := GameSettings.resolution_size(str(next_graphics["resolution"]))
+		var mode_label := str(next_graphics["display_mode"])
+		if mode_label == "full":
+			mode_label = "Vollbild"
+		elif mode_label == "borderless":
+			mode_label = "Randloses Fenster"
+		else:
+			mode_label = "Fenster"
+		_display_confirm.open("Auflösung %d × %d, Modus %s. Behalten?" % [size.x, size.y, mode_label])
+		return
+	settings.apply(clean)
 	if mode == Mode.PLAYING:
 		hud.toast("Einstellungen übernommen.")
 	_update_time_scale()
 
 
+## Bestätigung der Anzeigeänderung: dauerhaft speichern.
+func _confirm_display_change() -> void:
+	if _pending_display.is_empty():
+		return
+	_pending_display.clear()
+	settings.save_to_disk()
+	if mode == Mode.PLAYING:
+		hud.toast("Einstellungen übernommen.")
+
+
+## Keine Bestätigung (Zurück oder Zeitablauf): vorherige Anzeige wiederherstellen.
+func _revert_display_change() -> void:
+	if _pending_display.is_empty():
+		return
+	var previous: Dictionary = _pending_display["previous"]
+	_pending_display.clear()
+	settings.data = GameSettings.sanitize(previous)
+	settings.apply_current()
+	if mode == Mode.PLAYING:
+		hud.toast("Anzeige nicht bestätigt – vorherige Einstellungen wiederhergestellt.")
+	_update_time_scale()
+
+
+func has_pending_display_change() -> bool:
+	return not _pending_display.is_empty()
+
+
+func get_display_confirm() -> DisplayConfirmDialog:
+	return _display_confirm
+
+
 func _on_settings_cancelled() -> void:
 	settings_panel.close()
+	if audio != null:
+		audio.play("ui_back")
 	settings.apply_sound_preview(settings.data["sound"])
-	hud.set_sound_muted(settings.is_muted())
+	_apply_runtime(settings.data)
 	_paused_for_settings = false
 	_update_time_scale()
 
@@ -424,8 +627,11 @@ func open_pause_menu() -> void:
 	if pause_menu.is_open() or settings_panel.is_open() or guide_panel.is_open():
 		return
 	_paused_for_menu = true
+	_reset_pointer_state()
 	hud.set_help_visible(false)
 	pause_menu.open()
+	if audio != null:
+		audio.play("ui_pause")
 	_update_time_scale()
 
 
@@ -436,6 +642,8 @@ func close_pause_menu() -> void:
 		return
 	_paused_for_menu = false
 	pause_menu.close()
+	if audio != null:
+		audio.play("ui_resume")
 	_update_time_scale()
 
 
@@ -457,6 +665,8 @@ func open_guide_from_menu() -> void:
 	if settings_panel.is_open() or guide_panel.is_open():
 		return
 	guide_panel.open("Hauptmenü", settings.data["keys"])
+	if audio != null:
+		audio.play("ui_open")
 
 
 ## Öffnet das Handbuch aus der laufenden Schlacht (optional aus dem Pausenmenü).
@@ -465,12 +675,15 @@ func open_guide(_from_menu: bool = false, from_pause: bool = false) -> void:
 		return
 	if mode != Mode.PLAYING or _game_over:
 		return
+	_reset_pointer_state()
 	if not from_pause:
 		_paused_for_guide = true
 		if pause_menu != null and pause_menu.is_open():
 			pause_menu.close()
 	hud.set_help_visible(false)
 	guide_panel.open("Pausenmenü" if from_pause else "Laufende Schlacht · pausiert", settings.data["keys"])
+	if audio != null:
+		audio.play("ui_open")
 	_update_time_scale()
 
 
@@ -479,6 +692,8 @@ func is_guide_open() -> bool:
 
 
 func _on_guide_closed() -> void:
+	if audio != null:
+		audio.play("ui_close")
 	if _paused_for_guide:
 		_paused_for_guide = false
 		_update_time_scale()
@@ -510,6 +725,8 @@ func _notification(what: int) -> void:
 		_on_focus_lost()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
 		_on_focus_gained()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_on_quit_pressed()
 
 
 func _on_focus_lost() -> void:
@@ -561,6 +778,8 @@ func _on_autostart_toggled(enabled: bool) -> void:
 	_autostart = enabled
 	if enabled:
 		_auto_timer = GameData.AUTOSTART_DELAY
+		if audio != null:
+			audio.play("event_autostart")
 		hud.toast("Autostart ein: nächste Welle beginnt nach 2.5 s.")
 	else:
 		_auto_timer = 0.0
@@ -585,6 +804,7 @@ func _process(delta: float) -> void:
 		return
 	if _auto_paused:
 		return
+	_update_audio_loops()
 	if _autostart and not wave_manager.is_wave_active() and wave_manager.has_more_waves():
 		_auto_timer = maxf(0.0, _auto_timer - delta)
 		if _auto_timer <= 0.0:
@@ -745,8 +965,12 @@ func _handle_escape() -> void:
 		if _placement_preview != null:
 			_placement_preview.hide_preview()
 		_refresh_build_state()
+		if audio != null:
+			audio.play("ui_back")
 	elif _selected_tower != null:
 		set_selected_tower(null)
+		if audio != null:
+			audio.play("ui_back")
 	elif hud.is_help_visible():
 		hud.set_help_visible(false)
 	else:
@@ -790,6 +1014,7 @@ func _handle_world_click(screen_position: Vector2) -> void:
 		var point = _ground_point(screen_position)
 		if point == null:
 			hud.toast(MSG_NO_SPACE)
+			AudioManager.play_ui("ui_error")
 			return
 		place_tower_at(point, _build_type)
 		update_placement_preview(screen_position)
@@ -916,8 +1141,11 @@ func set_selected_tower(tower: Tower) -> void:
 	if _selected_tower != null and is_instance_valid(_selected_tower) and _selected_tower != tower:
 		_selected_tower.set_selected(false)
 	if tower != null and is_instance_valid(tower):
+		var newly_selected := _selected_tower != tower
 		_selected_tower = tower
 		_selected_tower.set_selected(true)
+		if newly_selected and audio != null:
+			audio.play("ui_select")
 	else:
 		_selected_tower = null
 	_refresh_tower_dock()
@@ -950,6 +1178,7 @@ func _on_build_type_requested(type: String) -> void:
 		set_selected_tower(null)
 		if economy.resources < int(def["cost"]):
 			hud.toast("Nicht genug Credits für %s." % str(def["name"]))
+			AudioManager.play_ui("ui_error")
 	_refresh_build_state()
 
 
@@ -961,14 +1190,17 @@ func place_tower_at(point: Vector2, type: String) -> bool:
 		return false
 	if type.is_empty() or not _available_tower_types.has(type) or GameData.tower(type).is_empty():
 		hud.toast("Dieser Turmtyp ist nicht verfügbar.")
+		AudioManager.play_ui("ui_error")
 		return false
 	if not can_place_at(point):
 		hud.toast(MSG_NO_SPACE)
+		AudioManager.play_ui("ui_error")
 		return false
 	var def: Dictionary = GameData.tower(type)
 	var cost := int(def["cost"])
 	if not economy.spend(cost):
 		hud.toast("Nicht genug Credits für %s." % str(def["name"]))
+		AudioManager.play_ui("ui_error")
 		return false
 	var tower := TOWER_SCENE.instantiate() as Tower
 	tower.configure(type)
@@ -980,6 +1212,14 @@ func place_tower_at(point: Vector2, type: String) -> bool:
 	_set_selected_tower_quiet(null)
 	if economy.resources < cost:
 		_build_type = ""
+	if audio != null:
+		var tpos := Vector3(point.x, 0.0, point.y)
+		audio.play("event_build_tower", tpos)
+		if type == "ahsoka" or type == "anakin":
+			var sabre_pos := tpos + Vector3(0.0, 1.6, 0.0)
+			var is_ahsoka := type == "ahsoka"
+			audio.acquire_loop("tower_%d" % tower.get_instance_id(), "sabre_hum_ahsoka" if is_ahsoka else "sabre_hum_anakin", sabre_pos)
+			audio.play("sabre_ignite_ahsoka" if is_ahsoka else "sabre_ignite_anakin", sabre_pos)
 	_refresh_build_state()
 	return true
 
@@ -992,10 +1232,12 @@ func _on_upgrade_pressed() -> void:
 	var up: Dictionary = tower.get_upgrade_info()
 	if up.is_empty():
 		hud.toast("Maximale Stufe erreicht.")
+		AudioManager.play_ui("ui_error")
 		return
 	var cost := int(up["cost"])
 	if economy.resources < cost or not economy.spend(cost):
 		hud.toast("Nicht genug Credits für %s." % str(up["name"]))
+		AudioManager.play_ui("ui_error")
 		return
 	if not tower.upgrade():
 		economy.earn(cost)
@@ -1003,6 +1245,15 @@ func _on_upgrade_pressed() -> void:
 	tower.spent += cost
 	hud.toast("%s – Stufe %d erreicht!" % [str(up["name"]), tower.get_level()])
 	_refresh_tower_dock()
+	if audio != null:
+		var tpos := tower.global_position
+		audio.play("event_tower_upgrade", tpos)
+		var utype := tower.get_type()
+		if utype == "ahsoka" or utype == "anakin":
+			var sabre_pos := tpos + Vector3(0.0, 1.6, 0.0)
+			var is_ahsoka := utype == "ahsoka"
+			audio.update_loop("tower_%d" % tower.get_instance_id(), sabre_pos, 1.0 + 0.05 * float(tower.get_level() - 1))
+			audio.play("sabre_ignite_ahsoka" if is_ahsoka else "sabre_ignite_anakin", sabre_pos)
 
 
 ## Verkauft den ausgewählten Turm und erstattet 60 % der ausgegebenen Credits.
@@ -1011,9 +1262,18 @@ func _on_sell_pressed() -> void:
 		return
 	var tower := _selected_tower
 	var refund := tower.get_sell_value()
+	var sold_pos := tower.global_position
+	var sold_type := tower.get_type()
+	var sold_id := tower.get_instance_id()
 	set_selected_tower(null)
 	towers_root.remove_child(tower)
 	tower.queue_free()
+	if audio != null:
+		if sold_type == "ahsoka" or sold_type == "anakin":
+			audio.release_loop("tower_%d" % sold_id)
+			var sold_sabre := sold_pos + Vector3(0.0, 1.6, 0.0)
+			audio.play("sabre_retract_ahsoka" if sold_type == "ahsoka" else "sabre_retract_anakin", sold_sabre)
+		audio.play("event_tower_sell", sold_pos)
 	economy.earn(refund)
 	hud.toast("Turm verkauft: +%d Credits" % refund)
 	_refresh_tower_dock()
@@ -1028,6 +1288,8 @@ func _on_sound_pressed() -> void:
 	var muted := not settings.is_muted()
 	settings.data["sound"]["mute"] = muted
 	settings.apply(settings.data)
+	if audio != null and not muted:
+		audio.play("ui_toggle")
 	hud.toast("Ton aus." if muted else "Ton ein.")
 
 
@@ -1175,6 +1437,17 @@ func spawn_enemy(type: String, wave_number: int = 1, health_multiplier: float = 
 	enemy.activate(hp_scale, speed_multiplier)
 	if enemy.is_boss():
 		_show_boss_bar(enemy)
+	if audio != null:
+		var etype := enemy.get_type()
+		if etype == "atSt" or etype == "atAt":
+			var loop_key := "enemy_%d" % enemy.get_instance_id()
+			var loop_event := "enemy_motor_atst" if etype == "atSt" else "enemy_motor_atat"
+			_enemy_loops[loop_key] = loop_event
+			audio.acquire_loop(loop_key, loop_event, enemy.global_position)
+		if enemy.is_boss():
+			_boss_health_stage[enemy.get_instance_id()] = 4
+			audio.play("event_boss_appear")
+			_update_music_state()
 	_update_wave_progress()
 	return enemy
 
@@ -1194,6 +1467,9 @@ func get_enemy_pool_active_count() -> int:
 func _on_resources_changed(value: int) -> void:
 	hud.set_resources(value)
 	_refresh_build_state()
+	if _last_resources_audio >= 0 and audio != null and value != _last_resources_audio:
+		audio.play("ui_credits_gain" if value > _last_resources_audio else "ui_credits_spend")
+	_last_resources_audio = value
 
 
 func _on_lives_changed(value: int) -> void:
@@ -1210,6 +1486,9 @@ func _on_wave_started(wave: int, _enemy_count: int) -> void:
 	if not label.is_empty():
 		hud.toast("Welle %d: %s" % [wave, label])
 	_update_wave_progress()
+	if audio != null:
+		audio.play("event_wave_start")
+		_update_music_state()
 
 
 func _on_enemy_spawn_requested(_wave: int, health_multiplier: float, speed_multiplier: float) -> void:
@@ -1232,6 +1511,9 @@ func _on_wave_completed(wave: int) -> void:
 	if wave_manager.uses_definitions() and wave >= wave_manager.total_waves():
 		_finish_battle(true)
 		return
+	if audio != null:
+		audio.play("event_wave_clear")
+		_update_music_state()
 	var next_wave := wave + 1
 	hud.set_wave(wave, GameData.total_waves())
 	hud.set_wave_ready(next_wave, wave_manager.enemy_count_for_wave(next_wave), wave_manager.get_wave_label(next_wave), GameData.wave_start_bonus(next_wave))
@@ -1253,10 +1535,18 @@ func _on_tower_fired(origin: Vector3, target: Enemy, damage: float, tower: Tower
 		var offset := target.global_position - tower.global_position
 		offset.y = 0.0
 		if offset.length() <= float(st.get("melee_range", 0.0)):
+			if audio != null:
+				if type == "ahsoka":
+					audio.play("sabre_swing_ahsoka", origin)
+				else:
+					# Anakin holt weiter aus: der Hieb setzt kurz nach dem Angriffsstart ein.
+					audio.play_delayed("sabre_swing_anakin", origin, 80)
 			_resolve_sabre_melee(tower, target, st)
 			return
 		if kind != "sabre":
 			return
+		if audio != null:
+			audio.play("sabre_throw_ahsoka" if type == "ahsoka" else "sabre_throw_anakin", origin)
 		var speed := float(st.get("projectile_speed", projectile_pool.projectile_speed))
 		var aim := Combat.artillery_aim(tower.global_position, target, speed)
 		var throw_options := {
@@ -1272,6 +1562,14 @@ func _on_tower_fired(origin: Vector3, target: Enemy, damage: float, tower: Tower
 		}
 		projectile_pool.fire_typed(origin, target, damage, throw_options)
 		return
+	if audio != null:
+		if kind == "ion":
+			audio.play("ion_shot", origin)
+			if type == "clone_heavy":
+				# Schwerer Klon: Ionenschuss plus wuchtige Entladung als eigene Klangsignatur.
+				audio.play("blaster_heavy_shot", origin, {"volume_db": -4.0, "pitch": 1.08})
+		else:
+			audio.play("blaster_shot", origin)
 	var options := {"kind": kind, "level": tower.get_level(), "tower": tower}
 	if st.has("projectile_speed"):
 		options["speed"] = float(st["projectile_speed"])
@@ -1294,7 +1592,10 @@ func _resolve_sabre_melee(tower: Tower, target: Enemy, st: Dictionary) -> void:
 	var pierce := clampf(float(st.get("armor_pierce", 0.0)), 0.0, 1.0)
 	var applied := GameData.hit_damage(tower.damage, target.get_armor() * (1.0 - pierce))
 	target.take_damage(applied)
-	_combat_fx.play_hit(_combat_impact_point(target), false, 1.25, _sabre_color_for(tower.get_type()))
+	var impact := _combat_impact_point(target)
+	_combat_fx.play_hit(impact, false, 1.25, _sabre_color_for(tower.get_type()))
+	if audio != null:
+		audio.play("hit_sabre", impact)
 	if not target.is_alive():
 		_credit_kill(tower, 1)
 
@@ -1303,8 +1604,25 @@ func _resolve_sabre_melee(tower: Tower, target: Enemy, st: Dictionary) -> void:
 func _on_projectile_hit(projectile: Projectile, target: Enemy, _damage: float) -> void:
 	if _game_over or target == null or not is_instance_valid(target):
 		return
-	var ion := projectile.get_kind() == "ion"
-	_combat_fx.play_hit(_combat_impact_point(target), ion, 1.3 if ion else 1.0)
+	var kind := projectile.get_kind()
+	var ion := kind == "ion"
+	var impact := _combat_impact_point(target)
+	_combat_fx.play_hit(impact, ion, 1.3 if ion else 1.0)
+	if audio != null:
+		if kind == "sabre":
+			audio.play("hit_sabre", impact)
+		elif ion:
+			audio.play("hit_ion", impact)
+		else:
+			match target.get_type():
+				"atSt":
+					audio.play("hit_blaster_atst", impact)
+				"atAt":
+					audio.play("hit_blaster_atat", impact)
+				_:
+					audio.play("hit_blaster_trooper", impact)
+	if _show_damage_numbers():
+		_combat_fx.play_damage_number(target.global_position + Vector3(0.0, target.health_bar_height * 0.85 + 0.25, 0.0), _damage, Color(0.55, 0.85, 1.0) if ion else Color(1.0, 0.97, 0.9))
 	if not target.is_alive():
 		_credit_kill(projectile.get_tower(), 1)
 
@@ -1321,12 +1639,20 @@ func _on_projectile_exploded(projectile: Projectile, position: Vector3) -> void:
 	for enemy in hits:
 		var applied := GameData.hit_damage(projectile.get_damage(), enemy.get_armor() * armor_factor)
 		enemy.take_damage(applied)
+		if _show_damage_numbers():
+			_combat_fx.play_damage_number(enemy.global_position + Vector3(0.0, enemy.health_bar_height * 0.85 + 0.25, 0.0), applied, Color(1.0, 0.82, 0.45) if not projectile.is_sabre() else projectile.get_sabre_color().lightened(0.35), true)
 		if not enemy.is_alive():
 			kills += 1
 	if projectile.is_sabre():
 		_combat_fx.play_sabre_explosion(position, maxf(splash, 0.8), projectile.get_sabre_color())
+		camera.add_shake(0.05, 0.2)
+		if audio != null:
+			audio.play("explosion_sabre", position)
 	else:
 		_combat_fx.play_artillery_explosion(position, maxf(splash, 0.8))
+		camera.add_shake(0.07, 0.22)
+		if audio != null:
+			audio.play("explosion_artillery", position)
 	if kills > 0:
 		_credit_kill(projectile.get_tower(), kills)
 
@@ -1346,8 +1672,26 @@ func _credit_kill(tower: Tower, count: int) -> void:
 func _on_enemy_died(enemy: Enemy) -> void:
 	# Belohnung und Todeseffekte genau einmal (died feuert einmal je Gegner).
 	economy.earn(enemy.reward)
+	var death_pos := enemy.global_position
+	var death_type := enemy.get_type()
+	var was_boss := enemy.is_boss()
+	if audio != null:
+		_release_enemy_loop(enemy)
+		match death_type:
+			"atSt":
+				audio.play("explosion_atst", death_pos)
+				audio.play_delayed("enemy_death_atst", death_pos, 110)
+			"atAt":
+				# Mehrstufige AT-AT-Explosion (3 s), synchron zu den CombatFX-Sekundärexplosionen.
+				audio.play("enemy_death_atat", death_pos)
+			_:
+				audio.play("explosion_trooper", death_pos)
+				audio.play_delayed("enemy_death_trooper", death_pos, 60, {"volume_db": -3.0})
 	if enemy.is_boss():
 		hud.hide_boss_bar()
+		camera.add_shake(0.30, 0.55)
+	elif enemy.get_type() == "atSt":
+		camera.add_shake(0.06, 0.24)
 	_combat_fx.play_death(enemy)
 	# Belohnungstext knapp über dem Modell (nicht über der Boss-Leiste), steigt dann auf.
 	_combat_fx.play_reward(enemy.global_position + Vector3(0.0, enemy.health_bar_height * 0.55 + 0.35, 0.0), "+%d" % enemy.reward)
@@ -1356,6 +1700,10 @@ func _on_enemy_died(enemy: Enemy) -> void:
 		_enemy_pool.release(enemy)
 	wave_manager.notify_enemy_resolved()
 	_update_wave_progress()
+	if was_boss:
+		_boss_health_stage.erase(enemy.get_instance_id())
+		if not _game_over:
+			_update_music_state()
 
 
 func _on_enemy_death_finished(enemy: Enemy) -> void:
@@ -1364,8 +1712,18 @@ func _on_enemy_death_finished(enemy: Enemy) -> void:
 
 func _on_enemy_health_changed(enemy: Enemy, health: float, max_health: float) -> void:
 	if enemy.is_boss() and enemy.is_alive():
+		var ratio := clampf(health / maxf(max_health, 1.0), 0.0, 1.0)
 		var title := "%s  ·  %d / %d" % [enemy.display_name, int(ceil(health)), int(round(max_health))]
-		hud.update_boss_bar(title, clampf(health / maxf(max_health, 1.0), 0.0, 1.0))
+		hud.update_boss_bar(title, ratio)
+		var boss_id := enemy.get_instance_id()
+		if audio != null and _boss_health_stage.has(boss_id):
+			# Neue Schadensstufe unter 75 %, 50 % oder 25 %: markanter Boss-Treffer-Stinger.
+			var stage := clampi(int(ceil(ratio * 4.0)), 0, 4)
+			var prev := int(_boss_health_stage.get(boss_id, 4))
+			if stage < prev:
+				_boss_health_stage[boss_id] = stage
+				if stage >= 1 and stage <= 3:
+					audio.play("event_boss_damage")
 
 
 func _show_boss_bar(enemy: Enemy) -> void:
@@ -1375,6 +1733,12 @@ func _show_boss_bar(enemy: Enemy) -> void:
 
 func _on_enemy_reached_goal(enemy: Enemy) -> void:
 	var damage := enemy.damage_to_base
+	camera.add_shake(0.16, 0.3)
+	var goal_boss := enemy.is_boss()
+	if audio != null:
+		_release_enemy_loop(enemy)
+		_boss_health_stage.erase(enemy.get_instance_id())
+		audio.play("event_base_breach")
 	if enemy.is_boss():
 		hud.hide_boss_bar()
 	_enemy_pool.release(enemy)
@@ -1382,6 +1746,8 @@ func _on_enemy_reached_goal(enemy: Enemy) -> void:
 	if not _game_over:
 		wave_manager.notify_enemy_resolved()
 		_update_wave_progress()
+		if goal_boss:
+			_update_music_state()
 
 
 func _on_depleted() -> void:
@@ -1398,6 +1764,13 @@ func _finish_battle(victory: bool) -> void:
 	_build_type = ""
 	if _placement_preview != null:
 		_placement_preview.hide_preview()
+	if audio != null:
+		audio.play("event_victory" if victory else "event_defeat")
+		audio.play_music("victory" if victory else "defeat")
+		if not victory:
+			audio.release_loops_with_prefix("enemy_")
+			audio.release_loops_with_prefix("tower_")
+			_enemy_loops.clear()
 	if not victory:
 		wave_manager.abort()
 		_release_all_enemies()
@@ -1419,9 +1792,70 @@ func _release_all_enemies() -> void:
 	for node in _enemy_pool.active_nodes():
 		var enemy := node as Enemy
 		if enemy != null:
+			_release_enemy_loop(enemy)
 			enemy.deactivate()
 		_enemy_pool.release(node)
 	hud.hide_boss_bar()
+
+
+## Gibt die Motor-Schleife eines Gegners frei (Tod, Basisdurchbruch, Reset).
+func _release_enemy_loop(enemy: Enemy) -> void:
+	var key := "enemy_%d" % enemy.get_instance_id()
+	if _enemy_loops.has(key):
+		if audio != null:
+			audio.release_loop(key)
+		_enemy_loops.erase(key)
+
+
+## Aktualisiert räumliche Schleifen (Jedi-Brummen, Gegnermotoren) und die
+## kamerabhängige Windmischung. Läuft nur im laufenden Spiel (nicht in Menüs).
+func _update_audio_loops() -> void:
+	if audio == null:
+		return
+	audio.update_camera(camera.global_position)
+	for node in _enemy_pool.active_nodes():
+		var enemy := node as Enemy
+		if enemy == null or not enemy.is_alive():
+			continue
+		var key := "enemy_%d" % enemy.get_instance_id()
+		if _enemy_loops.has(key):
+			var ratio := enemy.get_current_speed() / maxf(enemy.move_speed, 0.01)
+			audio.update_loop(key, enemy.global_position, clampf(0.85 + 0.15 * ratio, 0.6, 1.15))
+	for child in towers_root.get_children():
+		var tower := child as Tower
+		if tower == null:
+			continue
+		var ttype := tower.get_type()
+		if ttype == "ahsoka" or ttype == "anakin":
+			var tkey := "tower_%d" % tower.get_instance_id()
+			if audio.has_loop(tkey):
+				audio.update_loop(tkey, tower.global_position + Vector3(0.0, 1.6, 0.0), 1.0 + 0.05 * float(tower.get_level() - 1))
+
+
+func _has_active_boss() -> bool:
+	for node in _enemy_pool.active_nodes():
+		var enemy := node as Enemy
+		if enemy != null and enemy.is_alive() and enemy.is_boss():
+			return true
+	return false
+
+
+## Wählt die Musik passend zur Spielsituation: Menü/Kampagne, ruhig, Kampf, Boss.
+## Boss > laufende Welle (Kampf) > ruhig. Sieg/Niederlage setzt _finish_battle.
+func _update_music_state() -> void:
+	if audio == null:
+		return
+	if mode == Mode.MENU:
+		audio.play_music("campaign" if is_campaign_open() else "menu")
+		return
+	if _game_over:
+		return
+	if _has_active_boss():
+		audio.play_music("boss")
+	elif wave_manager.is_wave_active():
+		audio.play_music("combat")
+	else:
+		audio.play_music("calm")
 
 
 func _stop_towers() -> void:

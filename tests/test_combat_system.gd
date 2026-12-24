@@ -116,6 +116,14 @@ func _map_progress_at(x: float, z: float) -> float:
 
 func _visible_reward_texts() -> Array[String]:
 	var texts: Array[String] = []
+	for text in _all_visible_texts():
+		if text.begins_with("+"):
+			texts.append(text)
+	return texts
+
+
+func _all_visible_texts() -> Array[String]:
+	var texts: Array[String] = []
 	var fx := _game.get_combat_fx()
 	for i in CombatFX.TEXT_POOL_SIZE:
 		var label := fx.get_text_at(i)
@@ -447,6 +455,9 @@ func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 	check_eq(fx.deaths_played, 1)
 	check_eq(fx.get_death_kinds_played(), ["trooper"] as Array[String])
 	check_eq(_visible_reward_texts(), ["+12"] as Array[String])
+	var all_texts := _all_visible_texts()
+	check_eq(all_texts.size(), 4, "drei Schadenszahlen plus eine Belohnung")
+	check(all_texts.has("39!") and all_texts.has("38!") and all_texts.has("37!"), "Schadenszahlen zeigen die angerichtete Höhe")
 	# Der sterbende Truppler bleibt im Radius, darf aber keinen Schaden oder Ruhm mehr erhalten.
 	check(trooper.is_dying())
 	var credits_after := _game.economy.resources

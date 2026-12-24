@@ -190,9 +190,9 @@ func _build_mountain_ring() -> void:
 				var saddle_y := saddle + (saddle + 12.0) * 0.10 * sin(az_diff * 24.0 + float(row) * 1.4)
 				y = lerpf(y, saddle_y, pass_mask * 0.95)
 			row_pts.append(Vector3(px, y, pz))
-			var bright := clampf(0.84 - (y / 95.0) * 0.16 + _drift_noise.get_noise_2d(px * 1.4, pz * 1.4) * 0.20, 0.55, 1.0)
-			var col := Color(0.52, 0.66, 0.86).lerp(Color(0.34, 0.48, 0.74), clampf(0.42 - y / 140.0, 0.0, 0.45))
-			col = col.lerp(Color(0.76, 0.83, 0.92), clampf((y - 18.0) / 52.0, 0.0, 1.0) * bright)
+			var bright := clampf(0.86 - (y / 95.0) * 0.14 + _drift_noise.get_noise_2d(px * 1.4, pz * 1.4) * 0.18, 0.60, 1.0)
+			var col := Color(0.48, 0.62, 0.88).lerp(Color(0.28, 0.42, 0.74), clampf(0.40 - y / 130.0, 0.0, 0.45))
+			col = col.lerp(Color(0.86, 0.92, 0.99), clampf((y - 16.0) / 46.0, 0.0, 1.0) * bright)
 			row_cols.append(col)
 		pts.append(row_pts)
 		cols.append(row_cols)
@@ -234,21 +234,20 @@ func _build_mountain_ring() -> void:
 
 func _build_drifts() -> void:
 	_rng.seed = 77123
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 18
-	sphere.rings = 8
-	# Eigener, heller Schneewerkstoff: weiche Wölbung, Schattenseite leicht angehoben,
-	# damit sich die Verwehungen sanft in den Schnee einfügen.
+	# Low-Poly-Schneewehen als kantige Dünenrücken (Dreiecksprisma mit harten
+	# Facetten) statt weicher Kugeln: passt zum facettierten Terrain.
+	var prism := PrismMesh.new()
+	prism.size = Vector3(2.0, 2.0, 2.0)
+	prism.left_to_right = 0.42
+	# Eigener, heller Schneewerkstoff: klare Farbkacheln, leichtes Eigenglühen.
 	var material := SurfaceLibrary.create("snow", {
-		"base_color": Color(0.74, 0.82, 0.93), "detail_scale": 0.5, "bump_height": 0.03,
+		"base_color": Color(0.74, 0.82, 0.93), "detail_scale": 0.5,
 		"self_light": 0.06, "sparkle": 0.35, "tint_variation": 0.10,
 	})
-	sphere.material = material
+	prism.material = material
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = sphere
+	mm.mesh = prism
 	var transforms: Array[Transform3D] = []
 	var attempts := 0
 	while transforms.size() < 40 and attempts < 900:
@@ -266,7 +265,7 @@ func _build_drifts() -> void:
 		var sx := _rng.randf_range(2.2, 5.0)
 		var sy := _rng.randf_range(0.35, 0.70)
 		var sz := _rng.randf_range(1.2, 2.4)
-		var yaw := _rng.randf_range(-0.55, 0.65)
+		var yaw := _rng.randf_range(-0.55, 0.65) + PI * 0.5
 		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(sx, sy, sz))
 		transforms.append(Transform3D(basis, Vector3(x, y - 0.10, z)))
 	# Ein paar markante Verwehungen weiter draußen auf den Hängen.
@@ -279,7 +278,7 @@ func _build_drifts() -> void:
 		var sx2 := _rng.randf_range(2.4, 3.8)
 		var sy2 := _rng.randf_range(0.45, 0.75)
 		var sz2 := _rng.randf_range(1.3, 2.0)
-		var b := Basis(Vector3.UP, _rng.randf_range(-0.4, 0.5)).scaled(Vector3(sx2, sy2, sz2))
+		var b := Basis(Vector3.UP, _rng.randf_range(-0.4, 0.5) + PI * 0.5).scaled(Vector3(sx2, sy2, sz2))
 		transforms.append(Transform3D(b, Vector3(p.x, height_at(p.x, p.z) - 0.12, p.z)))
 	mm.instance_count = transforms.size()
 	for i in transforms.size():
@@ -295,10 +294,149 @@ func _build_drifts() -> void:
 	add_child(mmi)
 
 
+# --- Eigene Low-Poly-Fels- und Eismodelle ----------------------------------
+
+const ROCK_T := 1.6180339887
+const ROCK_VERTS: Array[Vector3] = [
+	Vector3(-1, ROCK_T, 0), Vector3(1, ROCK_T, 0), Vector3(-1, -ROCK_T, 0), Vector3(1, -ROCK_T, 0),
+	Vector3(0, -1, ROCK_T), Vector3(0, 1, ROCK_T), Vector3(0, -1, -ROCK_T), Vector3(0, 1, -ROCK_T),
+	Vector3(ROCK_T, 0, -1), Vector3(ROCK_T, 0, 1), Vector3(-ROCK_T, 0, -1), Vector3(-ROCK_T, 0, 1),
+]
+const ROCK_FACES: Array[int] = [
+	0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+	1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+	3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+	4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
+]
+
+
+func _rock_hash(p: Vector3) -> float:
+	return fposmod(sin(p.dot(Vector3(127.1, 311.7, 74.7))) * 43758.5453, 1.0)
+
+
+func _rock_point(dir: Vector3, variation: float) -> Vector3:
+	var ph := variation * 2.31
+	var bump := 1.0 + 0.20 * sin(dir.x * 3.4 + ph) * sin(dir.z * 3.1 + ph * 1.6) + 0.15 * sin(dir.y * 4.1 + dir.x * 2.3 + ph * 0.7)
+	bump += 0.08 * sin(dir.z * 6.3 + ph * 2.2)
+	var p := dir * bump
+	p.y = p.y * 0.74 + 0.18
+	p.x *= 1.12
+	p.z *= 1.05
+	if p.y < -0.35:
+		p.y = -0.35
+	return p
+
+
+## Detaillierter Low-Poly-Schneefelsen: Ikosaeder mit 1× Unterteilung (80 harte
+## Dreiecksflächen), unregelmäßig verschoben, mit klaren Gesteinsflächen und
+## Schneekappen auf den oberen Facetten (Grundradius 1, Höhe ca. 1,5).
+func _build_rock_mesh(variation: float) -> ArrayMesh:
+	var st := HothGeometry.begin()
+	# 20 Ikosaeder-Flächen, jede in vier kleinere Facetten geteilt (80 Dreiecke).
+	var rock_dark := Color(0.22, 0.31, 0.46)
+	var rock_mid := Color(0.36, 0.47, 0.63)
+	var rock_light := Color(0.52, 0.64, 0.80)
+	var snow_a := Color(0.74, 0.82, 0.93)
+	var snow_b := Color(0.88, 0.93, 0.99)
+	for f in range(0, ROCK_FACES.size(), 3):
+		var ia := ROCK_FACES[f]
+		var ib := ROCK_FACES[f + 1]
+		var ic := ROCK_FACES[f + 2]
+		var a: Vector3 = ROCK_VERTS[ia].normalized()
+		var b: Vector3 = ROCK_VERTS[ib].normalized()
+		var c: Vector3 = ROCK_VERTS[ic].normalized()
+		var ab := ((a + b) * 0.5).normalized()
+		var bc := ((b + c) * 0.5).normalized()
+		var ca := ((c + a) * 0.5).normalized()
+		var tris: Array = [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]
+		for tri in tris:
+			var da: Vector3 = tri[0]
+			var db: Vector3 = tri[1]
+			var dc: Vector3 = tri[2]
+			var va := _rock_point(da, variation)
+			var vb := _rock_point(db, variation)
+			var vc := _rock_point(dc, variation)
+			var centroid := (va + vb + vc) / 3.0
+			var cross := (vb - va).cross(vc - va)
+			var hval := _rock_hash(centroid * 9.0 + Vector3(variation, 1.3, 4.1))
+			if cross.length_squared() < 0.0000001:
+				continue
+			var n := cross.normalized()
+			if n.dot(centroid) < 0.0:
+				n = -n
+			var col: Color
+			# Klare Schneekappen auf steilen oberen Facetten, klare Gesteinsflächen darunter.
+			if n.y > 0.52 + (hval - 0.5) * 0.20 and centroid.y > 0.25:
+				col = snow_a.lerp(snow_b, hval)
+			else:
+				var rock_t := clampf(hval * 0.62 + maxf(0.0, n.y) * 0.30 + (centroid.y + 0.3) * 0.15, 0.0, 1.0)
+				if rock_t < 0.42:
+					col = rock_dark.lerp(rock_mid, rock_t / 0.42)
+				else:
+					col = rock_mid.lerp(rock_light, (rock_t - 0.42) / 0.58)
+			HothGeometry.add_tri(st, va, vb, vc, col, n)
+	return HothGeometry.commit(st)
+
+
+## Facettierter Eissplitter (Grundradius 1, Höhe 3,5): sieben unregelmäßige
+## Seiten, vier Höhenstufen mit versetzten Kanten und klarer Spitze.
+## Vertex-Alpha = Höhenanteil für das Eis-Shader.
+func _build_ice_shard_mesh() -> ArrayMesh:
+	var st := HothGeometry.begin()
+	var sides := 7
+	var levels_y: Array[float] = [-0.5, 0.72, 1.80, 2.68, 3.5]
+	var radii: Array[float] = [1.0, 0.88, 0.62, 0.36, 0.0]
+	var heights: Array[float] = [0.0, 0.30, 0.56, 0.80, 1.0]
+	var cols: Array[Color] = [
+		Color(0.18, 0.40, 0.78), Color(0.30, 0.56, 0.90), Color(0.46, 0.72, 0.97),
+		Color(0.64, 0.85, 1.0), Color(0.84, 0.94, 1.0),
+	]
+	var rings: Array = []
+	for l in levels_y.size() - 1:
+		var ring: Array[Vector3] = []
+		var twist := float(l) * 0.24
+		for s in sides:
+			var a := 0.35 + TAU * float(s) / float(sides) + twist
+			var rr: float = radii[l] * (1.0 + 0.14 * sin(float(s) * 2.3 + float(l) * 1.7))
+			ring.append(Vector3(cos(a) * rr * 1.08, levels_y[l], sin(a) * rr * 0.92))
+		rings.append(ring)
+	var apex := Vector3(0.20, levels_y[levels_y.size() - 1], 0.05)
+	for l in levels_y.size() - 1:
+		var r0: Array = rings[l]
+		var t0: float = heights[l]
+		var t1: float = heights[l + 1]
+		var k0: Color = cols[l]
+		var k1: Color = cols[l + 1]
+		for s in sides:
+			var s2 := (s + 1) % sides
+			var p00: Vector3 = r0[s]
+			var p01: Vector3 = r0[s2]
+			var outward := Vector3(p00.x + p01.x, 0.25, p00.z + p01.z).normalized()
+			var c00 := Color(k0.r, k0.g, k0.b, t0)
+			var c01 := Color(k0.r, k0.g, k0.b, t0)
+			if l == levels_y.size() - 2:
+				HothGeometry.add_tri_verts(st, [
+					[p00, Vector3.UP, c00, Vector2.ZERO], [p01, Vector3.UP, c01, Vector2.ZERO],
+					[apex, Vector3.UP, Color(k1.r, k1.g, k1.b, t1), Vector2.ZERO]], outward)
+			else:
+				var r1: Array = rings[l + 1]
+				var p10: Vector3 = r1[s]
+				var p11: Vector3 = r1[s2]
+				var c10 := Color(k1.r, k1.g, k1.b, t1)
+				var c11 := Color(k1.r, k1.g, k1.b, t1)
+				HothGeometry.add_tri_verts(st, [
+					[p00, Vector3.UP, c00, Vector2.ZERO], [p01, Vector3.UP, c01, Vector2.ZERO],
+					[p11, Vector3.UP, c11, Vector2.ZERO]], outward)
+				HothGeometry.add_tri_verts(st, [
+					[p00, Vector3.UP, c00, Vector2.ZERO], [p11, Vector3.UP, c11, Vector2.ZERO],
+					[p10, Vector3.UP, c10, Vector2.ZERO]], outward)
+	return HothGeometry.commit(st)
+
+
 func _build_rocks() -> void:
 	_rng.seed = 55101
 	var material := SurfaceLibrary.create("rock")
-	var mesh := HothGeometry.build_rock_mesh(0.37)
+	var mesh := _build_rock_mesh(0.37)
 	mesh.surface_set_material(0, material)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -350,7 +488,7 @@ func _build_ice_clusters() -> void:
 	_rng.seed = 88031
 	var ice_mat := ShaderMaterial.new()
 	ice_mat.shader = preload("res://shaders/hoth_ice.gdshader")
-	var shard := HothGeometry.build_ice_shard_mesh()
+	var shard := _build_ice_shard_mesh()
 	shard.surface_set_material(0, ice_mat)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D

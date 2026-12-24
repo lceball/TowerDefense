@@ -87,6 +87,8 @@ var _dock_hint: Label
 
 # Hinweis, Hilfe, Badges, Boss, Toast
 var _view_hint: PanelContainer
+var _show_hints: bool = true
+var _show_tooltips: bool = true
 var _help_panel: PanelContainer
 var _help_label: RichTextLabel
 var _stats_dock: PanelContainer
@@ -368,9 +370,9 @@ func _refresh_build_tooltips() -> void:
 		var card: Button = _cards[type]
 		var def: Dictionary = GameData.tower(type)
 		if _available_types.has(type):
-			card.tooltip_text = "%s bauen – Taste %s" % [def["name"], GameSettings.key_label(int(_keycaps[type]["keycode"]))]
+			_store_tooltip(card, "%s bauen – Taste %s" % [def["name"], GameSettings.key_label(int(_keycaps[type]["keycode"]))])
 		else:
-			card.tooltip_text = "%s bauen – nicht verfügbar" % def["name"]
+			_store_tooltip(card, "%s bauen – nicht verfügbar" % def["name"])
 
 
 func set_hotkey_labels(labels: Dictionary) -> void:
@@ -410,7 +412,7 @@ func is_toast_visible() -> bool:
 func show_tower_idle() -> void:
 	_tower_info.text = TOWER_IDLE_TEXT
 	_tower_info.add_theme_color_override("default_color", UIStyle.MUTED)
-	_tower_hint.visible = true
+	_tower_hint.visible = _show_hints
 	_upgrade_button.text = "Upgrade"
 	_sell_button.text = "Verkaufen"
 	_set_tower_button_enabled(_upgrade_button, false)
@@ -464,8 +466,52 @@ func _layout_pause_badge() -> void:
 
 
 func set_help_visible(show_help: bool) -> void:
-	_help_panel.visible = show_help
-	_apply_icon_button_style(_help_button, "?", 14, true, show_help)
+	_help_panel.visible = show_help and _show_hints
+	_apply_icon_button_style(_help_button, "?", 14, true, _help_panel.visible)
+
+
+## Einstellung „Hinweise anzeigen“: blendet Hilfstexte (Bauhinweis, Sicht-Hinweis) aus.
+func set_show_hints(enabled: bool) -> void:
+	_show_hints = enabled
+	if _view_hint != null:
+		_view_hint.visible = enabled
+	if _dock_hint != null:
+		_dock_hint.visible = enabled
+	if _tower_hint != null:
+		_tower_hint.visible = enabled
+	if not enabled and _help_panel != null and _help_panel.visible:
+		set_help_visible(false)
+
+
+func are_hints_shown() -> bool:
+	return _show_hints
+
+
+## Einstellung „Tooltips anzeigen“: sichert und entfernt alle Tooltip-Texte im HUD.
+func set_show_tooltips(enabled: bool) -> void:
+	_show_tooltips = enabled
+	_apply_tooltips_recursive(self, enabled)
+
+
+func are_tooltips_shown() -> bool:
+	return _show_tooltips
+
+
+func _apply_tooltips_recursive(node: Node, enabled: bool) -> void:
+	if node is Control:
+		var control := node as Control
+		if control.has_meta("_eb_tooltip"):
+			control.tooltip_text = str(control.get_meta("_eb_tooltip")) if enabled else ""
+		elif not enabled and not control.tooltip_text.is_empty():
+			control.set_meta("_eb_tooltip", control.tooltip_text)
+			control.tooltip_text = ""
+	for child in node.get_children():
+		_apply_tooltips_recursive(child, enabled)
+
+
+func _store_tooltip(control: Control, text: String) -> void:
+	control.set_meta("_eb_tooltip", text)
+	control.tooltip_text = text if _show_tooltips else ""
 
 
 func toggle_help() -> void:
@@ -827,10 +873,10 @@ func _add_icon_button(row: HBoxContainer, id: String, glyph: String, tooltip: St
 	var button := Button.new()
 	button.name = "Icon_" + id
 	button.text = glyph
-	button.tooltip_text = tooltip
+	_store_tooltip(button, tooltip)
 	button.custom_minimum_size = Vector2(30, 30)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.focus_mode = Control.FOCUS_ALL
+	button.focus_mode = Control.FOCUS_NONE
 	row.add_child(button)
 	_icon_buttons[id] = button
 	_apply_icon_button_style(button, glyph, font_size, body_font, false)
@@ -921,7 +967,7 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 	_wave_button.text = "Welle 1 starten"
 	_wave_button.custom_minimum_size = Vector2(0, 44)
 	_wave_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_wave_button.focus_mode = Control.FOCUS_ALL
+	_wave_button.focus_mode = Control.FOCUS_NONE
 	UIStyle.apply_button(_wave_button,
 		UIStyle.padded(UIStyle.wave_button_box(), 12, 11, 12, 11),
 		UIStyle.padded(UIStyle.wave_button_box(true), 12, 11, 12, 11),
@@ -976,8 +1022,8 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 		button.text = "%d×" % speed
 		button.custom_minimum_size = Vector2(36, 28)
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		button.focus_mode = Control.FOCUS_ALL
-		button.tooltip_text = "Normale Geschwindigkeit" if speed == 1 else "%d-fache Geschwindigkeit" % speed
+		button.focus_mode = Control.FOCUS_NONE
+		_store_tooltip(button, "Normale Geschwindigkeit" if speed == 1 else "%d-fache Geschwindigkeit" % speed)
 		button.pressed.connect(func() -> void: speed_selected.emit(speed))
 		speed_row.add_child(button)
 		_speed_buttons[speed] = button
@@ -992,8 +1038,8 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 	_autostart_button.name = "AutostartButton"
 	_autostart_button.custom_minimum_size = Vector2(0, 32)
 	_autostart_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_autostart_button.tooltip_text = "Nächste Welle nach kurzer Pause automatisch starten (A)"
-	_autostart_button.focus_mode = Control.FOCUS_ALL
+	_store_tooltip(_autostart_button, "Nächste Welle nach kurzer Pause automatisch starten (A)")
+	_autostart_button.focus_mode = Control.FOCUS_NONE
 	_autostart_button.pressed.connect(func() -> void: autostart_toggled.emit(not _autostart))
 	auto_margin.add_child(_autostart_button)
 	UIStyle.attach_motion(_autostart_button, 1.015, 0.98)
@@ -1098,10 +1144,14 @@ func _build_tower_dock(parent: VBoxContainer) -> void:
 	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	buttons_margin.add_child(buttons)
 	_upgrade_button = _make_big_button("Upgrade", "upgrade", 13, 9.0)
+	# Klickgesteuerte HUD-Knöpfe nehmen keinen Tastaturfokus an, damit Leertaste
+	# (Hotkey „Welle starten“) nicht den zuletzt geklickten Knopf erneut auslöst.
+	_upgrade_button.focus_mode = Control.FOCUS_NONE
 	_upgrade_button.pressed.connect(func() -> void: upgrade_pressed.emit())
 	UIStyle.attach_motion(_upgrade_button, 1.015, 0.98)
 	buttons.add_child(_upgrade_button)
 	_sell_button = _make_big_button("Verkaufen", "danger", 13, 9.0)
+	_sell_button.focus_mode = Control.FOCUS_NONE
 	_sell_button.pressed.connect(func() -> void: sell_pressed.emit())
 	UIStyle.attach_motion(_sell_button, 1.015, 0.98)
 	buttons.add_child(_sell_button)
@@ -1163,7 +1213,7 @@ func _make_build_card(type: String) -> Button:
 	var card := Button.new()
 	card.name = "Card_" + type
 	card.custom_minimum_size = Vector2(CARD_WIDTH, CARD_HEIGHT)
-	card.focus_mode = Control.FOCUS_ALL
+	card.focus_mode = Control.FOCUS_NONE
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	card.clip_contents = true
 	UIStyle.apply_button(card, UIStyle.card_box(tint), UIStyle.card_hover_box(), UIStyle.card_hover_box(), UIStyle.card_box(tint), UIStyle.TEXT, 13, 400, false, null, null, null, 10.0)

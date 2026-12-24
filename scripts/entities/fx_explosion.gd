@@ -17,6 +17,8 @@ var _outer_factor: float = 0.85
 var _inner_factor: float = 0.45
 var _ring_factor: float = 1.45
 var _smoke_gravity_y: float = 0.7
+## Partikelqualität (nur Optik): skaliert die Mengen von Funken, Glut, Rauch und Trümmern.
+var _particle_scale: float = 1.0
 
 var _core_outer: MeshInstance3D = null
 var _core_inner: MeshInstance3D = null
@@ -167,6 +169,11 @@ func _make_particles(node_name: String, mesh: Mesh, lifetime: float, explosivene
 	return p
 
 
+## Setzt den Partikel-Faktor (0.4 … 1.25) aus der Einstellung „Partikelqualität“.
+func set_particle_scale(factor: float) -> void:
+	_particle_scale = clampf(factor, 0.1, 2.0)
+
+
 ## Startet die Explosion an pos (Bodenpunkt). body_y = Höhe des Feuerballs über dem Boden.
 func play(pos: Vector3, radius: float, color: Color, kind: String = "artillery", duration: float = 0.4, body_y: float = 0.7) -> void:
 	if is_inside_tree():
@@ -270,7 +277,7 @@ func _configure_kind(kind: String) -> void:
 		_:
 			pass
 	# Artillerie: Explosion entspricht dem Flächenschadenradius (Original: r = splash).
-	_sparks.amount = sparks
+	_sparks.amount = maxi(1, int(round(float(sparks) * _particle_scale)))
 	_sparks.lifetime = spark_life
 	_sparks.initial_velocity_min = spark_min * size_k
 	_sparks.initial_velocity_max = spark_max * size_k
@@ -279,7 +286,7 @@ func _configure_kind(kind: String) -> void:
 	_sparks.emission_sphere_radius = _radius * 0.26
 	_sparks.position = Vector3(0.0, _body_y, 0.0)
 
-	_embers.amount = embers
+	_embers.amount = maxi(1, int(round(float(embers) * _particle_scale)))
 	_embers.lifetime = 0.9 + 0.45 * size_k
 	_embers.scale_amount_min = 0.07 * size_k
 	_embers.scale_amount_max = 0.20 * size_k
@@ -288,7 +295,7 @@ func _configure_kind(kind: String) -> void:
 	_embers.emission_sphere_radius = maxf(_radius * 0.35, 0.4)
 	_embers.position = Vector3(0.0, _body_y + 0.15, 0.0)
 
-	_smoke.amount = smoke
+	_smoke.amount = maxi(1, int(round(float(smoke) * _particle_scale)))
 	_smoke.lifetime = smoke_life
 	_smoke.gravity = Vector3(0.0, _smoke_gravity_y, 0.0)
 	_smoke.initial_velocity_min = 0.8 * smoke_push
@@ -298,7 +305,7 @@ func _configure_kind(kind: String) -> void:
 	_smoke.emission_sphere_radius = maxf(_radius * 0.30, 0.3)
 	_smoke.position = Vector3(0.0, _body_y + 0.1, 0.0)
 
-	_debris.amount = maxi(debris, 1)
+	_debris.amount = maxi(1, int(round(float(maxi(debris, 1)) * _particle_scale)))
 	_debris.lifetime = 0.75 + 0.25 * size_k
 	_debris.scale_amount_min = 0.55 * size_k
 	_debris.scale_amount_max = 1.35 * size_k
@@ -387,14 +394,6 @@ func get_radius() -> float:
 
 func get_color() -> Color:
 	return _color
-
-
-func get_elapsed() -> float:
-	return _time
-
-
-func get_total_time() -> float:
-	return _total
 
 
 func has_light_debris() -> bool:

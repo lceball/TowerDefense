@@ -20,6 +20,7 @@ var _fill: DirectionalLight3D = null
 var _sky_material: ShaderMaterial = null
 var _quality: String = "high"
 var _effective: Dictionary = {}
+var _high_contrast: bool = false
 var _space_mode: bool = false
 var _hoth_state: Dictionary = {}
 
@@ -141,21 +142,93 @@ func _configure_fill(fill: DirectionalLight3D) -> void:
 	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 
 
-## Passt Umgebungsverdeckung (SSAO), Leuchteffekte (Glow) und Schatten an die
-## wirksamen Grafikwerte an: Schattenstufe "high" (4 Stufen, 95 m), "medium"
-## (2 Stufen, 74 m), "low" (2 Stufen, 56 m) oder "off".
-func apply_graphics(effective: Dictionary) -> void:
+## Passt Umgebungsverdeckung (SSAO), Leuchteffekte (Glow), Nebel, Kontrast und Schatten
+## an die wirksamen Grafikwerte an. Alle Stufen sind echte Engine-Eigenschaften:
+## SSAO: Aus/Niedrig/Mittel/Hoch/Ultra (Radius, Intensität, Stärke, Detail, Lichtanteil),
+## Schatten: Aus/Niedrig (2 Stufen, 56 m, 2048er-Atlas)/Mittel (2, 74 m, 4096)/
+## Hoch (4, 95 m, 4096)/Ultra (4, 120 m, 8192, weicherer Filter).
+func apply_graphics(effective: Dictionary, high_contrast: bool = false) -> void:
 	_quality = "custom"
 	_effective = effective.duplicate()
-	var ssao_on: bool = effective.get("ssao", false) == true
-	var glow_on: bool = effective.get("glow", true) == true
-	if environment != null:
-		environment.ssao_enabled = ssao_on
-		environment.ssao_radius = 1.7
-		environment.ssao_intensity = 2.1
-		environment.ssao_power = 1.5
-		environment.glow_enabled = glow_on
+	_high_contrast = high_contrast
+	_apply_environment_graphics()
 	_apply_light_graphics()
+
+
+## SSAO, Glow, Nebel und Kontrast (Kontrast wirkt auch im Weltraum-Menü).
+func _apply_environment_graphics() -> void:
+	var env := environment
+	if env == null:
+		return
+	var ssao := str(_effective.get("ssao", "off"))
+	match ssao:
+		"low":
+			env.ssao_enabled = true
+			env.ssao_radius = 1.2
+			env.ssao_intensity = 1.4
+			env.ssao_power = 1.2
+			env.ssao_detail = 0.25
+			env.ssao_horizon = 0.06
+			env.ssao_light_affect = 0.10
+		"medium":
+			env.ssao_enabled = true
+			env.ssao_radius = 1.5
+			env.ssao_intensity = 1.8
+			env.ssao_power = 1.4
+			env.ssao_detail = 0.4
+			env.ssao_horizon = 0.06
+			env.ssao_light_affect = 0.14
+		"high":
+			env.ssao_enabled = true
+			env.ssao_radius = 1.7
+			env.ssao_intensity = 2.1
+			env.ssao_power = 1.5
+			env.ssao_detail = 0.5
+			env.ssao_horizon = 0.06
+			env.ssao_light_affect = 0.16
+		"ultra":
+			env.ssao_enabled = true
+			env.ssao_radius = 1.9
+			env.ssao_intensity = 2.3
+			env.ssao_power = 1.6
+			env.ssao_detail = 0.6
+			env.ssao_horizon = 0.06
+			env.ssao_light_affect = 0.20
+		_:
+			env.ssao_enabled = false
+			env.ssao_radius = 1.7
+			env.ssao_intensity = 2.1
+			env.ssao_power = 1.5
+			env.ssao_detail = 0.5
+			env.ssao_horizon = 0.06
+			env.ssao_light_affect = 0.16
+	env.glow_enabled = _effective.get("glow", true) == true
+	# Erhöhter Szenenkontrast (Barrierefreiheit): Baseline ist der bisherige Look.
+	var high_contrast := _high_contrast
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.0
+	env.adjustment_contrast = 1.24 if high_contrast else 1.10
+	env.adjustment_saturation = 1.20 if high_contrast else 1.12
+	if not _space_mode:
+		var fog := str(_effective.get("fog", "high"))
+		env.fog_enabled = fog != "off"
+		match fog:
+			"low":
+				env.fog_density = 0.0007
+				env.fog_aerial_perspective = 0.30
+				env.fog_sky_affect = 0.02
+			"medium":
+				env.fog_density = 0.0009
+				env.fog_aerial_perspective = 0.38
+				env.fog_sky_affect = 0.03
+			"high":
+				env.fog_density = 0.0011
+				env.fog_aerial_perspective = 0.45
+				env.fog_sky_affect = 0.04
+			_:
+				env.fog_density = 0.0011
+				env.fog_aerial_perspective = 0.45
+				env.fog_sky_affect = 0.04
 
 
 ## Schattenstufe und Fülllicht aus den zuletzt gesetzten Grafikwerten.
@@ -163,9 +236,61 @@ func apply_graphics(effective: Dictionary) -> void:
 func _apply_light_graphics() -> void:
 	var shadows := str(_effective.get("shadows", "high"))
 	if _sun != null:
-		var four_splits := shadows == "high"
-		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if four_splits else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		_sun.directional_shadow_max_distance = 95.0 if four_splits else (74.0 if shadows == "medium" else 56.0)
+		_sun.shadow_enabled = shadows != "off"
+		var splits := DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		var max_distance := 95.0
+		var atlas := 4096
+		var blur := 1.5
+		var fade_start := 0.85
+		var blend_splits := true
+		var split_1 := 0.07
+		var split_2 := 0.2
+		var split_3 := 0.46
+		match shadows:
+			"low":
+				splits = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				max_distance = 56.0
+				atlas = 2048
+				blur = 1.5
+				fade_start = 0.80
+				blend_splits = false
+				split_1 = 0.10
+				split_2 = 0.30
+				split_3 = 0.50
+			"medium":
+				splits = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				max_distance = 74.0
+				atlas = 4096
+				blur = 1.5
+				fade_start = 0.82
+				blend_splits = true
+				split_1 = 0.08
+				split_2 = 0.25
+				split_3 = 0.50
+			"high":
+				pass
+			"ultra":
+				splits = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+				max_distance = 120.0
+				atlas = 8192
+				blur = 2.0
+				fade_start = 0.90
+				blend_splits = true
+				split_1 = 0.06
+				split_2 = 0.17
+				split_3 = 0.40
+			_:
+				pass
+		if _sun.shadow_enabled:
+			_sun.directional_shadow_mode = splits
+			_sun.directional_shadow_max_distance = max_distance
+			_sun.shadow_blur = blur
+			_sun.directional_shadow_fade_start = fade_start
+			_sun.directional_shadow_blend_splits = blend_splits
+			_sun.directional_shadow_split_1 = split_1
+			_sun.directional_shadow_split_2 = split_2
+			_sun.directional_shadow_split_3 = split_3
+			RenderingServer.directional_shadow_atlas_set_size(atlas, true)
 	if _fill != null and not _space_mode:
 		_fill.light_energy = FILL_ENERGY + (0.12 if shadows == "off" else 0.0)
 
@@ -175,9 +300,10 @@ func apply_quality(quality: String) -> void:
 	var preset: Dictionary = GameSettings.quality_preset(quality)
 	apply_graphics({
 		"shadows": str(preset.get("shadows", "high")),
-		"ssao": bool(preset.get("ssao", false)),
+		"ssao": str(preset.get("ssao", "off")),
 		"glow": bool(preset.get("glow", true)),
-	})
+		"fog": str(preset.get("fog", "high")),
+	}, false)
 	_quality = quality
 
 
@@ -219,6 +345,7 @@ func _capture_hoth_state() -> void:
 		_hoth_state["ambient_color"] = env.ambient_light_color
 		_hoth_state["ambient_sky"] = env.ambient_light_sky_contribution
 		_hoth_state["fog_density"] = env.fog_density
+		_hoth_state["fog_enabled"] = env.fog_enabled
 		_hoth_state["exposure"] = env.tonemap_exposure
 
 
@@ -239,6 +366,7 @@ func _apply_space_state() -> void:
 		env.ambient_light_color = Color(0.32, 0.40, 0.60)
 		env.ambient_light_energy = 0.60
 		env.ambient_light_sky_contribution = 0.0
+		env.fog_enabled = true
 		env.fog_density = 0.00025
 		env.tonemap_exposure = 1.0
 
@@ -261,14 +389,14 @@ func _restore_hoth_state() -> void:
 		env.ambient_light_color = _hoth_state["ambient_color"]
 		env.ambient_light_sky_contribution = float(_hoth_state["ambient_sky"])
 		env.fog_density = float(_hoth_state["fog_density"])
+		env.fog_enabled = bool(_hoth_state.get("fog_enabled", true))
 		env.tonemap_exposure = float(_hoth_state["exposure"])
 	_hoth_state = {}
-	# Schattenstufe und Fülllicht nach der Rückkehr aus dem Weltraum wieder setzen.
+	# Umgebung (u. a. Nebel, SSAO, Glow) sowie Schattenstufe/Fülllicht nach der Rückkehr
+	# aus dem Weltraum wieder nach den aktuellen Grafikwerten setzen.
+	if not _effective.is_empty():
+		_apply_environment_graphics()
 	_apply_light_graphics()
-
-
-func get_sun() -> DirectionalLight3D:
-	return _sun
 
 
 func get_sky_material() -> ShaderMaterial:

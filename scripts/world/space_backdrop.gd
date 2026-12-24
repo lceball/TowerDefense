@@ -25,10 +25,13 @@ const VENATOR_BASE_POSITION := Vector3(14.0, 10.0, -94.0)
 const VENATOR_BASE_ROTATION := Vector3(-4.0, 198.0, 10.0)
 ## Nase des Venators (lokale +X-Achse) in Weltkoordinaten.
 const VENATOR_FORWARD := Vector3(-0.9511, 0.0, 0.3090)
-const PLANET_POSITION := Vector3(350.0, -260.0, -900.0)
-const PLANET_RADIUS := 200.0
-const PLANET_LIGHT_DIR := Vector3(-0.52, 0.46, 0.72)
-const MOON_POSITION := Vector3(255.0, -95.0, -835.0)
+## Frei im Bild unten mittig (nicht hinter dem Menü-Panel) und vollständig sichtbar.
+const PLANET_POSITION := Vector3(170.0, -170.0, -890.0)
+const PLANET_RADIUS := 175.0
+## Schräg von links oben: der Terminator liegt sichtbar über der rechten unteren Hälfte.
+const PLANET_LIGHT_DIR := Vector3(-0.94, 0.30, -0.10)
+## Links unterhalb des Planeten, frei zwischen Leittext und Planet (vorher hinter dem Menü-Panel bzw. den Jägern versteckt).
+const MOON_POSITION := Vector3(-153.0, -287.0, -800.0)
 const MOON_RADIUS := 22.0
 const FIGHTER_SCALE := 2.0
 
@@ -67,6 +70,9 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	# Im Kampf ist die Kulisse ausgeblendet und muss nicht weiter animiert werden.
+	if not visible:
+		return
 	_update_animation(delta)
 
 
@@ -89,12 +95,11 @@ func _build_ships() -> void:
 
 	planet = MeshInstance3D.new()
 	planet.name = "IcePlanet"
-	var mesh := SphereMesh.new()
-	mesh.radius = 1.0
-	mesh.height = 2.0
-	mesh.radial_segments = 96
-	mesh.rings = 48
-	planet.mesh = mesh
+	# Facettierte Low-Poly-Kugel aus gleichmäßigen Dreiecken (Ikosaeder, 1280 Facetten,
+	# flache Normalen je Fläche) – keine sichtbaren Längen-/Breitengrad-Streifen.
+	var st := GEO.begin()
+	GEO.add_icosphere(st, Vector3.ZERO, 1.0, Color.WHITE, 3)
+	planet.mesh = GEO.commit(st)
 	var mat := ShaderMaterial.new()
 	mat.shader = PLANET_SHADER
 	mat.set_shader_parameter("light_dir", PLANET_LIGHT_DIR.normalized())
@@ -107,12 +112,9 @@ func _build_ships() -> void:
 	# Kleiner, graublauer Eis-Mond, der den Planeten langsam umkreist.
 	moon = MeshInstance3D.new()
 	moon.name = "Moon"
-	var moon_mesh := SphereMesh.new()
-	moon_mesh.radius = 1.0
-	moon_mesh.height = 2.0
-	moon_mesh.radial_segments = 48
-	moon_mesh.rings = 24
-	moon.mesh = moon_mesh
+	var moon_st := GEO.begin()
+	GEO.add_icosphere(moon_st, Vector3.ZERO, 1.0, Color.WHITE, 2)
+	moon.mesh = GEO.commit(moon_st)
 	var moon_mat := ShaderMaterial.new()
 	moon_mat.shader = PLANET_SHADER
 	moon_mat.set_shader_parameter("light_dir", PLANET_LIGHT_DIR.normalized())
@@ -121,7 +123,7 @@ func _build_ships() -> void:
 	moon_mat.set_shader_parameter("ice_deep", Color(0.10, 0.12, 0.17))
 	moon_mat.set_shader_parameter("rock_color", Color(0.34, 0.36, 0.42))
 	moon_mat.set_shader_parameter("rim_color", Color(0.48, 0.60, 0.82))
-	moon_mat.set_shader_parameter("ice_amount", 0.30)
+	moon_mat.set_shader_parameter("ice_amount", 1.0)
 	moon_mat.set_shader_parameter("cloud_amount", 0.0)
 	moon_mat.set_shader_parameter("spin_speed", 0.03)
 	moon.material_override = moon_mat
@@ -195,6 +197,7 @@ func _update_debris() -> void:
 		var drift: Vector3 = d["drift"]
 		var pos := base + drift * t
 		pos.x = fposmod(pos.x + 130.0, 260.0) - 130.0
+		pos.y = fposmod(pos.y + 30.0, 116.0) - 30.0
 		var basis := Basis(d["axis"], float(d["phase"]) + t * float(d["spin"])).scaled(d["scale"])
 		_debris_mm.set_instance_transform(i, Transform3D(basis, pos))
 
@@ -203,13 +206,15 @@ func _build_fighters() -> void:
 	# Vier TIE-Jäger kreisen als Rotte über dem Sternenzerstörer, drei X-Flügler
 	# fliegen gegenläufig um den Venator.
 	var specs: Array[Dictionary] = [
+		# Gleichmäßig über die Bahn verteilt, damit die Jäger im Menü nie zu einem Knäuel
+		# übereinanderliegen (vorher lagen alle Phasen dicht beieinander).
 		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 0.0, "dy": 0.0},
-		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 0.36, "dy": 4.2},
-		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 0.72, "dy": -4.2},
-		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 0.18, "dy": 8.6},
-		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 0.40, "dy": 0.0},
-		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 0.56, "dy": 2.6},
-		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 0.72, "dy": -2.4},
+		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 1.55, "dy": 3.4},
+		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 3.10, "dy": -2.6},
+		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 4.65, "dy": 1.2},
+		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 0.10, "dy": 0.0},
+		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 2.15, "dy": 2.0},
+		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 4.20, "dy": -1.8},
 	]
 	for i in specs.size():
 		var spec: Dictionary = specs[i]
@@ -475,18 +480,6 @@ func get_planet() -> MeshInstance3D:
 	return planet
 
 
-func get_moon() -> MeshInstance3D:
-	return moon
-
-
-func get_debris_instance_count() -> int:
-	return _debris.size()
-
-
-func get_view_center() -> Vector3:
-	return global_position
-
-
 func get_fighters() -> Array:
 	return _fighter_nodes
 
@@ -508,19 +501,3 @@ func get_spawned_meteor_total() -> int:
 
 func get_spawned_laser_total() -> int:
 	return _lasers_spawned
-
-
-func get_active_meteor_count() -> int:
-	var count := 0
-	for m in _meteors:
-		if m["active"]:
-			count += 1
-	return count
-
-
-func get_active_laser_count() -> int:
-	var count := 0
-	for l in _lasers:
-		if l["active"]:
-			count += 1
-	return count

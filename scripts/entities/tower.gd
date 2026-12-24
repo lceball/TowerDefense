@@ -232,7 +232,7 @@ func _update_upgrade_flash(delta: float) -> void:
 func find_target() -> Enemy:
 	if not is_inside_tree():
 		return null
-	var candidates := get_tree().get_nodes_in_group(enemy_group)
+	var candidates := Targeting.candidates(get_tree(), enemy_group)
 	if _uses_sabre():
 		var melee := float(stats.get("melee_range", 0.0))
 		# Zuerst Nahkampf: Gegner direkt an der Klinge haben Vorrang vor dem Wurf.

@@ -1,7 +1,7 @@
 extends TestCase
-## Tests der Planeten- und Kartenauswahl nach „Spiel starten“: sechs Planeten (nur Hoth frei),
-## pro Planet sechs Karten (nur Echo Base frei), Schlösser auf allen gesperrten Einträgen,
-## Start der Schlacht über Hoth → Echo Base sowie Zurück- und Esc-Verhalten.
+## Tests der Planeten- und Kartenauswahl nach „Spiel starten“: Es werden ausschließlich
+## vorhandene spielbare Inhalte angezeigt (Hoth mit Echo Base), keine gesperrten Karten
+## oder Platzhalter. Start der Schlacht über Hoth → Echo Base sowie Zurück- und Esc-Verhalten.
 
 const MAIN_SCENE := preload("res://scenes/main.tscn")
 const CAMPAIGN_SCRIPT := preload("res://scripts/ui/campaign_screen.gd")
@@ -41,7 +41,7 @@ func _open_campaign() -> void:
 	_game.main_menu.get_button("start").pressed.emit()
 
 
-func test_start_button_opens_planet_selection_with_five_locks() -> void:
+func test_start_button_opens_planet_selection_with_only_playable_content() -> void:
 	check(_game.is_in_menu())
 	_open_campaign()
 	check(_game.is_in_menu(), "Planetenauswahl bleibt im Menü")
@@ -54,38 +54,38 @@ func test_start_button_opens_planet_selection_with_five_locks() -> void:
 	check(not _game.hud.visible)
 	check(not _game.is_playing())
 	var cards: Dictionary = _game.campaign_screen.get_planet_cards()
-	check_eq(cards.size(), 6, "sechs Planeten zur Auswahl")
-	check(not (cards["hoth"] as Button).disabled, "Hoth ist freigeschaltet")
-	check((cards["hoth"] as Button).find_child("Padlock", true, false) == null, "Hoth trägt kein Schloss")
-	check_not_null((cards["hoth"] as Button).find_child("Image", true, false))
-	var locked := 0
+	check_eq(cards.size(), 1, "nur der vorhandene Planet wird angezeigt")
+	check(cards.has("hoth"))
+	var hoth := cards["hoth"] as Button
+	check_not_null(hoth)
+	check(not hoth.disabled, "Hoth ist spielbar")
+	check(hoth.find_child("Padlock", true, false) == null, "kein Schloss auf Hoth")
+	check_not_null(hoth.find_child("Image", true, false))
+	check(has_text(hoth, "HOTH"))
+	check(has_text(hoth, "Eiswelt"))
+	check(has_text(hoth, "VERFÜGBAR"))
 	for id in cards:
-		var card := cards[id] as Button
-		if id == "hoth":
-			continue
-		check(card.disabled, "%s ist gesperrt" % id)
-		check_not_null(card.find_child("Padlock", true, false), "%s trägt ein Schloss" % id)
-		var locked_image := card.find_child("Image", true, false) as TextureRect
-		check(locked_image != null and locked_image.modulate.r < 0.8, "%s ist abgedunkelt" % id)
-		locked += 1
-	check_eq(locked, 5, "fünf gesperrte Planeten")
-	for id in ["tatooine", "dagobah", "bespin", "mustafar", "endor"]:
-		check(cards.has(id), "Planet %s ist in der Auswahl" % id)
+		check(not (cards[id] as Button).disabled, "%s ist anklickbar" % id)
+		check((cards[id] as Button).find_child("Padlock", true, false) == null, "%s trägt kein Schloss" % id)
+	check_eq(_game.campaign_screen._grid.get_child_count(), 1, "keine weiteren Planetenkarten im Raster")
+	check(not _game.campaign_screen._subtitle.text.contains("freigeschaltet"), "kein Hinweis auf spätere Freischaltungen")
+	check_eq(_game.campaign_screen._count_label.text, "1 von 1 Planeten verfügbar")
 
 
-func test_locked_planet_cannot_be_selected() -> void:
+func test_unknown_planet_cannot_be_selected() -> void:
 	_open_campaign()
 	var screen = _game.campaign_screen
 	var seen: Array = []
 	screen.planet_selected.connect(func(planet_id: String) -> void: seen.append(planet_id))
-	(screen.get_planet_card("tatooine") as Button).pressed.emit()
-	check_eq(screen.get_stage(), "planets", "gesperrter Planet öffnet keine Kartenauswahl")
+	check_null(screen.get_planet_card("tatooine"), "nicht vorhandener Planet hat keine Karte")
+	screen._on_planet_pressed("tatooine")
+	check_eq(screen.get_stage(), "planets", "unbekannter Planet öffnet keine Kartenauswahl")
 	check_eq(screen.get_selected_planet(), "")
-	check_eq(seen.size(), 0, "gesperrter Planet löst kein Signal aus")
+	check_eq(seen.size(), 0, "unbekannter Planet löst kein Signal aus")
 	check(_game.is_campaign_open() and not _game.is_playing())
 
 
-func test_hoth_opens_map_selection_with_five_locks() -> void:
+func test_hoth_opens_map_selection_with_echo_base_only() -> void:
 	_open_campaign()
 	var screen = _game.campaign_screen
 	var seen: Array = []
@@ -98,24 +98,21 @@ func test_hoth_opens_map_selection_with_five_locks() -> void:
 	check(_game.is_in_menu())
 	check_eq(screen.get_planet_cards().size(), 0, "Planetenkarten sind ausgeblendet")
 	var maps: Dictionary = screen.get_map_cards()
-	check_eq(maps.size(), 6, "sechs Karten auf Hoth")
+	check_eq(maps.size(), 1, "nur die vorhandene Karte wird angezeigt")
 	var echo_base := maps["echo_base"] as Button
-	check(not echo_base.disabled, "Echo Base ist freigeschaltet")
+	check_not_null(echo_base)
+	check(not echo_base.disabled, "Echo Base ist spielbar")
 	check(echo_base.find_child("Padlock", true, false) == null, "Echo Base trägt kein Schloss")
 	check_not_null(echo_base.find_child("Image", true, false))
-	var locked := 0
-	for id in maps:
-		var card := maps[id] as Button
-		if id == "echo_base":
-			continue
-		check(card.disabled, "%s ist gesperrt" % id)
-		check_not_null(card.find_child("Padlock", true, false), "%s trägt ein Schloss" % id)
-		locked += 1
-	check_eq(locked, 5, "fünf gesperrte Karten")
-	for id in ["eiswind_kamm", "wampa_hoehlen", "gletscherspalte", "atat_korridor", "nordlicht_plateau"]:
-		check(maps.has(id), "Karte %s ist in der Auswahl" % id)
-	(maps["wampa_hoehlen"] as Button).pressed.emit()
-	check(_game.is_in_menu() and not _game.is_playing(), "gesperrte Karte startet keine Schlacht")
+	check(has_text(echo_base, "ECHO BASE"))
+	check(has_text(echo_base, "VERFÜGBAR"))
+	check_eq(screen._grid.get_child_count(), 1, "keine weiteren Karten im Raster")
+	check(not screen._subtitle.text.contains("freigeschaltet") and not screen._subtitle.text.contains("nach und nach"))
+	check_eq(screen._count_label.text, "1 von 1 Karten verfügbar")
+	# Nicht vorhandene Karten lassen sich auch über die Eingabefunktion nicht starten.
+	screen._on_map_pressed("wampa_hoehlen")
+	check(_game.is_in_menu() and not _game.is_playing(), "unbekannte Karte startet keine Schlacht")
+	check_eq(screen.get_stage(), "maps")
 
 
 func test_echo_base_starts_battle_and_closes_selection() -> void:
@@ -165,10 +162,9 @@ func test_back_button_and_escape_step_back_through_selection() -> void:
 	check(_game.is_in_menu())
 
 
-func test_planets_have_distinct_procedural_images() -> void:
-	for map_def in CAMPAIGN_SCRIPT.HOTH_MAPS:
-		if str(map_def["id"]) != "echo_base":
-			check(str(map_def.get("subtitle", "")) != "Gesperrt", "gesperrte Karte beschreibt kurz ihren Inhalt")
+func test_planet_and_map_previews_are_distinct_procedural_images() -> void:
+	for map_def in CampaignData.levels_for("hoth"):
+		check(str(map_def.get("subtitle", "")) != "", "jede Karte beschreibt kurz ihren Inhalt")
 	var hoth := CAMPAIGN_SCRIPT.planet_texture("ice", 11)
 	var tatooine := CAMPAIGN_SCRIPT.planet_texture("desert", 23)
 	var mustafar := CAMPAIGN_SCRIPT.planet_texture("lava", 53)
@@ -176,10 +172,11 @@ func test_planets_have_distinct_procedural_images() -> void:
 	check_eq(hoth.get_width(), 120)
 	check(hoth.get_image().get_pixel(45, 60) != tatooine.get_image().get_pixel(45, 60), "Planetenbilder unterscheiden sich")
 	check(hoth.get_image().get_pixel(45, 60) != mustafar.get_image().get_pixel(45, 60), "Vulkanplanet unterscheidet sich von Hoth")
-	var echo_tex := CAMPAIGN_SCRIPT.map_texture(CAMPAIGN_SCRIPT.HOTH_MAPS[0], "ice", GameData.tower_color("clone_trooper"))
-	var locked_tex := CAMPAIGN_SCRIPT.map_texture(CAMPAIGN_SCRIPT.HOTH_MAPS[1], "ice", GameData.tower_color("clone_trooper"))
+	var echo_def := CampaignData.get_level("hoth", "echo_base")
+	var echo_tex := CAMPAIGN_SCRIPT.map_texture(echo_def, "ice", GameData.tower_color("clone_trooper"))
+	var other_tex := CAMPAIGN_SCRIPT.map_texture({"id": "test_karte", "seed": 29}, "ice", GameData.tower_color("clone_trooper"))
 	check_not_null(echo_tex)
-	check(echo_tex.get_image().get_pixel(10, 10) != locked_tex.get_image().get_pixel(10, 10), "Kartenvorschauen unterscheiden sich")
+	check(echo_tex.get_image().get_pixel(10, 10) != other_tex.get_image().get_pixel(10, 10), "Kartenvorschauen unterscheiden sich")
 
 
 func test_campaign_layers_keep_settings_and_help_on_top() -> void:

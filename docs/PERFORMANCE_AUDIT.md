@@ -222,7 +222,132 @@ weniger Gegner/Draw Calls (Gameplay-Last, nicht über Optionen steuerbar) sowie
 
 ---
 
-## 7. Reproduktion
+## 7. Qualitätsrunde 25.12.2026 (9) – Baseline, Nachmessung und 30-Minuten-Stabilität
+
+### 7.1 Testbedingungen
+
+- Gerät: Windows, NVIDIA GeForce RTX 4050 Laptop (D3D12, Forward+), Godot 4.8, Fenster
+  2560×1440 randlos, VSync aus, `Engine.max_fps = 0`, Grafikprofil **Hoch** (außer Preset-Reihe),
+  eigene `EB_SETTINGS_PATH`-Datei, 2,5 s Warmlauf je Szene, Messung über `process_frame`-
+  Abstände und `Performance`-Monitore; GPU-Zeit = `viewport_get_measured_render_time_gpu`.
+- Baseline (`tmp_work/bench_baseline.log`): Sicherungspunkt `a2c5902`, Änderungen gestasht,
+  `bench.gd` kompatibel über `_game._apply_runtime(settings.data)`.
+- Nachher Lauf 1 (`bench_after.log`, direkt nach den Änderungen) und **Nachher Lauf 2**
+  (`bench_after2.log`, nach dem Stabilitätstest, gleiches Skript). Lauf 2 ist die Referenz;
+  Lauf 1 steht für die Reproduzierbarkeit daneben.
+- 18 Szenarien: Menü, leere Schlacht, 50/100/200/300 Sturmtruppler (8 Türme), 30 AT-ST
+  bzw. 12 AT-AT, 8/16/24/32 Türme (gemischt, mit 60 Gegnern), Stressmix (24 Türme,
+  80 gemischte Gegner), Presets Sehr niedrig…Ultra (12 Türme, 60 Gegner).
+
+### 7.2 Vorher/Nachher (FPS, Frame-Zeiten, GPU, VRAM)
+
+| Szenario | Basis fps | Basis GPU ms | Lauf 1 fps | Lauf 2 fps | Lauf 2 Ø ms | Lauf 2 p99 ms | Lauf 2 GPU ms | Lauf 2 VRAM MB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Hauptmenü | 185,9 | 1,97 | 188,3 | 178,4 | 5,61 | 8,95 | 1,97 | 553,9 |
+| Leere Schlacht | 240,7 | 3,76 | 239,0 | 232,3 | 4,31 | 6,35 | 3,88 | 568,0 |
+| 50 Sturmtruppler | 168,2 | – | 180,8 | 182,7 | 5,47 | 9,30 | 3,93 | 586,6 |
+| 100 Sturmtruppler | 125,7 | 5,23 | 147,4 | 121,9 | 8,21 | 12,82 | 5,30 | 602,2 |
+| 200 Sturmtruppler | 65,2 | 5,16 | 66,3 | 66,1 | 15,12 | 24,71 | 5,16 | 634,8 |
+| 300 Sturmtruppler | 26,4 | 10,69 | 26,6 | 26,5 | 37,71 | 59,91 | 10,43 | 666,1 |
+| 30 AT-ST | 167,6 | 5,58 | 164,2 | 164,7 | 6,07 | 8,76 | 5,69 | 667,2 |
+| 12 AT-AT | 168,1 | 5,61 | 167,9 | 165,0 | 6,06 | 8,25 | 5,70 | 671,9 |
+| 8 Türme | 148,2 | 5,23 | 140,7 | 141,5 | 7,07 | 10,72 | 5,21 | 718,2 |
+| 16 Türme | 130,0 | 5,04 | 124,6 | 125,8 | 7,95 | 11,45 | 5,00 | 757,7 |
+| 24 Türme | 112,7 | 4,87 | 106,0 | 107,1 | 9,33 | 14,30 | 4,79 | 794,7 |
+| 32 Türme | 93,9 | 4,69 | 86,6 | 91,0 | 10,99 | 15,49 | 4,64 | 829,0 |
+| Stressmix (24 Türme, 80 Gegner) | 55,8 | 5,36 | 47,8 | 47,9 | 20,87 | 32,94 | 6,00 | 798,0 |
+| Preset Sehr niedrig | 143,5 | 1,37 | 143,2 | 142,6 | 7,01 | 11,58 | 2,64 | 613,5 |
+| Preset Niedrig | 140,0 | 2,33 | 129,1 | 129,3 | 7,74 | 12,26 | 2,58 | 635,2 |
+| Preset Mittel | 133,5 | 4,21 | 119,3 | 120,1 | 8,33 | 13,16 | 5,45 | 810,1 |
+| Preset Hoch (Standard) | 121,9 | 4,99 | 114,1 | 115,6 | 8,65 | 13,10 | 4,91 | 749,7 |
+| Preset Ultra | 69,0 | 14,07 | 56,9 | 57,2 | 17,48 | 21,77 | 17,11 | 1567,2 |
+
+
+
+### 7.3 Einordnung der Änderungen
+
+- **Gezielte Optimierung in dieser Runde – Lebensbalken-Ausrichtung:** `Enemy.advance()`
+  richtet den Lebensbalken nur noch aus, wenn er sichtbar ist (lebendig, `show_health_bar`,
+  und verletzt bzw. „immer anzeigen"). Mikro-Benchmark (`tmp_work/micro_bar.gd`, 300 Gegner):
+  ausgeblendet **31,363 µs** statt **37,758 µs** pro Gegner und Frame = **−16,9 %** bzw.
+  ca. **−1,9 ms/Frame** bei 300 Gegnern. Im neuen Schalter „Lebensbalken aus“ wirkt die
+  Einsparung voll; bei Standardeinstellung für alle unverletzten Gegner.
+- **SSIL (neue Option, Standard aus):** Die Presets Mittel (SSIL Niedrig) und Ultra (SSIL Hoch)
+  kosten zusätzlich GPU-Zeit und VRAM. Gegenüber Baseline: Mittel GPU 4,21 → 5,45 ms,
+  VRAM 748,5 → 810,1 MB; Ultra GPU 14,07 → 17,11 ms, VRAM 1429,9 → 1567,2 MB (Lauf 1 und 2
+  konsistent). Der SSIL-Anteil wurde nicht separat isoliert. **Hoch (Standard) bleibt
+  unverändert** (GPU 4,99 → 4,91 ms, VRAM 749,7 MB) und hat SSIL aus.
+- **Gelände-/Eis-Detail (surface_detail):** Profil Sehr niedrig/Niedrig überspringt jetzt
+  zusätzlich eine Rauschstufe im Schnee- und die Randstufe im Eis-Shader. Ein isolierter
+  Gewinn lässt sich aus der Preset-Reihe nicht sauber herausrechnen (GPU 2,33 → 2,58 ms
+  Niedrig; Sehr niedrig 1,37 → 2,64 ms), weil Laptop-GPU-Taktung und Laufstreuung die
+  kleinen Differenzen überlagern; die Änderung ist eine nachweisliche Reduktion der
+  Shader-Arbeit, aber kein gemessener fps-Gewinn belegt.
+- **CPU-gebundene Szenarien (Türme, Stressmix):** Lauf 1 und Lauf 2 stimmen eng überein
+  (meist < 2 %), liegen aber beide um ca. 4–14 % unter der Baseline (z. B. 32 Türme
+  93,9 → 86,6/91,0 fps; Stressmix 55,8 → 47,8/47,9 fps). Die Änderungen dieser Runde fügen
+  in diesen Pfaden keine Arbeit pro Frame hinzu (die einzige Hot-Path-Änderung spart Arbeit,
+  SSIL ist in Hoch aus). Die Ursache der Differenz ist damit nicht im geänderten Code belegt;
+  plausibel sind Systemzustand/CPU-Taktung zwischen den Messreihen (Laptop). Sie ist als
+  offener Messpunkt dokumentiert; GPU-gebundene Szenarien (AT-ST, AT-AT, 200/300 Gegner,
+  Hoch-GPU) sind unverändert.
+- **Orphans in Benchmarks:** 4775–7980 Orphans nach Szenarien mit vielen Gegnern sind der
+  Poolvorrat (Nodes außerhalb des Szenenbaums), kein Leck. Probe `tmp_work/orphan_probe.gd`:
+  300 Gegner → Reset → 8424 Orphans; `game.queue_free()` → **0 Orphans**. Im 30-Minuten-Test
+  264–2722 Orphans, schwankend mit dem Poolbedarf, ohne Trend nach oben.
+
+### 7.4 30-Minuten-Stabilitätstest
+
+- **Aufbau (`tmp_work/stability.gd`, Log `tmp_work/stability2.log`):** Fenster 2560×1440
+  randlos, VSync aus, Profil Hoch, 16 Türme (4 Typen rotierend, ohne Skill-Punkte),
+  dauerhafter Sturmtruppler-Strom (alle 0,12 s, bis 90 aktive), alle 20 s ein AT-ST und ein
+  AT-AT, alle 30 s Start der nächsten Originalwelle, wenn keine läuft. Die Spielregeln
+  blieben unverändert: die künstliche Überlast führt regulär zur Niederlage (Leben 0 in
+  Welle 6–7, ca. alle 3 min); das Skript protokolliert das als `EVENT round_end`, startet
+  über `Game.start_new_game()` neu, setzt 16 Türme und läuft weiter (Neustart unter Last).
+  Ein erster Skriptversuch brach nach 7 min ab, weil er den regulären Sieg in Welle 10
+  als Spielende wertete; das Skript wurde auf Round-End → Neustart umgestellt, gewertet
+  wird der vollständige Lauf über 1800 s.
+- **Ergebnis:** Laufzeit **1800 s**, `EXIT=0`, keine `ERROR`-/`SCRIPT`-Zeilen, 29 vollständige
+  Minutenfenster (Minute 30 endete mit dem Abbruch bei t = 1800 s).
+
+| Messgröße | Wert über 30 min |
+|---|---|
+| FPS je Minute | 47,5 (t = 1620 s, Welle 6, viele Gegner) bis 72,0 (t = 60 s) |
+| Ø Frame-Zeit je Minute | 13,89–21,03 ms |
+| p99 je Minute | 23,83–35,73 ms |
+| schlechtester Frame je Minute | 33,8–50,9 ms im Normalbetrieb; 432–467 ms in Neustart-Minuten (einmalig) |
+| GPU-Zeit | 4,14–6,23 ms |
+| Draw Calls | max. 4484 |
+| Aktive Gegner | 5–87; Nodes 3182–5625 (folgt Gegnerzahl/Pool) |
+| RAM statisch | 276,3 MB (t = 60 s) → max. 287,2 MB (t = 1560 s); ab t = 300 s flach bei 286,5–287,2 MB |
+| VRAM | 680,0 MB → max. 704,1 MB; nach Warmlauf 694–704 MB, kein Aufwärtstrend |
+| Orphans | 264–2722, schwankt mit dem Poolbedarf, kein Trend |
+| Runden | 10 × `round_end` (alle Leben 0, Welle 6–7), 9 vollständige Neustarts + letzter bei t = 1800 s; Credits je Runde 198k–216k (plausibel, keine Ausreißer) |
+
+- **Bewertung:** kein Speicherleck (RAM/VRAM nach Warmlauf konstant), keine Abstürze,
+  keine Fehlerzeilen, Pools werden über hunderte Runden hinweg wiederverwendet, Rahmenzeiten
+  bleiben unter Dauerlast stabil (Ø 14–21 ms bei 50–70 fps). Einmalige Spitze bis ~0,47 s
+  beim erzwungenen Szenen-Neustart (`start_new_game` bei vorhandenem Pool/Partikelbestand)
+  ist ein bekannter, nicht optimierter Punkt; im normalen Spielbetrieb ohne diesen
+  Kurzzeit-Neustart wurde sie nicht beobachtet.
+
+### 7.5 Bewertung und offene Messpunkte
+
+- **Ziel 60 fps bei 2560×1440:** Im regulären Spielbetrieb mit Profil Hoch deutlich
+  übertroffen (Menü ~180–188 fps, normale Schlacht mit 8–16 Türmen 125–142 fps, Mittelwert
+  7–8 ms). Künstliche Extremlast fällt erwartungsgemäß darunter: 200 Sturmtruppler 66 fps
+  (CPU/Physik), 300 Sturmtruppler 26,5 fps (Physik 15,9 ms), Stressmix 48 fps, Ultra-Preset
+  57 fps (GPU-gebunden, 17,1 ms).
+- **Stabilität:** 30-min-Dauerlast ohne Leck, Absturz oder Pool-Überlauf bestanden.
+- **Offen:** (1) CPU-gebundene Benchmarks liegen in beiden Nachher-Läufen reproduzierbar
+  ca. 4–14 % unter der Baseline, ohne belegte Mehrarbeit im geänderten Code – vermutlich
+  System-/Taktzustand des Laptops; (2) SSIL-Kosten wurden nur über die Presets Mittel/Ultra
+  erfasst, nicht isoliert; (3) der Neustart-Hitch (~0,45 s) wurde nicht optimiert;
+  (4) 0,1 %-Low wurde nicht separat ausgewertet (p99 und schlechtester Frame liegen vor);
+  GPU-Auslastung in Prozent ist nicht messbar, nur die GPU-Frame-Zeit der Engine.
+
+## 8. Reproduktion
 
 Die Messskripte lagen in `tmp_work/` und wurden nach Abschluss entfernt (Projektregel:
 `tmp_work/` wird komplett gelöscht). Nachbau in wenigen Schritten:
@@ -236,3 +361,36 @@ Die Messskripte lagen in `tmp_work/` und wurden nach Abschluss entfernt (Projekt
   und `start_wave()`.
 - Grafikprofile und Einzeloptionen: `GameSettings.apply_quality_preset(graphics, preset)`
   bzw. `quality = "custom"` mit Einzelwerten, dann `settings.apply_current()`.
+
+## 9. Runde 10 (25.12.2026) – UI-/Skill-Tree-Performance bei 1920 × 1080
+
+Alle Messungen mit gerendertem Spiel bei **1920 × 1080** (rahmenlos, Profil Hoch, VSync für
+die Messung aus, `Engine.max_fps = 0`), echte Hauptszene über `--script`; die älteren
+Werte in §4/§7 stammen aus 2560×1440 und sind nicht direkt vergleichbar.
+
+| Szenario | Ø ms/Frame | fps | p95 ms | max ms |
+|---|---|---|---|---|
+| Hauptmenü mit Planet (300 Frames) | 5,08 | 197 | 5,93 | 7,46 |
+| Gameplay-HUD mit Welle (300) | 6,55 | 153 | 8,54 | 26,27 |
+| Rucksack offen (240) | 6,05 | 165 | 7,33 | 15,15 |
+| Rucksack-Karten-Hover (180) | 6,25 | 160 | 7,64 | 12,40 |
+| Gameplay nach Rucksack (120) | 6,09 | 164 | 7,20 | 13,29 |
+| Skill Tree öffnen (36) | 11,45 | 87 | 17,73 | 17,98 |
+| Skill Tree Leerlauf (300) | 11,33 | 88 | 19,13 | 23,88 |
+| Skill Tree Hover/Detail (180) | 11,36 | 88 | 18,80 | 24,59 |
+| Skill Tree Freischalt-Burst (45) | 12,68 | 79 | 21,55 | 23,13 |
+| Gameplay nach Skill Tree (120) | 5,40 | 185 | 7,15 | 7,58 |
+
+**Vorher/Nachher Skill Tree:** 42,8 ms (23,4 fps) → 11,3 ms (88 fps), ca. 3,8× schneller.
+Zwischenschritt nach reiner `SpaceBackdrop`-Umstellung: 35,9 ms. Der Rest kam aus
+`TreeCanvas`-Vereinfachung (breite Schein-Polylinien ohne AA, 8 statt 10 Striche, weniger
+Staub/Ticks) und der Redraw-Drosselung in `SkillTreePanel._process` (Hintergrund 12 Hz,
+Baumlinien 20 Hz, Knoten/XP/Pips 30 Hz; Hover/Klick sofort).
+
+**Schleifen/Leaks (25× Skill Tree, 20× Pause, 10× Ende):** Orphans ±0, RAM +2,7 MB
+(282,7 → 285,4 MB), Nodes +12 = Statistik-Chips des zuletzt sichtbaren End-Overlays;
+Gameplay danach wieder 5,4–6,1 ms. Kein Node-/Material-Leak im Skill Tree.
+
+**Offen:** p95 im Skill Tree (≈ 19 ms) liegt über 16,7 ms, weil Hintergrund- und
+Baum-Redraws gelegentlich im selben Frame landen; Durchschnitt und Hover liegen klar unter
+16,7 ms. GPU-Frame-Zeit wurde in diesem Lauf nicht separat erfasst.

@@ -661,3 +661,28 @@ Doku, `project.godot`, `AGENTS.md`, `PROJECT_STATUS.md`; liegt außerhalb des Pr
   Erwartungen an das entfernte Zahnrad und den neuen Pause-Tooltip angepasst;
   vollständiger Lauf **365/365 grün** (34 Suiten), Smoke-Test Exit 0; Fenster-QA mit 26
   Screenshots und 0 Fehlern; `PROJECT_STATUS.md` und `AGENTS.md` (§5a) fortgeschrieben.
+
+## 14. Runde 10 (25.12.2026) – „Einsatzzentrale 2.0“
+
+Vollständige gestalterische Überarbeitung des Ingame-HUDs (Details und Belege:
+`docs/QUALITAETSRUNDE_2026-12.md`, Screenshots `docs/screenshots/runde10_1920x1080/`):
+
+- **Neues Control `HudChrome`** (`scripts/ui/hud_chrome.gd`) mit Modi `screen` (Eckrahmen),
+  `rail`, `column`, `banner`, `card`; neue Tokens/Styleboxen in `ui_style.gd` (`HUD2_*`,
+  `command_dock_box`, `hud_kpi_tile_box`, `hud_tool_cluster_box`, `mission_dock_box`,
+  `dossier_dock_box`, `hud_capsule_box`, `phase_beacon_box`, `boss_banner_box`,
+  `toast2_box`, `backpack_tab2_box`, `backpack_drawer2_box`, `holo_sheet2_box`).
+- **Kommandozeile oben links:** fünf KPI-Kacheln (CREDITS, LEBEN, WELLE, GEGNER, TÜRME)
+  plus Werkzeugkapsel (Ton, Ansicht zurücksetzen, Pause, Hilfe); **Phasen-Beacon** oben
+  Mitte; **Missionskarte „Wellensteuerung“** und **Trupp-Karte** rechts; **Rucksack-Tab**
+  unten links; **Ansichtshinweis** unten rechts; überarbeitete Boss-Leiste, Toasts,
+  Pausenmenü und End-Overlay mit Statistik-Chips.
+- **Rucksack (Runde 10):** Tab 68×92, Panel 640×256 bei (76, 6), Wurzel-Höhe 264, Karten
+  146×190, Rollenzeile unter dem Namen (`UNIT_ROLE_TEXT`; clone_heavy = „Schwere Waffe“).
+  Öffnen/Anheften/Schließen, Hover-Bereich, 190-ms-Schließverzögerung und
+  Zustandsmaschine bleiben wie in §5/§13 beschrieben.
+- **Modal-Tooltips:** `HUD.set_modal_overlay(active)` unterdrückt native Tooltips über
+  Pause, Einstellungen, Anzeige-Bestätigung, Anleitung, Skill Tree und End-Overlay;
+  `Game._refresh_hud_modal_state()` aktualisiert den Zustand bei jedem Modalwechsel.
+- **Tests:** neue Regressionstests in `test_hud.gd` und `test_ui_ux_overhaul.gd`;
+  vollständiger Lauf und Fenster-QA bei 1920×1080 siehe `docs/QUALITAETSRUNDE_2026-12.md` §11.

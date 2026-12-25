@@ -95,6 +95,8 @@ func _changed_value(section: String, key: String) -> Variant:
 			return "medium"
 		"graphics.ssao":
 			return "medium"
+		"graphics.ssil":
+			return "medium"
 		"graphics.glow":
 			return false
 		"graphics.fog":
@@ -157,6 +159,8 @@ func _changed_value(section: String, key: String) -> Variant:
 			return false
 		"gameplay.show_all_hp":
 			return true
+		"gameplay.show_health_bars":
+			return false
 		"gameplay.show_damage_numbers":
 			return false
 		"gameplay.screen_shake":
@@ -241,13 +245,13 @@ func test_every_option_applies_after_restart() -> void:
 	# Alle Optionen auf einmal ändern, speichern und ein neues Spiel (Neustart) starten.
 	var next := GameSettings.defaults()
 	next["graphics"]["quality"] = "custom"
-	for key in ["resolution", "display_mode", "vsync", "fps_limit", "scaling", "scaling_mode", "aa", "shadows", "ssao", "glow", "fog", "texture_filter", "aniso", "particles", "snow", "env_detail", "decor", "enemy_anim", "surface_detail"]:
+	for key in ["resolution", "display_mode", "vsync", "fps_limit", "scaling", "scaling_mode", "aa", "shadows", "ssao", "ssil", "glow", "fog", "texture_filter", "aniso", "particles", "snow", "env_detail", "decor", "enemy_anim", "surface_detail"]:
 		next["graphics"][key] = _changed_value("graphics", key)
 	for key in ["master", "music", "ambience", "weapons", "explosions", "units", "enemies", "ui", "mute", "mute_music", "mute_ambience"]:
 		next["sound"][key] = _changed_value("sound", key)
 	for key in ["sensitivity", "inertia", "rotate_speed", "zoom_speed", "invert_x", "invert_y"]:
 		next["camera"][key] = _changed_value("camera", key)
-	for key in ["default_speed", "auto_start_new", "pause_on_blur", "show_all_hp", "show_damage_numbers", "screen_shake", "show_tooltips", "show_hints", "confirm_dialogs"]:
+	for key in ["default_speed", "auto_start_new", "pause_on_blur", "show_all_hp", "show_health_bars", "show_damage_numbers", "screen_shake", "show_tooltips", "show_hints", "confirm_dialogs"]:
 		next["gameplay"][key] = _changed_value("gameplay", key)
 	for key in ["ui_scale", "reduce_motion", "high_contrast"]:
 		next["a11y"][key] = _changed_value("a11y", key)
@@ -270,6 +274,7 @@ func test_every_option_applies_after_restart() -> void:
 	check_eq(g["scaling_mode"], "fsr2")
 	check_eq(g["shadows"], "medium")
 	check_eq(g["ssao"], "medium")
+	check_eq(g["ssil"], "medium")
 	check_eq(g["glow"], false)
 	check_eq(g["fog"], "low")
 	check_eq(g["texture_filter"], "aniso")
@@ -303,6 +308,10 @@ func test_every_option_applies_after_restart() -> void:
 	check(env.ssao_enabled, "SSAO Mittel ist nach Neustart aktiv")
 	check_almost_eq(env.ssao_radius, 1.5, 0.001)
 	check_almost_eq(env.ssao_intensity, 1.8, 0.001)
+	check(env.ssil_enabled, "SSIL Mittel ist nach Neustart aktiv")
+	check_almost_eq(env.ssil_radius, 4.0, 0.001, "SSIL Mittel: Radius")
+	check_almost_eq(env.ssil_intensity, 0.9, 0.001, "SSIL Mittel: Intensität")
+	check_almost_eq(env.ssil_sharpness, 0.96, 0.001)
 	check(not env.glow_enabled, "Glow nach Neustart aus")
 	check(env.fog_enabled, "Nebel nach Neustart an")
 	check_almost_eq(env.fog_density, 0.0007, 0.00001)
@@ -318,6 +327,11 @@ func test_every_option_applies_after_restart() -> void:
 	var fx := _game.get_combat_fx()
 	check_eq(fx.get_particle_level(), "medium", "Partikelqualität nach Neustart")
 	check_almost_eq(fx.get_particle_factor(), 0.7, 0.001)
+	check_eq(_game.settings.data["gameplay"]["show_health_bars"], false, "Lebensbalken aus nach Neustart")
+	var restart_enemy := _game.spawn_enemy("stormtrooper", 1)
+	restart_enemy.take_damage(1.0)
+	check(not restart_enemy.show_health_bar, "Gegner-Lebensbalken nach Neustart ausgeblendet")
+	restart_enemy.deactivate()
 	check_eq(_game.snow.get_flake_count(), 176, "Viel (220) × Umgebungsdetail Mittel (0,8)")
 	var weather := _game.map.get_weather()
 	check_eq(weather.get_active_snow_count(), 544, "3D-Schnee Viel (680) × 0,8")
@@ -426,6 +440,14 @@ func test_graphics_profiles_apply_engine_settings() -> void:
 		elif quality == "ultra":
 			check_almost_eq(env.ssao_radius, 1.7, 0.001)
 			check_almost_eq(env.ssao_intensity, 2.1, 0.001)
+		var want_ssil := quality == "medium" or quality == "ultra"
+		check_eq(env.ssil_enabled, want_ssil, "%s: SSIL" % quality)
+		if quality == "medium":
+			check_almost_eq(env.ssil_radius, 3.0, 0.001, "Mittel: SSIL Niedrig")
+			check_almost_eq(env.ssil_intensity, 0.6, 0.001)
+		elif quality == "ultra":
+			check_almost_eq(env.ssil_radius, 5.0, 0.001, "Ultra: SSIL Hoch")
+			check_almost_eq(env.ssil_intensity, 1.15, 0.001)
 		check_eq(env.glow_enabled, want["glow"], "%s: Glow" % quality)
 		check(env.fog_enabled)
 		check_almost_eq(env.fog_density, want["fog"], 0.00001, "%s: Nebeldichte" % quality)
@@ -506,15 +528,32 @@ func test_display_change_requires_confirmation_with_automatic_revert() -> void:
 	check(confirm.get_text().contains("Vollbild"), "Bestätigung nennt den neuen Modus")
 	check(confirm.get_text().contains("automatische Rückkehr"), "Bestätigung nennt die automatische Rückkehr")
 	check_almost_eq(confirm.get_remaining(), 10.0, 0.001, "10 Sekunden Frist")
-	check_eq(Engine.time_scale, 1.0, "Spiel läuft hinter der Bestätigung nicht in Zeitlupe")
+	check_eq(Engine.time_scale, 0.0, "Schlacht pausiert, solange die Anzeige-Bestätigung offen ist")
+	check(_game.is_paused(), "Anzeige-Bestätigung zählt als Pause")
+	check(_game.is_display_confirm_open())
 	check(not _game.is_paused_for_settings())
+	# Hotkeys dürfen den Dialog nicht umgehen: Taste 1 wählt keinen Turm zum Bauen.
+	_game._build_type = ""
+	var build_key := InputEventKey.new()
+	build_key.keycode = KEY_1
+	build_key.pressed = true
+	_game._unhandled_input(build_key)
+	check_eq(_game._build_type, "", "Hotkey 1 baut nicht, während die Anzeige-Bestätigung offen ist")
 	check(not FileAccess.file_exists(TEST_SETTINGS_PATH), "Vor der Bestätigung wird nichts gespeichert")
 	check_eq(_game.settings.data["graphics"]["display_mode"], "full", "Anzeige ist vorübergehend aktiv")
-	# Bestätigen speichert dauerhaft.
+	# Bestätigen speichert dauerhaft und setzt die Schlacht fort.
 	confirm.press_confirm()
 	check(not confirm.is_open())
 	check(not _game.has_pending_display_change())
+	check(not _game.is_paused(), "Nach dem Bestätigen ist die Pause beendet")
+	check(not _game.is_display_confirm_open())
+	check_eq(Engine.time_scale, 1.0, "Nach dem Bestätigen läuft die Schlacht weiter")
 	check(FileAccess.file_exists(TEST_SETTINGS_PATH))
+	# Derselbe Hotkey funktioniert wieder, sobald der Dialog geschlossen ist.
+	_game._unhandled_input(build_key)
+	check_eq(_game._build_type, "clone_trooper", "Hotkey 1 wirkt nach dem Schließen wieder")
+	_game._build_type = ""
+	_game._refresh_build_state()
 	check_eq(_saved_config().get_value("graphics", "values", {}).get("display_mode", ""), "full")
 	check_eq(_game.settings.data["graphics"]["display_mode"], "full")
 
@@ -527,6 +566,7 @@ func test_display_change_requires_confirmation_with_automatic_revert() -> void:
 	check(confirm.is_open())
 	check(confirm.get_text().contains("×"), "Bestätigung nennt die Auflösung")
 	check_eq(_game.settings.data["graphics"]["resolution"], target, "Neue Auflösung vorübergehend aktiv")
+	check_eq(Engine.time_scale, 0.0, "Auch die Auflösungs-Bestätigung pausiert")
 	confirm.advance(4.0)
 	check(confirm.is_open(), "vor Ablauf der Frist bleibt die Änderung aktiv")
 	check(_game.has_pending_display_change())
@@ -1212,10 +1252,11 @@ func test_unused_effects_are_not_offered_as_options() -> void:
 		all_keys.append(str(key))
 	for key in panel._sliders.keys():
 		all_keys.append(str(key))
-	for forbidden in ["ssil", "ssr", "volumetric_fog", "volumetric", "dof", "dof_blur", "lod", "motion_blur"]:
+	for forbidden in ["ssr", "volumetric_fog", "volumetric", "dof", "dof_blur", "lod", "motion_blur"]:
 		check(not all_keys.has(forbidden), "Nicht verwendeter Effekt %s ist keine Option" % forbidden)
+	check(all_keys.has("ssil"), "SSIL ist eine echte Option (Quality-Runde)")
 	panel.select_tab("advanced")
-	check(has_text(panel, "SSIL"), "Hinweis erklärt, dass SSIL nicht verwendet wird")
+	check(has_text(panel, "SSIL"), "SSIL-Option ist beschriftet")
 	check(has_text(panel, "SSR") or has_text(panel, "Bildschirmraumreflexionen"), "Hinweis erklärt SSR")
 	check(has_text(panel, "volumetrischen Nebel"), "Hinweis erklärt volumetrischen Nebel")
 	check(has_text(panel, "Tiefenunschärfe"), "Hinweis erklärt Tiefenunschärfe")
@@ -1225,3 +1266,135 @@ func test_unused_effects_are_not_offered_as_options() -> void:
 	check(panel._switches.size() >= 12, "Schalter vorhanden")
 	check(panel._sliders.size() >= 7, "Regler vorhanden")
 	panel.press_cancel()
+
+
+func _find_shader_material(node: Node, fragment: String) -> ShaderMaterial:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.material_override is ShaderMaterial:
+			var sm0 := mi.material_override as ShaderMaterial
+			if sm0.shader != null and sm0.shader.resource_path.contains(fragment):
+				return sm0
+		if mi.mesh != null:
+			for i in mi.mesh.get_surface_count():
+				var mat := mi.mesh.surface_get_material(i)
+				if mat is ShaderMaterial:
+					var sm := mat as ShaderMaterial
+					if sm.shader != null and sm.shader.resource_path.contains(fragment):
+						return sm
+	elif node is MultiMeshInstance3D:
+		var mmi := node as MultiMeshInstance3D
+		if mmi.multimesh != null and mmi.multimesh.mesh != null:
+			var mmesh := mmi.multimesh.mesh
+			for i in mmesh.get_surface_count():
+				var mmat := mmesh.surface_get_material(i)
+				if mmat is ShaderMaterial:
+					var smm := mmat as ShaderMaterial
+					if smm.shader != null and smm.shader.resource_path.contains(fragment):
+						return smm
+	for child in node.get_children():
+		var found := _find_shader_material(child, fragment)
+		if found != null:
+			return found
+	return null
+
+
+func test_round_ssil_and_health_bar_toggles_live() -> void:
+	_begin_battle()
+	var env := _env()
+	check(not env.ssil_enabled, "SSIL im Standardprofil Hoch aus")
+	# SSIL einzeln einschalten.
+	_game.open_settings()
+	var panel := _game.settings_panel
+	_pick(panel, "ssil", "high")
+	panel.press_apply()
+	check(env.ssil_enabled, "SSIL einzeln einschaltbar")
+	check_almost_eq(env.ssil_radius, 5.0, 0.001)
+	check_almost_eq(env.ssil_intensity, 1.15, 0.001)
+	check_almost_eq(env.ssil_sharpness, 0.98, 0.001)
+	check_eq(_game.settings.data["graphics"]["quality"], "custom", "Einzeloption -> Benutzerdefiniert")
+	# Stufen wirken auf echte Environment-Werte.
+	for level in GameSettings.SSIL_LEVELS:
+		_game.open_settings()
+		_pick(_game.settings_panel, "ssil", level)
+		_game.settings_panel.press_apply()
+		check_eq(env.ssil_enabled, level != "off", "SSIL %s" % level)
+		if level == "low":
+			check_almost_eq(env.ssil_radius, 3.0, 0.001)
+			check_almost_eq(env.ssil_intensity, 0.6, 0.001)
+		elif level == "medium":
+			check_almost_eq(env.ssil_radius, 4.0, 0.001)
+			check_almost_eq(env.ssil_intensity, 0.9, 0.001)
+		elif level == "high":
+			check_almost_eq(env.ssil_radius, 5.0, 0.001)
+			check_almost_eq(env.ssil_intensity, 1.15, 0.001)
+	_game.open_settings()
+	_pick(_game.settings_panel, "ssil", "off")
+	_game.settings_panel.press_apply()
+	check(not env.ssil_enabled, "SSIL wieder aus")
+	# Lebensbalken an/aus wirkt sofort auf aktive und neue Gegner.
+	var e := _game.spawn_enemy("stormtrooper", 1)
+	e.take_damage(5.0)
+	var bar := e.get_node("HealthBar") as Node3D
+	check(bar != null)
+	check(bar.visible, "Verletzter Gegner zeigt Lebensbalken")
+	var e_all := _game.spawn_enemy("stormtrooper", 1)
+	check(not (e_all.get_node("HealthBar") as Node3D).visible, "Unverletzter Gegner ohne Balken (Standard)")
+	_game.open_settings()
+	var bars := _game.settings_panel.get_switch("show_health_bars")
+	check(bars.is_pressed())
+	bars.toggle()
+	_game.settings_panel.press_apply()
+	check_eq(_game.settings.data["gameplay"]["show_health_bars"], false)
+	check(not e.show_health_bar)
+	check(not bar.visible, "Aktiver Gegner: Balken sofort ausgeblendet")
+	var e2 := _game.spawn_enemy("stormtrooper", 1)
+	check(not e2.show_health_bar, "Neuer Gegner übernimmt die Einstellung")
+	e2.take_damage(5.0)
+	check(not (e2.get_node("HealthBar") as Node3D).visible)
+	# Wieder an: aktive Gegner zeigen ihre Balken erneut.
+	_game.open_settings()
+	_game.settings_panel.get_switch("show_health_bars").toggle()
+	_game.settings_panel.press_apply()
+	check(e.show_health_bar and e2.show_health_bar, "Lebensbalken wieder aktiv")
+	check(bar.visible, "Verletzter Gegner zeigt Balken wieder")
+	check(not (e_all.get_node("HealthBar") as Node3D).visible, "Unverletzter Gegner ohne 'immer an' weiter ohne Balken")
+	e.take_damage(1000000.0)
+	e2.take_damage(1000000.0)
+	e_all.take_damage(1000000.0)
+
+
+func test_round_terrain_and_ice_surface_detail() -> void:
+	_begin_battle()
+	var next := GameSettings.defaults()
+	next["graphics"]["quality"] = "custom"
+	next["graphics"]["surface_detail"] = "low"
+	_game.settings.apply(next, false)
+	var terrain := _game.map.get_terrain()
+	var snow := _find_shader_material(terrain, "hoth_snow")
+	check(snow != null, "Schnee-Material des Geländes gefunden")
+	if snow != null:
+		check_almost_eq(float(snow.get_shader_parameter("detail")), 0.0, 0.001, "Gelände: Niedrig setzt detail = 0")
+	var ice := _find_shader_material(terrain, "hoth_ice")
+	check(ice != null, "Eis-Material gefunden")
+	if ice != null:
+		check_almost_eq(float(ice.get_shader_parameter("detail")), 0.0, 0.001, "Eis: Niedrig setzt detail = 0")
+	check(_game.get_surface_detail_materials_updated() > 0)
+	next["graphics"]["surface_detail"] = "high"
+	_game.settings.apply(next, false)
+	if snow != null:
+		check_almost_eq(float(snow.get_shader_parameter("detail")), 1.0, 0.001, "Gelände: Hoch stellt detail = 1 her")
+	if ice != null:
+		check_almost_eq(float(ice.get_shader_parameter("detail")), 1.0, 0.001, "Eis: Hoch stellt detail = 1 her")
+
+
+func test_round_sound_mute_saves_without_window_reset() -> void:
+	_begin_battle()
+	_game._on_sound_pressed()
+	check(_game.settings.is_muted(), "Ton aus")
+	var saved: Dictionary = _saved_config().get_value("sound", "values", {})
+	check_eq(saved.get("mute", false), true, "Stummschaltung gespeichert")
+	check(AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")))
+	_game._on_sound_pressed()
+	check(not _game.settings.is_muted(), "Ton wieder an")
+	check(not AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")))

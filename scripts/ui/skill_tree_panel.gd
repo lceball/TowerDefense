@@ -22,7 +22,7 @@ const CANVAS_POS := Vector2(20.0, 92.0)
 const TREE_AREA_W := 1160.0
 const TREE_AREA_H := 528.0
 const DETAIL_X := 852.0
-const DETAIL_Y := 246.0
+const DETAIL_Y := 216.0
 const DETAIL_W := 300.0
 const DETAIL_H := 404.0
 const NODE_W := 100.0
@@ -39,7 +39,10 @@ const SLOT_OFFSETS: Array = [
 	[Vector2(-8.0, 74.0), Vector2(-8.0, 136.0), Vector2(-120.0, 198.0), Vector2(-232.0, 198.0), Vector2(-344.0, 198.0), Vector2(-120.0, 136.0), Vector2(-232.0, 136.0), Vector2(104.0, 198.0), Vector2(104.0, 136.0), Vector2(104.0, 74.0)],
 ]
 ## Position und Breite der Zweig-Beschriftungen im Baumfeld (Canvas-lokal).
-const BRANCH_LABEL_POS: Array[Vector2] = [Vector2(8.0, 4.0), Vector2(900.0, 112.0), Vector2(30.0, 490.0)]
+# Runde 10: Beschriftung 1 lag zuvor bei (900, 112) und wurde von der Detailkarte
+# (DETAIL_Y 216, Canvas-lokal y 124) verdeckt. Jetzt sitzt sie neben Beschriftung 0 in
+# der freien Kopfzeile des Baumfelds.
+const BRANCH_LABEL_POS: Array[Vector2] = [Vector2(8.0, 4.0), Vector2(240.0, 4.0), Vector2(30.0, 490.0)]
 const BRANCH_LABEL_W: Array[float] = [218.0, 240.0, 270.0]
 const STATE_LABELS := {
 	"locked": "Verborgen",
@@ -64,6 +67,12 @@ var _frame: WindowFrame
 var _open: bool = false
 var _tween: Tween = null
 var _anim_t: float = 0.0
+# Runde 10 (Performance 1920x1080): Redraw-Takte. Der Sternenhimmel (großflächige
+# Transparenzschichten) läuft mit ~12 Hz, Baumlinien mit ~20 Hz, Knotenpulse mit ~30 Hz.
+# Eingaben (Hover, Klick) zeichnen sofort neu – nur die Hintergrundanimation ist gedrosselt.
+var _bg_tick: float = 0.0
+var _canvas_tick: float = 0.0
+var _node_tick: float = 0.0
 
 var _tower: Tower = null
 var _hovered_id: String = ""
@@ -90,11 +99,14 @@ var _tree_area: Control
 var _tree_canvas: TreeCanvas
 var _core_frame: PanelContainer
 var _core_portrait: UnitPortrait
+var _core_tag: Label
 var _branch_labels: Array[Dictionary] = []
 var _node_views: Dictionary = {}
 
 # Detail / Tooltip
 var _detail_panel: PanelContainer
+var _detail_decor: DetailFrame
+var _legend_title: Label
 var _detail_stack: Control
 var _legend_box: VBoxContainer
 var _next_rows_box: VBoxContainer
@@ -134,11 +146,20 @@ class SpaceBackdrop extends Control:
 	var phase: float = 0.0
 	var _stars: Array[Dictionary] = []
 	var _nebulae: Array[Dictionary] = []
+	var _bg_tex: GradientTexture2D
+	var _glow_tex: GradientTexture2D
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		resized.connect(queue_redraw)
 		_generate()
+
+	## Weicher radialer Lichtschein als Textur-Quad (Runde 10: ersetzt gestapelte
+	## draw_circle-Schichten, die bei 1920x1080 pro Frame teuer neu vernetzt wurden).
+	func _draw_glow(center: Vector2, radius: float, color: Color) -> void:
+		if _glow_tex == null or radius <= 0.5 or color.a <= 0.002:
+			return
+		draw_texture_rect(_glow_tex, Rect2(center - Vector2(radius, radius), Vector2(radius * 2.0, radius * 2.0)), false, color)
 
 	func configure(new_accent: Color, new_colors: Array[Color]) -> void:
 		accent = new_accent
@@ -146,10 +167,33 @@ class SpaceBackdrop extends Control:
 		queue_redraw()
 
 	func _generate() -> void:
+		# Raumverlauf (1 Textur-Quad statt 18 gestapelter Rechtecke).
+		if _bg_tex == null:
+			var bg := Gradient.new()
+			bg.offsets = PackedFloat32Array([0.0, 0.45, 0.72, 1.0])
+			bg.colors = PackedColorArray([Color(0.012, 0.016, 0.045), Color(0.030, 0.036, 0.105), Color(0.030, 0.034, 0.098), Color(0.016, 0.020, 0.058)])
+			_bg_tex = GradientTexture2D.new()
+			_bg_tex.gradient = bg
+			_bg_tex.width = 8
+			_bg_tex.height = 256
+			_bg_tex.fill = GradientTexture2D.FILL_LINEAR
+			_bg_tex.fill_from = Vector2(0.0, 0.0)
+			_bg_tex.fill_to = Vector2(0.0, 1.0)
+		if _glow_tex == null:
+			var gl := Gradient.new()
+			gl.offsets = PackedFloat32Array([0.0, 0.28, 0.58, 0.82, 1.0])
+			gl.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.56), Color(1, 1, 1, 0.22), Color(1, 1, 1, 0.06), Color(1, 1, 1, 0)])
+			_glow_tex = GradientTexture2D.new()
+			_glow_tex.gradient = gl
+			_glow_tex.width = 128
+			_glow_tex.height = 128
+			_glow_tex.fill = GradientTexture2D.FILL_RADIAL
+			_glow_tex.fill_from = Vector2(0.5, 0.5)
+			_glow_tex.fill_to = Vector2(1.0, 0.5)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 2026122501
 		_stars.clear()
-		for i in 300:
+		for i in 170:
 			var roll := rng.randf()
 			var size := 0.9 + roll * roll * 2.2
 			var tint := rng.randf()
@@ -184,22 +228,20 @@ class SpaceBackdrop extends Control:
 		var s := size
 		if s.x < 4.0 or s.y < 4.0:
 			return
-		# Tiefer Raumverlauf in weichen Bändern.
-		var bands := 18
-		for i in bands:
-			var f := float(i) / float(bands - 1)
-			var col := Color(0.012, 0.016, 0.045).lerp(Color(0.030, 0.036, 0.105), smoothstep(0.0, 0.55, f))
-			col = col.lerp(Color(0.018, 0.022, 0.062), smoothstep(0.55, 1.0, f))
-			draw_rect(Rect2(0.0, s.y * f, s.x, s.y / float(bands) + 1.0), col)
-		# Milchstraßen-Band quer über den Himmel.
-		for k in 15:
-			var f2 := float(k) / 14.0
+		# Tiefer Raumverlauf als ein gebackenes Verlaufs-Quad.
+		if _bg_tex != null:
+			draw_texture_rect(_bg_tex, Rect2(0.0, 0.0, s.x, s.y), false)
+		else:
+			draw_rect(Rect2(0.0, 0.0, s.x, s.y), Color(0.020, 0.026, 0.072))
+		# Milchstraßen-Band quer über den Himmel (weiche Lichtschein-Quads, 9 statt 15).
+		for k in 9:
+			var f2 := float(k) / 8.0
 			var p := Vector2(s.x * (-0.08 + f2 * 1.18), s.y * (0.86 - f2 * 0.78))
-			var r := s.y * (0.11 + 0.05 * sin(f2 * PI))
-			draw_circle(p, r, Color(0.30, 0.42, 0.78, 0.022))
-			draw_circle(p, r * 0.62, Color(0.46, 0.56, 0.92, 0.024))
-			draw_circle(p, r * 0.30, Color(0.72, 0.80, 1.0, 0.022))
-		# Farbnebel mit langsamer Drift.
+			var r := s.y * (0.36 + 0.15 * sin(f2 * PI))
+			var ma := 0.090 + 0.045 * sin(f2 * PI)
+			_draw_glow(p, r, Color(0.30, 0.42, 0.78, ma))
+			_draw_glow(p, r * 0.50, Color(0.62, 0.72, 1.0, ma * 1.15))
+		# Farbnebel mit langsamer Drift (ein Textur-Quad je Nebel).
 		for neb in _nebulae:
 			var nd: Dictionary = neb
 			var nx: float = float(nd["x"]) + sin(phase * float(nd["speed"]) + float(nd["phase"])) * float(nd["drift"])
@@ -208,10 +250,7 @@ class SpaceBackdrop extends Control:
 			var nr: float = float(nd["radius"]) * s.y
 			var nstr: float = float(nd["strength"])
 			var center := Vector2(nx * s.x, ny * s.y)
-			for layer in 5:
-				var lf := 1.0 - float(layer) * 0.16
-				draw_circle(center, nr * lf, Color(nc.r, nc.g, nc.b, 0.020 * nstr))
-				draw_circle(center + Vector2(nr * 0.18, -nr * 0.08), nr * lf * 0.55, Color(nc.r, nc.g, nc.b, 0.020 * nstr))
+			_draw_glow(center, nr * 2.7, Color(nc.r, nc.g, nc.b, 0.26 * nstr))
 		# Zarter Schleier der Zweigfarben um die Mitte.
 		for ci in branch_colors.size():
 			var bc := branch_colors[ci]
@@ -219,16 +258,13 @@ class SpaceBackdrop extends Control:
 			var mid: Vector2 = CANVAS_CENTER + ((offs[2] as Vector2) + (offs[4] as Vector2)) * 0.5
 			var cx := s.x * 0.5 + (mid.x - TREE_AREA_W * 0.5) * (s.x / 1280.0) * 0.9
 			var cy := s.y * 0.5 + (mid.y - TREE_AREA_H * 0.5) * (s.y / 720.0) * 0.9
-			draw_circle(Vector2(cx + sin(phase * 0.10 + float(ci)) * 20.0, cy), s.y * 0.22, Color(bc.r, bc.g, bc.b, 0.020))
+			_draw_glow(Vector2(cx + sin(phase * 0.10 + float(ci)) * 20.0, cy), s.y * 0.62, Color(bc.r, bc.g, bc.b, 0.075))
 		# Planetensäum unten links mit dünner Atmosphäre.
 		var pc := Vector2(s.x * 0.08, s.y * 1.28)
 		var pr := s.y * 0.46
-		draw_circle(pc, pr + 34.0, Color(0.20, 0.42, 0.85, 0.035))
-		draw_circle(pc, pr + 18.0, Color(0.28, 0.52, 0.95, 0.060))
-		draw_circle(pc, pr + 6.0, Color(0.40, 0.66, 1.0, 0.10))
+		_draw_glow(pc, pr + 150.0, Color(0.26, 0.50, 0.95, 0.18))
 		draw_circle(pc, pr, Color(0.035, 0.070, 0.145, 1.0))
-		draw_circle(pc + Vector2(-pr * 0.22, -pr * 0.20), pr * 0.84, Color(0.052, 0.095, 0.185, 1.0))
-		draw_circle(pc + Vector2(-pr * 0.36, -pr * 0.34), pr * 0.42, Color(0.075, 0.130, 0.245, 0.85))
+		draw_circle(pc + Vector2(-pr * 0.22, -pr * 0.20), pr * 0.84, Color(0.056, 0.100, 0.192, 1.0))
 		draw_arc(pc, pr + 2.0, PI * 1.10, PI * 1.94, 72, Color(0.62, 0.84, 1.0, 0.60), 2.4, true)
 		draw_arc(pc, pr + 9.0, PI * 1.14, PI * 1.90, 72, Color(0.42, 0.70, 1.0, 0.20), 7.0, true)
 		# Sterne mit Funkeln und Kreuz-Glanz bei den größten.
@@ -434,7 +470,7 @@ class TreeCanvas extends Control:
 		resized.connect(_set_full_rect)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 5150731
-		for i in 110:
+		for i in 72:
 			_dust.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.7, 2.2)))
 
 	func _set_full_rect() -> void:
@@ -491,13 +527,30 @@ class TreeCanvas extends Control:
 		for ri in 3:
 			var rad := 118.0 + float(ri) * 92.0
 			draw_arc(CANVAS_CENTER, rad, 0.0, TAU, 96, Color(0.55, 0.72, 0.98, 0.055 - 0.010 * float(ri)), 1.2, true)
-			var ticks := 24 + ri * 12
+			var ticks := 16 + ri * 8
 			for ti in ticks:
 				var ta := float(ti) * TAU / float(ticks) + phase * (0.035 if (ri % 2) == 1 else -0.025)
 				var inner := rad - (5.0 if (ti % 4) == 0 else 2.5)
 				var tc := Color(0.62, 0.80, 1.0, 0.18 if (ti % 4) == 0 else 0.08)
 				draw_line(CANVAS_CENTER + Vector2(cos(ta), sin(ta)) * inner, CANVAS_CENTER + Vector2(cos(ta), sin(ta)) * rad, tc, 1.0, true)
 		_draw_core()
+		# Konstellations-Sockel: alle künftigen Slots als zarte Holo-Rauten andeuten.
+		for bi in branches.size():
+			var bslot: Dictionary = branches[bi]
+			var scol: Color = bslot["color"]
+			var sslots: Array = bslot.get("slots", [])
+			var sown: int = int(bslot.get("owned", 0))
+			for si in sslots.size():
+				var sp0: Vector2 = sslots[si]
+				var sp_pulse := 0.5 + 0.5 * sin(phase * 1.1 + float(si) * 0.7 + float(bi) * 2.0)
+				var sa := 0.10 + 0.05 * sp_pulse + 0.015 * float(sown)
+				var sock := PackedVector2Array([
+					sp0 + Vector2(0.0, -15.0), sp0 + Vector2(27.0, -8.0), sp0 + Vector2(34.0, 0.0), sp0 + Vector2(27.0, 8.0),
+					sp0 + Vector2(0.0, 15.0), sp0 + Vector2(-27.0, 8.0), sp0 + Vector2(-34.0, 0.0), sp0 + Vector2(-27.0, -8.0),
+				])
+				sock.append(sock[0])
+				draw_polyline(sock, Color(scol.r, scol.g, scol.b, sa), 1.1, false)
+				draw_circle(sp0, 2.2, Color(scol.r, scol.g, scol.b, sa * 1.6))
 		# Verbindungen: Kern → Wurzeln, Knoten → nächste Knoten.
 		for b in branches:
 			var branch: Dictionary = b
@@ -518,22 +571,24 @@ class TreeCanvas extends Control:
 				var pts := _curve_points(p0, p1, bend, 26)
 				if pts.is_empty():
 					continue
-				draw_polyline(pts, Color(color.r, color.g, color.b, 0.07), 13.0, true)
-				draw_polyline(pts, Color(color.r, color.g, color.b, 0.14), 7.0, true)
+				# Breite Scheinlagen ohne Antialiasing (weich und deutlich günstiger zu rastern);
+				# nur die dünne Kernlinie behält Kantenglättung.
+				draw_polyline(pts, Color(color.r, color.g, color.b, 0.07), 13.0, false)
+				draw_polyline(pts, Color(color.r, color.g, color.b, 0.15), 7.0, false)
 				if owned_link:
-					draw_polyline(pts, Color(color.r, color.g, color.b, 0.92), 2.8, true)
-					draw_polyline(pts, Color(1.0, 1.0, 1.0, 0.40), 1.0, true)
+					draw_polyline(pts, Color(color.r, color.g, color.b, 0.92), 3.0, true)
+					draw_polyline(pts, Color(1.0, 1.0, 1.0, 0.46), 1.1, false)
 				else:
 					var pulse := 0.62 + 0.30 * sin(phase * 2.6 + float(ei))
-					var dash_count := 10
+					var dash_count := 8
 					for d in dash_count:
 						var t0 := (float(d) + fposmod(phase * 0.38, 1.0)) / float(dash_count)
 						if t0 >= 0.96:
 							continue
-						var t1 := minf(t0 + 0.05, 0.98)
+						var t1 := minf(t0 + 0.06, 0.98)
 						var seg := _curve_slice(p0, p1, bend, t0, t1)
-						draw_polyline(seg, Color(color.r, color.g, color.b, 0.74 * pulse), 2.5, true)
-						draw_polyline(seg, Color(1.0, 1.0, 1.0, 0.36 * pulse), 0.9, true)
+						draw_polyline(seg, Color(color.r, color.g, color.b, 0.84 * pulse), 2.8, false)
+						draw_polyline(seg, Color(1.0, 1.0, 1.0, 0.42 * pulse), 1.0, false)
 					# Pfeilspitze kurz vor der Grenze des nächsten Knotens.
 					var seg_len := p0.distance_to(p1)
 					if seg_len > 56.0:
@@ -554,19 +609,30 @@ class TreeCanvas extends Control:
 
 	func _draw_core() -> void:
 		var pulse := 0.5 + 0.5 * sin(phase * 1.6)
-		draw_circle(CANVAS_CENTER, 58.0, Color(core_color.r, core_color.g, core_color.b, 0.05 + 0.03 * pulse))
-		draw_circle(CANVAS_CENTER, 46.0, Color(core_color.r, core_color.g, core_color.b, 0.09 + 0.05 * pulse))
-		draw_circle(CANVAS_CENTER, 38.0, Color(0.035, 0.055, 0.115, 0.92))
-		draw_arc(CANVAS_CENTER, 42.0, 0.0, TAU, 48, Color(core_color.r, core_color.g, core_color.b, 0.55), 1.6, true)
-		# Wandernde Lichtbögen um den Kern.
+		var cc := core_color
+		draw_circle(CANVAS_CENTER, 64.0, Color(cc.r, cc.g, cc.b, 0.040 + 0.022 * pulse))
+		draw_circle(CANVAS_CENTER, 56.0, Color(cc.r, cc.g, cc.b, 0.062 + 0.030 * pulse))
+		draw_circle(CANVAS_CENTER, 47.0, Color(cc.r, cc.g, cc.b, 0.085 + 0.040 * pulse))
+		draw_circle(CANVAS_CENTER, 38.0, Color(0.030, 0.050, 0.108, 0.96))
+		draw_circle(CANVAS_CENTER, 33.0, Color(cc.r * 0.14 + 0.030, cc.g * 0.14 + 0.050, cc.b * 0.16 + 0.090, 0.90))
+		# Fester Leuchtring mit Skalenstrichen.
+		draw_arc(CANVAS_CENTER, 39.5, 0.0, TAU, 64, Color(cc.r, cc.g, cc.b, 0.70), 1.8, true)
+		for i in 24:
+			var ta := float(i) * TAU / 24.0 + phase * 0.10
+			var r0 := 51.0 if (i % 3) == 0 else 52.5
+			draw_line(CANVAS_CENTER + Vector2(cos(ta), sin(ta)) * r0, CANVAS_CENTER + Vector2(cos(ta), sin(ta)) * 55.0, Color(cc.r, cc.g, cc.b, 0.50 if (i % 3) == 0 else 0.26), 1.4, true)
+		# Drei rotierende Lichtbögen um den Kern.
 		for i in 3:
-			var a0 := phase * (0.45 + 0.12 * float(i)) + float(i) * TAU / 3.0
-			draw_arc(CANVAS_CENTER, 48.0 + float(i) * 3.0, a0, a0 + 0.95, 18, Color(core_color.r, core_color.g, core_color.b, 0.50), 1.8, true)
+			var a0 := phase * (0.42 + 0.10 * float(i)) + float(i) * TAU / 3.0
+			draw_arc(CANVAS_CENTER, 44.5 + float(i) * 2.5, a0, a0 + 1.05, 22, Color(cc.r, cc.g, cc.b, 0.62), 2.3, true)
+			draw_circle(CANVAS_CENTER + Vector2(cos(a0), sin(a0)) * (44.5 + float(i) * 2.5), 2.2, Color(1.0, 0.97, 0.88, 0.90))
+		# Sechs pulsierende Eckfunken.
 		for i in 6:
 			var ang := float(i) * TAU / 6.0 - phase * 0.25
-			var sp := CANVAS_CENTER + Vector2(cos(ang), sin(ang)) * 56.0
+			var sp := CANVAS_CENTER + Vector2(cos(ang), sin(ang)) * 58.0
 			var tw := 0.4 + 0.6 * (0.5 + 0.5 * sin(phase * 1.9 + float(i) * 1.4))
-			draw_circle(sp, 2.0, Color(1.0, 0.95, 0.82, 0.70 * tw))
+			draw_circle(sp, 4.0, Color(cc.r, cc.g, cc.b, 0.18 * tw))
+			draw_circle(sp, 1.9, Color(1.0, 0.96, 0.84, 0.82 * tw))
 
 	func _ctrl(p0: Vector2, p1: Vector2, bend: float) -> Vector2:
 		var mid := (p0 + p1) * 0.5
@@ -590,6 +656,110 @@ class TreeCanvas extends Control:
 		for i in 5:
 			pts.append(_curve_pos(p0, p1, bend, lerpf(t0, t1, float(i) / 4.0)))
 		return pts
+
+
+## Zweig-Plakette: schräge Glasplatte hinter dem Zweignamen mit Akzentkante, Symbolplatz
+## und Fortschrittsbalken (gefüllt nach investierten Punkten im Zweig).
+class BranchPlate extends Control:
+	var color: Color = Color.WHITE
+	var owned: int = 0
+	var total: int = 9
+	var phase: float = 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func configure(new_color: Color, new_owned: int, new_total: int) -> void:
+		color = new_color
+		owned = clampi(new_owned, 0, maxi(1, new_total))
+		total = maxi(1, new_total)
+		queue_redraw()
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if w < 24.0 or h < 12.0:
+			return
+		var c := color
+		var pulse := 0.5 + 0.5 * sin(phase * 1.3)
+		var plate := PackedVector2Array([
+			Vector2(0.0, 3.0), Vector2(w - 12.0, 3.0), Vector2(w, 15.0),
+			Vector2(w, h - 3.0), Vector2(8.0, h - 3.0), Vector2(0.0, h - 11.0),
+		])
+		if owned > 0:
+			var glow := PackedVector2Array()
+			for p in plate:
+				glow.append(Vector2(w * 0.5, h * 0.5) + (p - Vector2(w * 0.5, h * 0.5)) * 1.04)
+			draw_colored_polygon(glow, Color(c.r, c.g, c.b, 0.05 + 0.02 * pulse))
+		draw_colored_polygon(plate, Color(c.r * 0.09 + 0.022, c.g * 0.09 + 0.034, c.b * 0.10 + 0.072, 0.86))
+		# Obere Lichtkante.
+		var band := PackedVector2Array([Vector2(0.0, 3.0), Vector2(w - 12.0, 3.0), Vector2(w, 15.0), Vector2(w, 20.0), Vector2(w - 12.0, 8.0), Vector2(0.0, 8.0)])
+		draw_colored_polygon(band, Color(c.r, c.g, c.b, 0.16))
+		draw_polyline(_closed(plate), Color(c.r, c.g, c.b, 0.52), 1.2, true)
+		# Akzentkante links.
+		draw_colored_polygon(PackedVector2Array([Vector2(0.0, 3.0), Vector2(3.0, 3.0), Vector2(3.0, h - 9.0), Vector2(0.0, h - 11.0)]), Color(c.r, c.g, c.b, 0.92))
+		# Symbolplatz (Hex-Rahmen) für die Zweig-Glyphe.
+		var gx := 17.0
+		var gy := h * 0.5
+		var gh := PackedVector2Array([
+			Vector2(gx - 7.5, gy - 8.0), Vector2(gx + 7.5, gy - 8.0), Vector2(gx + 11.0, gy),
+			Vector2(gx + 7.5, gy + 8.0), Vector2(gx - 7.5, gy + 8.0), Vector2(gx - 11.0, gy),
+		])
+		draw_colored_polygon(gh, Color(c.r, c.g, c.b, 0.14))
+		draw_polyline(_closed(gh), Color(c.r, c.g, c.b, 0.60), 1.2, true)
+		# Fortschrittsbalken unter den Texten.
+		var bar_x := 33.0
+		var bar_w := maxf(10.0, w - bar_x - 14.0)
+		var bar_y := h - 6.0
+		draw_line(Vector2(bar_x, bar_y), Vector2(bar_x + bar_w, bar_y), Color(0.42, 0.55, 0.74, 0.34), 2.4, true)
+		var ratio := clampf(float(owned) / float(total), 0.0, 1.0)
+		if ratio > 0.0:
+			draw_line(Vector2(bar_x, bar_y), Vector2(bar_x + bar_w * ratio, bar_y), Color(c.r, c.g, c.b, 0.95), 2.6, true)
+			var tip_x := bar_x + bar_w * ratio
+			draw_circle(Vector2(tip_x, bar_y), 3.4, Color(c.r, c.g, c.b, 0.24 + 0.12 * pulse))
+			draw_circle(Vector2(tip_x, bar_y), 1.7, Color(1.0, 1.0, 1.0, 0.92))
+		for i in total:
+			var tx := bar_x + bar_w * (float(i) / float(total))
+			draw_line(Vector2(tx, bar_y - 1.0), Vector2(tx, bar_y + 1.0), Color(0.02, 0.04, 0.08, 0.85), 1.0, true)
+
+	func _closed(pts: PackedVector2Array) -> PackedVector2Array:
+		var out := PackedVector2Array(pts)
+		out.append(pts[0])
+		return out
+
+
+## Detailkarten-Schmuck: Akzentlinie oben und Eckklammern (liegt über der Karte, zeichnet
+## nur im Randbereich und blockiert keine Eingaben).
+class DetailFrame extends Control:
+	var accent: Color = Color("#ffd86b")
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func configure(new_accent: Color) -> void:
+		accent = new_accent
+		queue_redraw()
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if w < 24.0 or h < 24.0:
+			return
+		var a := accent
+		draw_line(Vector2(26.0, 3.0), Vector2(w * 0.5 - 8.0, 3.0), Color(a.r, a.g, a.b, 0.0), 2.0, true)
+		draw_line(Vector2(w * 0.5 + 8.0, 3.0), Vector2(w - 26.0, 3.0), Color(a.r, a.g, a.b, 0.55), 2.0, true)
+		var dia := PackedVector2Array([Vector2(w * 0.5, 0.4), Vector2(w * 0.5 + 4.2, 3.2), Vector2(w * 0.5, 6.0), Vector2(w * 0.5 - 4.2, 3.2)])
+		draw_colored_polygon(dia, Color(a.r, a.g, a.b, 0.95))
+		var bc := Color(a.r, a.g, a.b, 0.65)
+		for corner in 4:
+			var cx := 6.0 if (corner % 2) == 0 else w - 6.0
+			var cy := 10.0 if corner < 2 else h - 6.0
+			var sx := 1.0 if (corner % 2) == 0 else -1.0
+			var sy := 1.0 if corner < 2 else -1.0
+			draw_line(Vector2(cx, cy), Vector2(cx + sx * 8.0, cy), bc, 1.6, true)
+			draw_line(Vector2(cx, cy), Vector2(cx, cy + sy * 8.0), bc, 1.6, true)
 
 
 ## Holo-Kristall (100 × 48): sechseckiger Leuchtknoten mit Glyphen-Wasserzeichen, Name,
@@ -620,33 +790,38 @@ class HoloNodeButton extends Button:
 		flat = true
 		focus_mode = Control.FOCUS_NONE
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		# Druck-Sound übernimmt das Panel/Game (ui_confirm bei Erfolg, ui_error bei Fehlschlag):
+		# der automatische ui_click der UI-Hooks wird dadurch nicht zusätzlich abgespielt.
+		set_meta("eb_sfx_press", "")
 		for sb_name in ["normal", "hover", "pressed", "disabled", "focus"]:
 			add_theme_stylebox_override(sb_name, StyleBoxEmpty.new())
 		_seed = float(abs(hash(node_id)) % 628) / 100.0
-		_glyph_label = UIStyle.label(glyph, 24, color.lightened(0.25), 700, true)
+		_glyph_label = UIStyle.label(glyph, 28, color.lightened(0.25), 700, true)
 		_glyph_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_glyph_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_glyph_label.position = Vector2(-2.0, -1.0)
-		_glyph_label.size = Vector2(NODE_W, NODE_H)
+		_glyph_label.position = Vector2(4.0, 0.0)
+		_glyph_label.size = Vector2(NODE_W - 8.0, NODE_H)
 		_glyph_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_glyph_label.modulate = Color(1.0, 1.0, 1.0, 0.22)
 		add_child(_glyph_label)
-		_name_label = UIStyle.label(str(info.get("name", "")), 10, UIStyle.TEXT_BRIGHT, 700)
+		var node_name := str(info.get("name", ""))
+		var name_size := 10 if (not node_name.contains(" ") and node_name.length() > 13) else 11
+		_name_label = UIStyle.label(node_name, name_size, UIStyle.TEXT_BRIGHT, 700)
 		_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_name_label.position = Vector2(4.0, 4.0)
-		_name_label.size = Vector2(NODE_W - 17.0, NODE_H - 10.0)
+		_name_label.position = Vector2(5.0, 3.0)
+		_name_label.size = Vector2(NODE_W - 20.0, 28.0)
 		_name_label.add_theme_constant_override("outline_size", 4)
-		_name_label.add_theme_color_override("font_outline_color", Color(0.015, 0.025, 0.060, 0.95))
-		_name_label.add_theme_constant_override("line_spacing", -3)
+		_name_label.add_theme_color_override("font_outline_color", Color(0.012, 0.020, 0.050, 1.0))
+		_name_label.add_theme_constant_override("line_spacing", -4)
 		_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_name_label)
-		_cost_label = UIStyle.label(str(cost), 10, Color("#ffe9a8"), 700, true)
+		_cost_label = UIStyle.label(str(cost), 11, Color("#ffe9a8"), 700, true)
 		_cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_cost_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_cost_label.position = Vector2(NODE_W - 14.0, NODE_H * 0.5 - 8.0)
-		_cost_label.size = Vector2(18.0, 16.0)
+		_cost_label.position = Vector2(NODE_W - 17.0, NODE_H * 0.5 - 8.0)
+		_cost_label.size = Vector2(19.0, 16.0)
 		_cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_cost_label)
 		apply_state(new_state, color)
@@ -660,22 +835,24 @@ class HoloNodeButton extends Button:
 		var name_col := UIStyle.TEXT_BRIGHT
 		var cost_col := Color("#ffe9a8")
 		if owned:
-			name_col = Color("#fffdf2")
+			name_col = Color("#fffbf0")
 			cost_col = Color("#ffe9a8")
 		elif avail:
-			name_col = Color("#f2fbff")
-			cost_col = Color("#b9ffe6")
+			name_col = Color("#f6fdff")
+			cost_col = Color("#c4ffe9")
 		elif ready:
-			name_col = Color("#cddcee")
-			cost_col = Color("#b9cdea")
+			name_col = Color("#c2d3e8")
+			cost_col = Color("#a8bddb")
 		if _name_label != null:
 			_name_label.add_theme_color_override("font_color", name_col)
 		if _cost_label != null:
 			_cost_label.add_theme_color_override("font_color", cost_col)
 			_cost_label.text = str(cost)
 		if _glyph_label != null:
-			_glyph_label.add_theme_color_override("font_color", color.lightened(0.30))
-			_glyph_label.modulate = Color(1.0, 1.0, 1.0, 0.34 if owned else 0.24 if avail else 0.14)
+			_glyph_label.add_theme_color_override("font_color", color.lightened(0.40))
+			_glyph_label.modulate = Color(1.0, 1.0, 1.0, 0.30 if owned else 0.22 if avail else 0.12)
+			_glyph_label.size = Vector2(NODE_W - 18.0, NODE_H - 8.0)
+			_glyph_label.position = Vector2(0.0, 0.0)
 		queue_redraw()
 
 	func set_hovered(value: bool) -> void:
@@ -779,24 +956,41 @@ class HoloNodeButton extends Button:
 			var dir := Vector2(1.0, 1.0) if px.x < center.x else Vector2(-1.0, -1.0)
 			draw_line(px, px + Vector2(dir.x * 6.0, 0.0), tick, 1.2, true)
 			draw_line(px, px + Vector2(0.0, dir.y * 4.0), tick, 1.2, true)
-		# Stufen-Pips (5 kleine Rauten, gefüllt bis zur Stufe).
-		var pip_col := Color(1.0, 0.90, 0.62, 0.95) if owned else Color(c.r, c.g, c.b, 0.90) if avail else Color(0.62, 0.74, 0.92, 0.55)
+		# Stufen-Pips (5 Rauten, gefüllt bis zur Stufe) unten mittig.
+		var pip_col := Color(1.0, 0.92, 0.66, 0.98) if owned else Color(c.r, c.g, c.b, 0.95) if avail else Color(0.66, 0.78, 0.95, 0.70)
 		for i in 5:
-			var pc := Vector2(center.x - 16.0 + float(i) * 8.0, h - 5.0)
-			var pr := 2.6 if i < tier else 1.7
+			var pc := Vector2(center.x - 16.0 + float(i) * 8.0, h - 6.5)
+			var pr := 2.9 if i < tier else 1.9
 			var pts := PackedVector2Array([pc + Vector2(0.0, -pr), pc + Vector2(pr, 0.0), pc + Vector2(0.0, pr), pc + Vector2(-pr, 0.0)])
-			draw_colored_polygon(pts, pip_col if i < tier else Color(0.55, 0.64, 0.78, 0.35))
+			if i < tier:
+				draw_circle(pc, pr + 1.4, Color(pip_col.r, pip_col.g, pip_col.b, 0.16))
+				draw_colored_polygon(pts, pip_col)
+			else:
+				draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(0.58, 0.68, 0.82, 0.40), 1.0, true)
+		# Statusmarke oben links: Goldstern (freigeschaltet), Raute (freischaltbar), Schloss (zu wenig Punkte).
 		if owned:
-			var star_c := Vector2(12.0, 10.0)
-			var sa := 0.74 + 0.26 * sin(phase * 1.9 + _seed)
-			draw_circle(star_c, 6.2, Color(1.0, 0.86, 0.42, 0.20 * sa))
-			draw_colored_polygon(_star_poly(star_c, 4.6, 1.9), Color(1.0, 0.93, 0.66, 0.95 * sa))
+			var star_c := Vector2(11.0, h - 9.0)
+			var sa := 0.78 + 0.22 * sin(phase * 1.9 + _seed)
+			draw_circle(star_c, 6.4, Color(1.0, 0.86, 0.42, 0.22 * sa))
+			draw_colored_polygon(_star_poly(star_c, 4.9, 2.0), Color(1.0, 0.94, 0.68, 0.98 * sa))
+		elif avail:
+			var ma := 0.62 + 0.38 * sin(phase * 2.6 + _seed)
+			var mc := Vector2(10.5, h - 9.0)
+			var diamond := PackedVector2Array([mc + Vector2(0.0, -4.4), mc + Vector2(4.0, 0.0), mc + Vector2(0.0, 4.4), mc + Vector2(-4.0, 0.0)])
+			draw_colored_polygon(diamond, Color(c.r, c.g, c.b, 0.60 + 0.38 * ma))
+			draw_circle(mc, 1.3, Color(1.0, 1.0, 1.0, 0.75 + 0.25 * ma))
+		elif ready:
+			var lc := Vector2(10.5, h - 9.0)
+			var lock_col := Color(0.72, 0.82, 0.96, 0.78)
+			draw_rect(Rect2(lc.x - 4.6, lc.y - 1.0, 9.2, 6.4), lock_col)
+			draw_arc(lc + Vector2(0.0, -1.2), 3.2, PI, TAU, 10, lock_col, 1.5, true)
+			draw_circle(lc + Vector2(0.0, 2.2), 1.1, Color(0.06, 0.09, 0.15, 0.95))
 		# Kosten-Sockel am rechten Rand (kleines Hex mit Zahl).
 		var socket := Vector2(w - 4.0, h * 0.5)
-		var hex_c := Color(0.020, 0.035, 0.080, 0.94)
-		draw_colored_polygon(_hex_poly(socket, 10.0, 10.0, 4.0), hex_c)
-		var socket_ring := Color(1.0, 0.88, 0.52, 0.92) if owned else Color(c.r, c.g, c.b, 0.88) if avail else Color(0.62, 0.76, 0.94, 0.62)
-		draw_polyline(_closed(_hex_poly(socket, 9.0, 9.0, 3.6)), socket_ring, 1.4, true)
+		var hex_c := Color(0.020, 0.035, 0.080, 0.96)
+		draw_colored_polygon(_hex_poly(socket, 10.5, 10.5, 4.2), hex_c)
+		var socket_ring := Color(1.0, 0.88, 0.52, 0.95) if owned else Color(c.r, c.g, c.b, 0.92) if avail else Color(0.62, 0.76, 0.94, 0.70)
+		draw_polyline(_closed(_hex_poly(socket, 9.4, 9.4, 3.8)), socket_ring, 1.6, true)
 
 	func _star_poly(center: Vector2, outer: float, inner: float) -> PackedVector2Array:
 		var pts := PackedVector2Array()
@@ -1100,26 +1294,40 @@ func _process(delta: float) -> void:
 	var ts := Engine.time_scale
 	var dt := delta / ts if ts > 0.001 else 1.0 / 60.0
 	_anim_t += dt
-	if _backdrop != null:
-		_backdrop.phase = _anim_t
-		_backdrop.queue_redraw()
-	if _frame != null:
-		_frame.phase = _anim_t
-		_frame.queue_redraw()
-	if _tree_canvas != null:
-		_tree_canvas.phase = _anim_t
-		_tree_canvas.queue_redraw()
-	if _xp_bar != null:
-		_xp_bar.phase = _anim_t
-		_xp_bar.queue_redraw()
-	if _point_pips != null:
-		_point_pips.phase = _anim_t
-		_point_pips.queue_redraw()
-	for node_id in _node_views:
-		var view: Dictionary = _node_views[node_id]
-		var button := view.get("button") as HoloNodeButton
-		if button != null:
-			button.set_phase(_anim_t)
+	_bg_tick += dt
+	_canvas_tick += dt
+	_node_tick += dt
+	if _bg_tick >= 0.10:
+		_bg_tick = fmod(_bg_tick, 0.10)
+		if _backdrop != null:
+			_backdrop.phase = _anim_t
+			_backdrop.queue_redraw()
+		if _frame != null:
+			_frame.phase = _anim_t
+			_frame.queue_redraw()
+	if _canvas_tick >= 0.066:
+		_canvas_tick = fmod(_canvas_tick, 0.066)
+		if _tree_canvas != null:
+			_tree_canvas.phase = _anim_t
+			_tree_canvas.queue_redraw()
+	if _node_tick >= 0.04:
+		_node_tick = fmod(_node_tick, 0.04)
+		if _xp_bar != null:
+			_xp_bar.phase = _anim_t
+			_xp_bar.queue_redraw()
+		if _point_pips != null:
+			_point_pips.phase = _anim_t
+			_point_pips.queue_redraw()
+		for node_id in _node_views:
+			var view: Dictionary = _node_views[node_id]
+			var button := view.get("button") as HoloNodeButton
+			if button != null:
+				button.set_phase(_anim_t)
+		for lbl in _branch_labels:
+			var plate := lbl.get("plate") as BranchPlate
+			if plate != null:
+				plate.phase = _anim_t
+				plate.queue_redraw()
 
 
 # ==============================================================================
@@ -1187,28 +1395,28 @@ func _build_header() -> void:
 	_portrait_frame.size = Vector2(64.0, 64.0)
 	_portrait_frame.add_theme_stylebox_override("panel", _flat_box(Color(0.05, 0.085, 0.16, 0.85), Color(1.0, 0.85, 0.50, 0.55), 1, 18, 6))
 	header.add_child(_portrait_frame)
-	_portrait = UnitPortrait.new("ahsoka", 46.0)
+	_portrait = UnitPortrait.new("ahsoka", 50.0)
 	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_portrait_frame.add_child(_portrait)
 
-	_eyebrow_label = UIStyle.label("SKILL TREE", 11, Color("#ffe6a8"), 700, true, true, 1.2)
+	_eyebrow_label = UIStyle.label("SKILL TREE", 11, Color("#ffe6a8"), 700, true, true, 1.6)
 	_eyebrow_label.position = Vector2(80.0, 0.0)
 	_eyebrow_label.size = Vector2(620.0, 15.0)
 	header.add_child(_eyebrow_label)
-	_title_label = UIStyle.label("", 25, UIStyle.TEXT_BRIGHT, 700, true)
+	_title_label = UIStyle.label("", 26, UIStyle.TEXT_BRIGHT, 700, true)
 	_title_label.position = Vector2(80.0, 13.0)
 	_title_label.size = Vector2(640.0, 32.0)
 	_title_label.clip_text = true
 	_title_label.add_theme_constant_override("outline_size", 4)
 	_title_label.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.05, 0.75))
 	header.add_child(_title_label)
-	_spec_label = UIStyle.label("", 12, UIStyle.MUTED, 500)
-	_spec_label.position = Vector2(80.0, 44.0)
-	_spec_label.size = Vector2(560.0, 18.0)
+	_spec_label = UIStyle.label("", 13, UIStyle.MUTED, 500)
+	_spec_label.position = Vector2(80.0, 45.0)
+	_spec_label.size = Vector2(560.0, 19.0)
 	_spec_label.clip_text = true
 	header.add_child(_spec_label)
 
-	_points_label = UIStyle.label("", 16, Color("#ffe9a8"), 700, true, true, 0.5)
+	_points_label = UIStyle.label("", 18, Color("#ffe9a8"), 700, true, true, 0.6)
 	_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_points_label.position = Vector2(820.0, 2.0)
 	_points_label.size = Vector2(232.0, 24.0)
@@ -1240,13 +1448,13 @@ func _build_header() -> void:
 	_close_button.pressed.connect(close)
 	header.add_child(_close_button)
 
-	var xp_caption := UIStyle.label("ERFAHRUNG", 11, UIStyle.HINT_DIM, 700, true, true, 1.0)
+	var xp_caption := UIStyle.label("ERFAHRUNG", 11, Color(0.62, 0.74, 0.90), 700, true, true, 1.2)
 	xp_caption.position = Vector2(648.0, 46.0)
 	xp_caption.size = Vector2(90.0, 14.0)
 	header.add_child(xp_caption)
 	_xp_bar = XpBar.new()
-	_xp_bar.position = Vector2(742.0, 50.0)
-	_xp_bar.size = Vector2(252.0, 9.0)
+	_xp_bar.position = Vector2(742.0, 49.0)
+	_xp_bar.size = Vector2(252.0, 10.0)
 	header.add_child(_xp_bar)
 	_level_label = UIStyle.label("", 11, UIStyle.TEXT_SOFT, 700, true, true, 0.6)
 	_level_label.position = Vector2(1000.0, 46.0)
@@ -1284,6 +1492,11 @@ func _build_detail_panel() -> void:
 	_detail_panel.custom_minimum_size = Vector2(DETAIL_W, DETAIL_H)
 	_detail_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.add_child(_detail_panel)
+	_detail_decor = DetailFrame.new()
+	_detail_decor.name = "DetailDecor"
+	_detail_decor.position = Vector2(DETAIL_X, DETAIL_Y)
+	_detail_decor.size = Vector2(DETAIL_W, DETAIL_H)
+	_panel.add_child(_detail_decor)
 
 	_detail_stack = Control.new()
 	_detail_stack.name = "DetailStack"
@@ -1293,18 +1506,18 @@ func _build_detail_panel() -> void:
 
 	_legend_box = VBoxContainer.new()
 	_legend_box.name = "Legend"
-	_legend_box.add_theme_constant_override("separation", 3)
+	_legend_box.add_theme_constant_override("separation", 4)
 	_legend_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_legend_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_detail_stack.add_child(_legend_box)
 
-	var legend_title := UIStyle.label("KONSTELLATION", 11, Color("#ffe6a8"), 700, true, true, 1.0)
-	_legend_box.add_child(legend_title)
+	_legend_title = UIStyle.label("KONSTELLATION", 12, Color("#ffe6a8"), 700, true, true, 1.4)
+	_legend_box.add_child(_legend_title)
 	_legend_box.add_child(_legend_row("Freigeschalteter Knoten", Color("#ffe08a"), "Goldstern, Pips, Leuchtlinie"))
 	_legend_box.add_child(_legend_row("Nächster Knoten", Color("#7dffcf"), "Pulsiert, Pfeil zeigt den Weg"))
 	_legend_box.add_child(_legend_row("Verborgene Stufe", Color("#8296b0"), "Erscheint nach dem nächsten Knoten"))
 	_legend_box.add_child(_divider())
-	var next_title := UIStyle.label("NÄCHSTE KNOTEN", 11, Color("#ffe6a8"), 700, true, true, 1.0)
+	var next_title := UIStyle.label("NÄCHSTE KNOTEN", 12, Color("#ffe6a8"), 700, true, true, 1.4)
 	_legend_box.add_child(next_title)
 	_next_rows_box = VBoxContainer.new()
 	_next_rows_box.name = "NextRows"
@@ -1324,7 +1537,7 @@ func _build_detail_panel() -> void:
 	_tip_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_tip_box.add_child(_tip_badge)
-	_tip_badge_label = UIStyle.label("EINSTIEG · STUFE 1 / 5", 10, Color("#ffe6a8"), 700, true, true, 0.8)
+	_tip_badge_label = UIStyle.label("EINSTIEG · STUFE 1 / 5", 11, Color("#ffe6a8"), 700, true, true, 0.8)
 	_tip_badge.add_child(_tip_badge_label)
 
 	var title_row := HBoxContainer.new()
@@ -1341,7 +1554,7 @@ func _build_detail_panel() -> void:
 
 	_tip_branch = UIStyle.label("", 11, UIStyle.MUTED, 600)
 	_tip_box.add_child(_tip_branch)
-	_tip_desc = UIStyle.label("", 11, UIStyle.TEXT_SOFT, 500)
+	_tip_desc = UIStyle.label("", 12, Color(0.82, 0.90, 0.97), 500)
 	_tip_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tip_box.add_child(_tip_desc)
 	_tip_cost = UIStyle.label("", 11, Color("#ffe9a8"), 700)
@@ -1351,13 +1564,13 @@ func _build_detail_panel() -> void:
 	_tip_box.add_child(_tip_req)
 	_tip_status = UIStyle.label("", 11, UIStyle.TEXT_SOFT, 700)
 	_tip_box.add_child(_tip_status)
-	_tip_current = UIStyle.label("", 11, UIStyle.TEXT_SOFT, 500)
+	_tip_current = UIStyle.label("", 12, UIStyle.TEXT_SOFT, 500)
 	_tip_current.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tip_box.add_child(_tip_current)
 	_tip_after_card = PanelContainer.new()
 	_tip_after_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip_box.add_child(_tip_after_card)
-	_tip_after = UIStyle.label("", 11, Color("#c8ffe9"), 600)
+	_tip_after = UIStyle.label("", 12, Color("#c8ffe9"), 600)
 	_tip_after.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tip_after_card.add_child(_tip_after)
 	_tip_limit = UIStyle.label("", 11, UIStyle.MUTED, 500)
@@ -1382,9 +1595,9 @@ func _legend_row(title: String, color: Color, sub: String) -> Control:
 	col.add_theme_constant_override("separation", -2)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(col)
-	var title_lbl := UIStyle.label(title, 11, color.lightened(0.25), 700)
+	var title_lbl := UIStyle.label(title, 12, color.lightened(0.30), 700)
 	col.add_child(title_lbl)
-	var sub_lbl := UIStyle.label(sub, 11, UIStyle.MUTED, 500)
+	var sub_lbl := UIStyle.label(sub, 11, Color(0.60, 0.71, 0.84), 500)
 	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(sub_lbl)
 	return row
@@ -1455,17 +1668,21 @@ func _refresh() -> void:
 	for b in SkillTrees.branches(ttype):
 		colors.append(Color(str(b["color"])))
 	_portrait.set_unit_type(ttype)
-	_portrait_frame.add_theme_stylebox_override("panel", _flat_box(Color(0.05, 0.085, 0.16, 0.85), Color(_accent.r, _accent.g, _accent.b, 0.60), 1, 18, 6))
+	_portrait_frame.add_theme_stylebox_override("panel", _flat_box(Color(0.05, 0.085, 0.16, 0.88), Color(_accent.r, _accent.g, _accent.b, 0.66), 1, 22, 7))
 	_frame.configure(_accent)
 	_backdrop.configure(_accent, colors)
-	_detail_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.030, 0.048, 0.100, 0.84), Color(_accent.r, _accent.g, _accent.b, 0.34), 1, 16, 12))
-	_tip_after_card.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.130, 0.80), Color(0.50, 0.85, 0.72, 0.32), 1, 8, 5))
+	_detail_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.028, 0.048, 0.102, 0.90), Color(_accent.r, _accent.g, _accent.b, 0.42), 1, 14, 12))
+	if _detail_decor != null:
+		_detail_decor.configure(_accent)
+	if _legend_title != null:
+		_legend_title.add_theme_color_override("font_color", _accent.lightened(0.32))
+	_tip_after_card.add_theme_stylebox_override("panel", _flat_box(Color(0.040, 0.082, 0.125, 0.92), Color(0.48, 0.90, 0.76, 0.48), 1, 8, 6))
 	_eyebrow_label.text = "SKILL TREE · %s" % str(tree.get("title", ""))
 	_eyebrow_label.add_theme_color_override("font_color", _accent.lightened(0.30))
 	_title_label.text = str(tree.get("name", ttype))
 	var spec := progress.specialization_name()
 	_spec_label.text = ("Spezialisierung: %s" % spec) if not spec.is_empty() else "Noch kein Zweig spezialisiert – wähle deinen ersten Knoten."
-	_spec_label.add_theme_color_override("font_color", _accent.lightened(0.22) if not spec.is_empty() else UIStyle.MUTED)
+	_spec_label.add_theme_color_override("font_color", _accent.lightened(0.28) if not spec.is_empty() else Color(0.68, 0.78, 0.90))
 	_level_label.text = "LEVEL %d / %d" % [progress.level, SkillTrees.MAX_CHARACTER_LEVEL]
 	var points := progress.available_points()
 	_points_label.text = "%d SKILLPUNKT%s" % [points, "" if points == 1 else "E"]
@@ -1485,7 +1702,9 @@ func _refresh() -> void:
 	# Der Kern (Porträt in der Mitte) wird erst in _rebuild_tree_views angelegt.
 	if _core_portrait != null and _core_frame != null:
 		_core_portrait.set_unit_type(ttype)
-		_core_frame.add_theme_stylebox_override("panel", _flat_box(Color(0.035, 0.060, 0.125, 0.92), Color(_accent.r, _accent.g, _accent.b, 0.75), 1, 30, 6))
+		_core_frame.add_theme_stylebox_override("panel", _flat_box(Color(0.032, 0.056, 0.120, 0.95), Color(_accent.r, _accent.g, _accent.b, 0.86), 1, 32, 6))
+	if _core_tag != null:
+		_core_tag.add_theme_color_override("font_color", _accent.lightened(0.38))
 
 	# Sichtbare Knoten bestimmen: besessene + die jeweils nächsten je Zweig.
 	var signature := ttype
@@ -1505,9 +1724,14 @@ func _refresh() -> void:
 		var color := Color(str(b["color"]))
 		if bi < _branch_labels.size():
 			var lbl: Dictionary = _branch_labels[bi]
-			(lbl["pts_label"] as Label).text = "%d / %d P." % [SkillTrees.points_in_branch(ttype, progress.unlocked, bid), SkillTrees.branch_cost(ttype, bi)]
-			(lbl["name_label"] as Label).add_theme_color_override("font_color", color.lightened(0.32))
-			(lbl["glyph_label"] as Label).add_theme_color_override("font_color", color.lightened(0.25))
+			var pts_now := SkillTrees.points_in_branch(ttype, progress.unlocked, bid)
+			var pts_max := SkillTrees.branch_cost(ttype, bi)
+			(lbl["pts_label"] as Label).text = "%d / %d P." % [pts_now, pts_max]
+			(lbl["name_label"] as Label).add_theme_color_override("font_color", color.lightened(0.38))
+			(lbl["glyph_label"] as Label).add_theme_color_override("font_color", color.lightened(0.36))
+			var plate := lbl.get("plate") as BranchPlate
+			if plate != null:
+				plate.configure(color, pts_now, pts_max)
 		var entries := _visible_entries(bi)
 		var centers: Dictionary = {}
 		var owned := 0
@@ -1584,37 +1808,55 @@ func _rebuild_tree_views(ttype: String) -> void:
 		col.size = Vector2(BRANCH_LABEL_W[bi], 36.0)
 		_tree_area.add_child(col)
 		var color := Color(str(b["color"]))
-		var glyph := UIStyle.label(str(b.get("glyph", "◆")), 13, color.lightened(0.25), 700, true)
-		glyph.position = Vector2(0.0, 0.0)
-		glyph.size = Vector2(16.0, 20.0)
+		var plate := BranchPlate.new()
+		plate.name = "BranchPlate"
+		plate.position = Vector2.ZERO
+		plate.size = Vector2(BRANCH_LABEL_W[bi], 36.0)
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plate.configure(color, 0, 9)
+		col.add_child(plate)
+		var glyph := UIStyle.label(str(b.get("glyph", "◆")), 14, color.lightened(0.36), 700, true)
+		glyph.position = Vector2(7.0, 8.0)
+		glyph.size = Vector2(20.0, 20.0)
+		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		col.add_child(glyph)
-		var name_lbl := UIStyle.label(str(b["name"]), 13, color.lightened(0.32), 700, true, true, 0.4)
-		name_lbl.position = Vector2(18.0, 0.0)
-		name_lbl.size = Vector2(BRANCH_LABEL_W[bi] - 18.0, 20.0)
+		var name_lbl := UIStyle.label(str(b["name"]), 13, color.lightened(0.38), 700, true, true, 0.5)
+		name_lbl.position = Vector2(34.0, 2.0)
+		name_lbl.size = Vector2(BRANCH_LABEL_W[bi] - 48.0, 17.0)
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_constant_override("outline_size", 3)
 		name_lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.05, 0.85))
 		col.add_child(name_lbl)
-		var pts_lbl := UIStyle.label("0 / 9 P.", 11, UIStyle.TEXT_SOFT, 600)
-		pts_lbl.position = Vector2(18.0, 19.0)
-		pts_lbl.size = Vector2(BRANCH_LABEL_W[bi] - 18.0, 15.0)
+		var pts_lbl := UIStyle.label("0 / 9 P.", 11, Color(0.72, 0.82, 0.94), 600)
+		pts_lbl.position = Vector2(34.0, 16.0)
+		pts_lbl.size = Vector2(BRANCH_LABEL_W[bi] - 48.0, 13.0)
 		pts_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pts_lbl.add_theme_constant_override("outline_size", 3)
 		pts_lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.05, 0.85))
 		col.add_child(pts_lbl)
-		_branch_labels.append({"root": col, "name_label": name_lbl, "glyph_label": glyph, "pts_label": pts_lbl})
+		_branch_labels.append({"root": col, "name_label": name_lbl, "glyph_label": glyph, "pts_label": pts_lbl, "plate": plate})
 
 	# Start-Kern in der Mitte: Porträt der Einheit im leuchtenden Ring.
 	_core_frame = PanelContainer.new()
 	_core_frame.name = "Core"
 	_core_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_core_frame.position = CANVAS_CENTER - Vector2(32.0, 32.0)
-	_core_frame.size = Vector2(64.0, 64.0)
+	_core_frame.position = CANVAS_CENTER - Vector2(34.0, 34.0)
+	_core_frame.size = Vector2(68.0, 68.0)
 	_tree_area.add_child(_core_frame)
-	_core_portrait = UnitPortrait.new(ttype, 46.0)
+	_core_portrait = UnitPortrait.new(ttype, 50.0)
 	_core_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_core_frame.add_child(_core_portrait)
+	_core_tag = UIStyle.label("START", 10, _accent.lightened(0.38), 700, true, true, 1.6)
+	_core_tag.name = "CoreTag"
+	_core_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_core_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_core_tag.position = CANVAS_CENTER + Vector2(-36.0, -61.0)
+	_core_tag.size = Vector2(72.0, 14.0)
+	_core_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_core_tag.add_theme_constant_override("outline_size", 3)
+	_core_tag.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.05, 0.90))
+	_tree_area.add_child(_core_tag)
 
 
 func _sync_visible_nodes() -> void:
@@ -1754,7 +1996,7 @@ func _update_legend() -> void:
 		row.add_theme_constant_override("separation", 0)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_next_rows_box.add_child(row)
-		var head := UIStyle.label(str(b["name"]), 11, color.lightened(0.32), 700)
+		var head := UIStyle.label(str(b["name"]), 12, color.lightened(0.36), 700, true, true, 0.4)
 		row.add_child(head)
 		var next_ids := get_next_node_ids(bi)
 		if next_ids.is_empty():

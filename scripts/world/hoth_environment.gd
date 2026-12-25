@@ -142,9 +142,10 @@ func _configure_fill(fill: DirectionalLight3D) -> void:
 	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 
 
-## Passt Umgebungsverdeckung (SSAO), Leuchteffekte (Glow), Nebel, Kontrast und Schatten
-## an die wirksamen Grafikwerte an. Alle Stufen sind echte Engine-Eigenschaften:
+## Passt Umgebungsverdeckung (SSAO), indirektes Licht (SSIL), Leuchteffekte (Glow), Nebel,
+## Kontrast und Schatten an die wirksamen Grafikwerte an. Alle Stufen sind echte Engine-Eigenschaften:
 ## SSAO: Aus/Niedrig/Mittel/Hoch/Ultra (Radius, Intensität, Stärke, Detail, Lichtanteil),
+## SSIL: Aus/Niedrig/Mittel/Hoch (Radius, Intensität, Schärfe, Normalenabweisung),
 ## Schatten: Aus/Niedrig (2 Stufen, 56 m, 2048er-Atlas)/Mittel (2, 74 m, 4096)/
 ## Hoch (4, 95 m, 4096)/Ultra (4, 120 m, 8192, weicherer Filter).
 func apply_graphics(effective: Dictionary, high_contrast: bool = false) -> void:
@@ -202,6 +203,32 @@ func _apply_environment_graphics() -> void:
 			env.ssao_detail = 0.5
 			env.ssao_horizon = 0.06
 			env.ssao_light_affect = 0.16
+	var ssil := str(_effective.get("ssil", "off"))
+	match ssil:
+		"low":
+			env.ssil_enabled = true
+			env.ssil_radius = 3.0
+			env.ssil_intensity = 0.6
+			env.ssil_sharpness = 0.94
+			env.ssil_normal_rejection = 0.90
+		"medium":
+			env.ssil_enabled = true
+			env.ssil_radius = 4.0
+			env.ssil_intensity = 0.9
+			env.ssil_sharpness = 0.96
+			env.ssil_normal_rejection = 0.95
+		"high":
+			env.ssil_enabled = true
+			env.ssil_radius = 5.0
+			env.ssil_intensity = 1.15
+			env.ssil_sharpness = 0.98
+			env.ssil_normal_rejection = 1.0
+		_:
+			env.ssil_enabled = false
+			env.ssil_radius = 5.0
+			env.ssil_intensity = 1.0
+			env.ssil_sharpness = 0.98
+			env.ssil_normal_rejection = 1.0
 	env.glow_enabled = _effective.get("glow", true) == true
 	# Erhöhter Szenenkontrast (Barrierefreiheit): Baseline ist der bisherige Look.
 	var high_contrast := _high_contrast
@@ -301,6 +328,7 @@ func apply_quality(quality: String) -> void:
 	apply_graphics({
 		"shadows": str(preset.get("shadows", "high")),
 		"ssao": str(preset.get("ssao", "off")),
+		"ssil": str(preset.get("ssil", "off")),
 		"glow": bool(preset.get("glow", true)),
 		"fog": str(preset.get("fog", "high")),
 	}, false)

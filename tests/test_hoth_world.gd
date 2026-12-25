@@ -189,6 +189,7 @@ func test_sky_sun_shadows_ssao_and_fog_are_configured() -> void:
 	check(sun_dir.y > 0.05 and sun_dir.y < 0.12, "Sichtbare Sonne steht tief über dem Horizont im Gebirgspass")
 	check(not env.ssao_enabled, "SSAO ist im Standard (Hoch) für die Leistung aus")
 	check(env.ssao_radius > 0.5 and env.ssao_intensity > 0.5, "SSAO-Parameter sind vorbereitet")
+	check(not env.ssil_enabled, "SSIL ist im Standard (Hoch) für die Leistung aus")
 	check(env.glow_enabled)
 	check(env.fog_enabled)
 	check(env.fog_density > 0.0)

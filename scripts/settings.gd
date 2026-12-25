@@ -28,6 +28,7 @@ const SCALING_LEVELS: Array[float] = [0.5, 0.59, 0.67, 0.77, 0.85, 1.0, 1.25, 1.
 const SCALING_MODES: Array[String] = ["bilinear", "fsr1", "fsr2"]
 const SHADOW_LEVELS: Array[String] = ["off", "low", "medium", "high", "ultra"]
 const SSAO_LEVELS: Array[String] = ["off", "low", "medium", "high", "ultra"]
+const SSIL_LEVELS: Array[String] = ["off", "low", "medium", "high"]
 const FOG_LEVELS: Array[String] = ["off", "low", "medium", "high"]
 const TEXTURE_FILTER_LEVELS: Array[String] = ["bilinear", "trilinear", "aniso"]
 const ANISO_LEVELS: Array[String] = ["2x", "4x", "8x", "16x"]
@@ -43,40 +44,42 @@ const SURFACE_DETAIL_LEVELS: Array[String] = ["low", "high"]
 
 ## Schlüssel, die zu einem Grafikprofil gehören (alles außer Anzeige, Aniso und a11y).
 const PRESET_KEYS: Array[String] = [
-	"aa", "scaling", "scaling_mode", "shadows", "ssao", "glow", "fog",
+	"aa", "scaling", "scaling_mode", "shadows", "ssao", "ssil", "glow", "fog",
 	"texture_filter", "particles", "snow", "env_detail", "decor",
 	"enemy_anim", "surface_detail",
 ]
 
 ## Grafikprofile. "high" entspricht dem bisherigen Standardbild (FXAA, volle 3D-Auflösung,
-## Schatten Hoch/4 Stufen, SSAO aus, Glow an, Schnee normal, volle Partikel).
+## Schatten Hoch/4 Stufen, SSAO/SSIL aus, Glow an, Schnee normal, volle Partikel).
+## SSIL (indirekte Beleuchtung in Bildschirmkoordinaten) ist eine echte Environment-Qualität:
+## Aus/Niedrig/Mittel/Hoch, in Profilen Mittel = Niedrig, Ultra = Hoch.
 const QUALITY_PRESETS := {
 	"very_low": {
-		"aa": "off", "scaling": 0.5, "scaling_mode": "bilinear", "shadows": "off", "ssao": "off",
+		"aa": "off", "scaling": 0.5, "scaling_mode": "bilinear", "shadows": "off", "ssao": "off", "ssil": "off",
 		"glow": false, "fog": "low", "texture_filter": "bilinear", "particles": "low",
 		"snow": "low", "env_detail": "low", "decor": "low",
 		"enemy_anim": "minimal", "surface_detail": "low",
 	},
 	"low": {
-		"aa": "off", "scaling": 0.67, "scaling_mode": "bilinear", "shadows": "low", "ssao": "off",
+		"aa": "off", "scaling": 0.67, "scaling_mode": "bilinear", "shadows": "low", "ssao": "off", "ssil": "off",
 		"glow": true, "fog": "medium", "texture_filter": "trilinear", "particles": "low",
 		"snow": "low", "env_detail": "low", "decor": "low",
 		"enemy_anim": "reduced", "surface_detail": "low",
 	},
 	"medium": {
-		"aa": "fxaa", "scaling": 0.85, "scaling_mode": "bilinear", "shadows": "medium", "ssao": "low",
+		"aa": "fxaa", "scaling": 0.85, "scaling_mode": "bilinear", "shadows": "medium", "ssao": "low", "ssil": "low",
 		"glow": true, "fog": "high", "texture_filter": "trilinear", "particles": "medium",
 		"snow": "normal", "env_detail": "medium", "decor": "medium",
 		"enemy_anim": "reduced", "surface_detail": "high",
 	},
 	"high": {
-		"aa": "fxaa", "scaling": 1.0, "scaling_mode": "bilinear", "shadows": "high", "ssao": "off",
+		"aa": "fxaa", "scaling": 1.0, "scaling_mode": "bilinear", "shadows": "high", "ssao": "off", "ssil": "off",
 		"glow": true, "fog": "high", "texture_filter": "trilinear", "particles": "high",
 		"snow": "normal", "env_detail": "high", "decor": "high",
 		"enemy_anim": "full", "surface_detail": "high",
 	},
 	"ultra": {
-		"aa": "msaa4", "scaling": 1.25, "scaling_mode": "bilinear", "shadows": "ultra", "ssao": "high",
+		"aa": "msaa4", "scaling": 1.25, "scaling_mode": "bilinear", "shadows": "ultra", "ssao": "high", "ssil": "high",
 		"glow": true, "fog": "high", "texture_filter": "aniso", "particles": "ultra",
 		"snow": "high", "env_detail": "ultra", "decor": "ultra",
 		"enemy_anim": "full", "surface_detail": "high",
@@ -86,7 +89,7 @@ const QUALITY_PRESETS := {
 ## Faktoren für abhängige Effekte (nur Optik, nie Spielmechanik).
 const ENV_DETAIL_SNOW_FACTOR := {"low": 0.55, "medium": 0.8, "high": 1.0, "ultra": 1.0}
 const PARTICLE_FX_FACTOR := {"low": 0.4, "medium": 0.7, "high": 1.0, "ultra": 1.25}
-const GAMEPLAY_SPEEDS: Array[int] = [1, 2, 3]
+const GAMEPLAY_SPEEDS: Array[int] = [1, 2, 3, 4]
 
 ## Die 15 Original-Aktionen mit ihren Standardtasten (alte main.js: DEFAULT_KEYS).
 ## "Turm verbessern" (U) entfällt: Verbesserungen laufen über den Skill Tree.
@@ -146,7 +149,7 @@ static func defaults() -> Dictionary:
 		"graphics": {
 			"resolution": DEFAULT_RESOLUTION, "display_mode": "window", "vsync": true, "fps_limit": 0,
 			"quality": "high", "aa": "fxaa", "scaling": 1.0, "scaling_mode": "bilinear",
-			"shadows": "high", "ssao": "off", "glow": true, "fog": "high",
+			"shadows": "high", "ssao": "off", "ssil": "off", "glow": true, "fog": "high",
 			"texture_filter": "trilinear", "aniso": "8x", "particles": "high",
 			"snow": "normal", "env_detail": "high", "decor": "high",
 			"enemy_anim": "full", "surface_detail": "high",
@@ -159,7 +162,7 @@ static func defaults() -> Dictionary:
 		"camera": {"sensitivity": 100, "inertia": true, "rotate_speed": 100, "zoom_speed": 100, "invert_x": false, "invert_y": false},
 		"gameplay": {
 			"default_speed": 1, "auto_start_new": false, "pause_on_blur": true, "show_all_hp": false,
-			"show_damage_numbers": true, "screen_shake": true, "show_tooltips": true,
+			"show_health_bars": true, "show_damage_numbers": true, "screen_shake": true, "show_tooltips": true,
 			"show_hints": true, "confirm_dialogs": true,
 		},
 		"a11y": {"ui_scale": 100, "reduce_motion": false, "high_contrast": false},
@@ -208,6 +211,8 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 		for key in ["aa", "scaling_mode", "shadows", "fog", "texture_filter", "particles", "snow", "env_detail", "decor", "enemy_anim", "surface_detail"]:
 			if g.has(key) and _is_valid_option(key, str(g[key])):
 				gd[key] = str(g[key])
+		if g.has("ssil") and _is_valid_option("ssil", str(g["ssil"])):
+			gd["ssil"] = str(g["ssil"])
 		if g.has("ssao"):
 			var raw_ssao: Variant = g["ssao"]
 			if raw_ssao is bool or raw_ssao is int or raw_ssao is float:
@@ -282,7 +287,7 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 			var spd := int(round(float(gp["default_speed"])))
 			if spd in GAMEPLAY_SPEEDS:
 				out["gameplay"]["default_speed"] = spd
-		for key in ["auto_start_new", "pause_on_blur", "show_all_hp", "show_damage_numbers", "screen_shake", "show_tooltips", "show_hints", "confirm_dialogs"]:
+		for key in ["auto_start_new", "pause_on_blur", "show_all_hp", "show_health_bars", "show_damage_numbers", "screen_shake", "show_tooltips", "show_hints", "confirm_dialogs"]:
 			if gp.has(key):
 				out["gameplay"][key] = to_bool(gp[key], out["gameplay"][key])
 	if raw.get("a11y") is Dictionary:
@@ -303,6 +308,8 @@ static func _is_valid_option(key: String, value: String) -> bool:
 			return value in SCALING_MODES
 		"shadows":
 			return value in SHADOW_LEVELS
+		"ssil":
+			return value in SSIL_LEVELS
 		"fog":
 			return value in FOG_LEVELS
 		"texture_filter":
@@ -367,19 +374,22 @@ func save_to_disk() -> bool:
 	return config.save(storage_path) == OK
 
 
-## Übernimmt neue Werte, speichert sie und wendet sie sofort an.
-func apply(next: Dictionary, save := true) -> void:
+## Übernimmt neue Werte, speichert sie und wendet sie sofort an. apply_window = false lässt
+## die Fenstergeometrie unangetastet (z. B. bei Ton-Stummschaltung oder reinen Regleränderungen),
+## damit ein vom Spieler verschobenes Fenster nicht zurückspringt.
+func apply(next: Dictionary, save := true, apply_window := true) -> void:
 	data = sanitize(next)
 	if save:
 		save_to_disk()
-	apply_current()
+	apply_current(apply_window)
 
 
 ## Wendet die aktuellen Werte auf das laufende Spiel an.
-func apply_current() -> void:
+func apply_current(apply_window := true) -> void:
 	Engine.max_fps = int(data["graphics"]["fps_limit"])
 	_apply_vsync()
-	_apply_window()
+	if apply_window:
+		_apply_window()
 	apply_sound_preview(data["sound"])
 	apply_keys(data["keys"])
 	apply_aniso_project_setting(data["graphics"]["aniso"])

@@ -509,3 +509,29 @@ Szenen wie im Ausgangszustand (keine Grafik-/Gameplay-Änderung durch das Sounds
   `PROJECT_STATUS.md`, `AGENTS.md`.
 - **Nicht angefasst:** `user://settings.cfg` des Nutzers; temporäre QA-/Build-Dateien lagen
   in `tmp_work/` bzw. unter `user://qa_*` und wurden entfernt.
+
+## 15. Qualitätsrunde 10 (25.12.2026)
+
+- **Behobener Doppel-Sound:** `HoloNodeButton` löste beim Drücken `ui_click` (Control-Hook)
+  und zusätzlich `ui_confirm`/`ui_error` aus. `HoloNodeButton` setzt jetzt
+  `set_meta("eb_sfx_press", "")`; `AudioManager._on_control_pressed` kehrt bei leerem
+  Meta-Wert früh zurück. Eigene Meta-Werte ersetzen den Klick weiterhin. Tests:
+  `test_control_press_meta_can_delegate_or_replace_the_click_sound`,
+  `test_skill_node_press_plays_exactly_one_feedback_sound`.
+- **Technische Audio-QA (Fenster 1920×1080, `EB_SETTINGS_PATH`, Master-Capture):**
+  60/60 Ereignisse nicht stumm, keine Instanzlimit-Überschreitung; 6 Musikzustände hörbar
+  (Music RMS −22…−17 dB, Peak −5,3…−1,1 dB); Schleifen mit Kamera-Listener Units −20/−19,8 dB,
+  Enemies −12/−4,3 dB, Ambience −27,5/−30,2 dB; Gameplay-Lauf mit 10 Türmen: Wellenstart 1,
+  Bau 3, Blaster 33, Treffer 27, Tod/Explosion 20/10, Credits 12, Wellenende 1; Sieg/Pause
+  spielen Events/Music. Einziger auffälliger Bus-Messwert (`explosion_artillery` −43,4 dB im
+  falschen Mitschnitt) ist ein Ausklang-Artefakt desselben Busses, keine Fehlzuordnung.
+- **Slider und Persistenz:** Musik 0 % senkt den Master-Mitschnitt um 3,1 dB RMS / 4,4 dB Peak
+  (nur Musik); Master 20 % = −14,0 dB Bus (`linear_to_db(0.2)`); Master-Slider 0/70/100 % →
+  Spitzen −10,3/−9,1/−6,1 dB. Musik 33 % / Master 65 % gespeichert und nach Neuladen exakt
+  wieder angewendet. Messgrenze: Bus-Captures sind pre-fader und ändern sich nicht mit dem
+  eigenen Bus-Regler.
+- **Unverändert:** Bus-Layout (Master, Music, Ambience, Weapons, Explosions, Units,
+  Enemies, UI, Events), 109 WAVs, Ducking, Schleifenpool. `event_tower_upgrade` bleibt tote
+  Definition (Alt-Upgrade, Runde 5).
+- **Ehrliche Grenze:** Keine Hörkontrolle; alle Aussagen sind technische Messungen
+  (`docs/QUALITAETSRUNDE_2026-12.md` §1–§2).

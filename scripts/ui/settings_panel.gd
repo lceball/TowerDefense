@@ -37,6 +37,7 @@ const OPTION_SETS := {
 	"scaling": {"labels": ["50 %", "59 %", "67 %", "77 %", "85 %", "100 %", "125 % (Supersampling)", "150 % (Supersampling)"], "values": [0.5, 0.59, 0.67, 0.77, 0.85, 1.0, 1.25, 1.5]},
 	"shadows": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["off", "low", "medium", "high", "ultra"]},
 	"ssao": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["off", "low", "medium", "high", "ultra"]},
+	"ssil": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch"], "values": ["off", "low", "medium", "high"]},
 	"glow": {"labels": ["Aus", "An"], "values": [false, true]},
 	"fog": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch"], "values": ["off", "low", "medium", "high"]},
 	"texture_filter": {"labels": ["Niedrig (Bilinear)", "Mittel (Trilinear)", "Hoch (Anisotrop)"], "values": ["bilinear", "trilinear", "aniso"]},
@@ -48,7 +49,7 @@ const OPTION_SETS := {
 	"enemy_anim": {"labels": ["Voll", "Reduziert (Ferne)", "Sparsam (Ferne)"], "values": ["full", "reduced", "minimal"]},
 	"surface_detail": {"labels": ["Niedrig (schneller)", "Hoch"], "values": ["low", "high"]},
 	"fps_limit": {"labels": ["Unbegrenzt", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps"], "values": [0, 30, 60, 90, 120, 144, 165, 240]},
-	"default_speed": {"labels": ["1× (Normal)", "2×", "3×"], "values": [1, 2, 3]},
+	"default_speed": {"labels": ["1× (Normal)", "2×", "3×", "4×"], "values": [1, 2, 3, 4]},
 }
 
 const SWITCH_SECTION := {
@@ -63,6 +64,7 @@ const SWITCH_SECTION := {
 	"auto_start_new": "gameplay",
 	"pause_on_blur": "gameplay",
 	"show_all_hp": "gameplay",
+	"show_health_bars": "gameplay",
 	"show_damage_numbers": "gameplay",
 	"screen_shake": "gameplay",
 	"show_tooltips": "gameplay",
@@ -79,9 +81,9 @@ const SELECT_SECTION := {
 const QUALITY_HINTS := {
 	"very_low": "Sehr niedrig: 50 % 3D-Auflösung, keine Kantenglättung, keine Schatten, kein SSAO, kein Glow, bilineare Texturen, minimale Partikel/Schnee/Umgebungsdetails, geringe Dekorationssichtweite. Für sehr schwache Hardware.",
 	"low": "Niedrig: 67 % 3D-Auflösung, kein AA, niedrige Schatten, kein SSAO, weniger Partikel/Schnee, geringe Dekorationssichtweite. Deutlich schneller, weicheres Bild.",
-	"medium": "Mittel: 85 % 3D-Auflösung, FXAA, mittlere Schatten (2 Stufen), leichtes SSAO, normale Partikel und mittlere Umgebungsdetails. Ausgewogener Kompromiss.",
-	"high": "Hoch (Standard): volle 3D-Auflösung, FXAA, weiche Schatten in 4 Stufen bis 95 m, voller Schnee und volle Partikel, SSAO aus. Entspricht dem bisherigen Bild.",
-	"ultra": "Ultra: 125 % Supersampling, MSAA 4×, Ultra-Schatten (4 Stufen, 120 m, 8192er-Atlas), SSAO hoch, anisotrope Texturen, mehr Partikel und Schnee. Höchste Qualität, deutlich mehr GPU-Last.",
+	"medium": "Mittel: 85 % 3D-Auflösung, FXAA, mittlere Schatten (2 Stufen), leichtes SSAO und SSIL, normale Partikel und mittlere Umgebungsdetails. Ausgewogener Kompromiss.",
+	"high": "Hoch (Standard): volle 3D-Auflösung, FXAA, weiche Schatten in 4 Stufen bis 95 m, voller Schnee und volle Partikel, SSAO und SSIL aus. Entspricht dem bisherigen Bild.",
+	"ultra": "Ultra: 125 % Supersampling, MSAA 4×, Ultra-Schatten (4 Stufen, 120 m, 8192er-Atlas), SSAO und SSIL hoch, anisotrope Texturen, mehr Partikel und Schnee. Höchste Qualität, deutlich mehr GPU-Last.",
 	"custom": "Benutzerdefiniert: eigene Mischung aus Kantenglättung, 3D-Auflösung, Schatten, Nachbearbeitung und Effekten. Eine Voreinstellung oben setzt alles zurück.",
 }
 
@@ -497,6 +499,7 @@ func _build_quality_pane(parent: VBoxContainer) -> void:
 	_add_section(pane, "Schatten und Umgebung")
 	_add_option_row(pane, "shadows", "Schattenqualität", "Auflösung des Schattenatlas, Reichweite, Filterung und Anzahl der Schattenstufen (Cascades). „Aus“ spart am meisten.")
 	_add_option_row(pane, "ssao", "Umgebungsverdeckung (SSAO)", "Weiche Kontaktschatten in Ecken und Ritzen mit eigener Qualitätsstufe. Kostet spürbar Leistung.")
+	_add_option_row(pane, "ssil", "Indirektes Licht (SSIL)", "Bildschirmbasierte indirekte Beleuchtung: helle Flächen werfen weiches Streulicht in angrenzende Schatten. Eigene Qualitätsstufe (Aus/Niedrig/Mittel/Hoch), kostet GPU-Leistung.")
 
 
 func _build_advanced_pane(parent: VBoxContainer) -> void:
@@ -513,12 +516,12 @@ func _build_advanced_pane(parent: VBoxContainer) -> void:
 	_add_option_row(pane, "particles", "Partikelqualität (Kampf)", "Menge der Funken, Glut, Rauch- und Trümmerpartikel bei Explosionen und Treffern. Rein optisch – Schaden und Treffererkennung bleiben unverändert.")
 	_add_option_row(pane, "snow", "Schneefall", "Menge der Schneeflocken vor der Szene und des treibenden 3D-Schnees.")
 	_add_option_row(pane, "env_detail", "Umgebungsdetailqualität", "Dichte von Eiskristallstaub und treibendem 3D-Schnee sowie Faktor für die Schneemenge des Overlays.")
-	_add_option_row(pane, "decor", "Dekorationssichtweite", "Wie weit ferne Dekoration (Sternenzerstörer, Snowspeeder) gezeichnet wird. Im Hauptmenü bleibt die Raumkulisse immer vollständig sichtbar.")
+	_add_option_row(pane, "decor", "Dekorationssichtweite", "Bis zu welcher Entfernung der ferne Sternenzerstörer in der Kulisse gezeichnet wird. Im Hauptmenü bleibt die Raumkulisse immer vollständig sichtbar.")
 	_add_section(pane, "Leistung")
 	_add_option_row(pane, "enemy_anim", "Gegner-Animationen", "Wie oft die Laufpose entfernter Gegner aktualisiert wird. „Voll“ = jeder Tick; „Reduziert“/„Sparsam“ = nur jeder 2./3. Tick für Gegner weiter als 22/16 m von der Kamera. Nah an der Kamera bleibt alles voll animiert, Bewegung, Treffer und Spielwerte bleiben immer gleich.")
-	_add_option_row(pane, "surface_detail", "Oberflächenmuster", "Detailgrad der Materialmuster (Farbkacheln, Plattenfugen, Abnutzung, Schmutz, Frost, Funken). „Niedrig“ lässt diese Feinheiten weg, rechnet deutlich weniger pro Pixel und ist ideal für schwache Grafikkarten. Farben und Schneekappen bleiben.")
+	_add_option_row(pane, "surface_detail", "Oberflächenmuster", "Detailgrad der Materialmuster (Farbkacheln, Plattenfugen, Abnutzung, Schmutz, Frost, Funken) sowie der Schneewehen und Eiskrusten im Gelände. „Niedrig“ lässt diese Feinheiten weg, rechnet deutlich weniger pro Pixel und ist ideal für schwache Grafikkarten. Farben, Schneekappen und Grundformen bleiben.")
 	_add_section(pane, "Nicht verwendet")
-	pane.add_child(_make_note("Die Szenen nutzen weder SSIL, noch Bildschirmraumreflexionen (SSR), volumetrischen Nebel oder Tiefenunschärfe – dafür gibt es bewusst keine Optionen. Ein allgemeines Modell-LOD-System ist nicht implementiert; die Dekorationssichtweite und die Gegner-Animationen in der Ferne übernehmen diese Aufgabe."))
+	pane.add_child(_make_note("Die Szenen nutzen weder Bildschirmraumreflexionen (SSR), volumetrischen Nebel noch Tiefenunschärfe – dafür gibt es bewusst keine Optionen. Ein allgemeines Modell-LOD-System ist nicht implementiert; die Dekorationssichtweite und die Gegner-Animationen in der Ferne übernehmen diese Aufgabe."))
 
 
 func _build_sound_pane(parent: VBoxContainer) -> void:
@@ -596,7 +599,8 @@ func _build_gameplay_pane(parent: VBoxContainer) -> void:
 	_add_switch_row(pane, "auto_start_new", "Autostart für neue Partien", "Startet die nächste Welle in neuen Spielen automatisch nach kurzer Pause.")
 	_add_switch_row(pane, "pause_on_blur", "Pause bei Fokusverlust", "Pausiert das Spiel, wenn das Fenster in den Hintergrund gerät.")
 	_add_section(pane, "Anzeige und Hinweise")
-	_add_switch_row(pane, "show_all_hp", "Lebensbalken immer anzeigen", "Zeigt auch bei unverletzten Gegnern einen Lebensbalken.")
+	_add_switch_row(pane, "show_health_bars", "Lebensbalken anzeigen", "Zeigt verletzten Gegnern einen Lebensbalken über dem Kopf. Aus = gar keine Gegner-Lebensbalken (die Bossleiste oben bleibt).")
+	_add_switch_row(pane, "show_all_hp", "Lebensbalken immer anzeigen", "Zeigt auch bei unverletzten Gegnern einen Lebensbalken (nur wirksam, wenn Lebensbalken anzeigen aktiv ist).")
 	_add_switch_row(pane, "show_damage_numbers", "Schadenszahlen anzeigen", "Blendet bei Treffern die verursachte Schadenshöhe über dem Gegner ein. Reine Anzeige.")
 	_add_switch_row(pane, "screen_shake", "Bildschirmwackeln", "Kurzes Wackeln bei Explosionen, Basisverlust und Bossabschüssen. Aus = ruhigeres Bild.")
 	_add_switch_row(pane, "show_tooltips", "Tooltips anzeigen", "Einblendungen mit Erklärungen beim Überfahren von Schaltflächen.")

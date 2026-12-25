@@ -981,9 +981,14 @@ func test_panel_constellation_layout_no_overlaps() -> void:
 	var nh := SkillTreePanel.NODE_H
 	check_eq(SkillTreePanel.SLOT_OFFSETS.size(), 3, "drei Zweige")
 	var canvas_rect := Rect2(0.0, 0.0, cw, ch)
-	var detail := Rect2(SkillTreePanel.DETAIL_X, SkillTreePanel.DETAIL_Y, SkillTreePanel.DETAIL_W, SkillTreePanel.DETAIL_H)
+	# Runde 10: Die Detailkarte liegt im Panel-Raster, Knoten und Beschriftungen im
+	# Canvas-Raster (CANVAS_POS). Für echte Überlappungsprüfungen muss die Detailkarte
+	# in Canvas-Koordinaten umgerechnet werden.
+	var canvas_pos: Vector2 = SkillTreePanel.CANVAS_POS
+	var detail := Rect2(Vector2(SkillTreePanel.DETAIL_X, SkillTreePanel.DETAIL_Y) - canvas_pos, Vector2(SkillTreePanel.DETAIL_W, SkillTreePanel.DETAIL_H))
 	var core := Rect2(center - Vector2(34.0, 34.0), Vector2(68.0, 68.0))
 	var rects: Array = []
+	var label_rects: Array = []
 	for bi in 3:
 		var offs: Array = SkillTreePanel.SLOT_OFFSETS[bi]
 		check_eq(offs.size(), 10, "zehn Holo-Slots je Zweig")
@@ -1001,6 +1006,9 @@ func test_panel_constellation_layout_no_overlaps() -> void:
 		check(not lrect.intersects(detail), "Zweig-Label %d überlappt die Detailkarte nicht" % bi)
 		for prev in rects:
 			check(not lrect.intersects((prev as Rect2).grow(2.0)), "Zweig-Label %d überlappt keinen Knoten" % bi)
+		for prev_label in label_rects:
+			check(not lrect.intersects((prev_label as Rect2).grow(2.0)), "Zweig-Label %d überlappt kein anderes Label" % bi)
+		label_rects.append(lrect)
 	# Sichtbare Buttons liegen exakt an den Slot-Positionen (Pfad A komplett).
 	_start_game()
 	var tower := _place("ahsoka", TOWER_POINT)

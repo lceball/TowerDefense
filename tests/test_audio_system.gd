@@ -865,3 +865,63 @@ func test_mass_battle_respects_voice_and_instance_limits() -> void:
 	_game._return_to_menu()
 	check_eq(audio.get_loop_count(), 0)
 	check_eq(audio.get_delayed_count(), 0)
+
+
+func test_control_press_meta_can_delegate_or_replace_the_click_sound() -> void:
+	var audio := _make_audio()
+	var box := VBoxContainer.new()
+	_holder.add_child(box)
+	var silent_btn := Button.new()
+	silent_btn.set_meta("eb_sfx_press", "")
+	box.add_child(silent_btn)
+	silent_btn.pressed.emit()
+	check_eq(audio.get_played_count("ui_click"), 0, "leerer Meta-Wert unterdrückt den automatischen Klick-Sound")
+	check_eq(audio.get_played_count("ui_confirm"), 0)
+	silent_btn.mouse_entered.emit()
+	check_eq(audio.get_played_count("ui_hover"), 1, "Hover-Sound bleibt automatisch")
+	var custom_btn := Button.new()
+	custom_btn.set_meta("eb_sfx_press", "ui_confirm")
+	box.add_child(custom_btn)
+	custom_btn.pressed.emit()
+	check_eq(audio.get_played_count("ui_confirm"), 1, "Meta-Wert ersetzt den Klick-Sound")
+	check_eq(audio.get_played_count("ui_click"), 0)
+
+
+func test_skill_node_press_plays_exactly_one_feedback_sound() -> void:
+	_make_game()
+	_begin_battle()
+	var audio := _game.audio
+	check_not_null(audio)
+	if audio == null:
+		return
+	_game.economy.earn(3000)
+	var tower := _place(Vector2(-15.0, 2.0), "ahsoka")
+	tower.add_xp(60.0)
+	_game.set_selected_tower(tower)
+	check(_game.open_skill_tree(tower), "Skill Tree öffnet sich")
+	# Levelaufstieg spielt selbst ui_confirm (40-ms-Cooldown): wie ein Mensch kurz warten.
+	await _sleep(0.08)
+	var panel := _game.skill_tree_panel
+	var btn := panel.get_node_button("ahsoka_a1")
+	check_not_null(btn)
+	if btn == null:
+		return
+	var before_click := audio.get_played_count("ui_click")
+	var before_confirm := audio.get_played_count("ui_confirm")
+	btn.pressed.emit()
+	check(tower.get_progress().has_skill("ahsoka_a1"), "Knoten wird freigeschaltet")
+	check_eq(audio.get_played_count("ui_confirm"), before_confirm + 1, "genau ein Bestätigungston bei Erfolg")
+	check_eq(audio.get_played_count("ui_click"), before_click, "kein zusätzlicher Klick-Sound bei Erfolg")
+	var btn2 := panel.get_node_button("ahsoka_a2")
+	check_not_null(btn2)
+	if btn2 == null:
+		return
+	var before_click2 := audio.get_played_count("ui_click")
+	var before_confirm2 := audio.get_played_count("ui_confirm")
+	var before_error := audio.get_played_count("ui_error")
+	btn2.pressed.emit()
+	check(not tower.get_progress().has_skill("ahsoka_a2"), "ohne Punkte bleibt der Knoten gesperrt")
+	check_eq(audio.get_played_count("ui_error"), before_error + 1, "Fehlschlag spielt genau einen Fehlerton")
+	check_eq(audio.get_played_count("ui_confirm"), before_confirm2, "kein Bestätigungston bei Fehlschlag")
+	check_eq(audio.get_played_count("ui_click"), before_click2, "kein zusätzlicher Klick-Sound bei Fehlschlag")
+	_game.close_skill_tree()

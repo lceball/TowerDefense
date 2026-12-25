@@ -368,3 +368,27 @@ func test_font_sizes_follow_gui_scale() -> void:
 	check(wave_sizes.has(12), "Welleninfo 12 px")
 	check(wave_sizes.has(11), "Tempo-Beschriftung 11 px")
 	check(wave_sizes.has(17), "Wellenname 17 px")
+
+
+func test_modal_overlay_state_suppresses_and_restores_tooltips() -> void:
+	check(not _hud.is_modal_overlay_active())
+	var card: Button = _hud.get_card("ahsoka")
+	check(card.tooltip_text.contains("Taste"), "Tooltip initial gesetzt")
+	check(_hud._wave_button.tooltip_text.contains("Leertaste"))
+	_hud.set_modal_overlay(true)
+	check(_hud.is_modal_overlay_active())
+	check_eq(card.tooltip_text, "", "Karte ohne Tooltip bei modalem Overlay")
+	check_eq(_hud._wave_button.tooltip_text, "", "Wellenknopf ohne Tooltip bei modalem Overlay")
+	_hud.set_show_tooltips(false)
+	_hud.set_modal_overlay(false)
+	check_eq(card.tooltip_text, "", "deaktivierte Tooltips bleiben aus")
+	check_eq(_hud._wave_button.tooltip_text, "")
+	_hud.set_show_tooltips(true)
+	check(card.tooltip_text.contains("Taste"), "Tooltip nach Schließen wiederhergestellt")
+	check(_hud._wave_button.tooltip_text.contains("Leertaste"))
+	# Doppelte Zustandswechsel bleiben idempotent.
+	_hud.set_modal_overlay(true)
+	_hud.set_modal_overlay(true)
+	check_eq(card.tooltip_text, "")
+	_hud.set_modal_overlay(false)
+	check(card.tooltip_text.contains("Taste"))

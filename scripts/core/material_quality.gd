@@ -18,10 +18,11 @@ static func apply_texture_filter(root_node: Node, level: String) -> int:
 	return _visit(root_node, filter)
 
 
-## Setzt das Oberflächenmuster (Shader-Parameter "detail") aller hardsurface-Materialien
-## (MeshInstance3D, MultiMeshInstance3D, GPUParticles3D) unter root_node. "high" = volle
-## Muster, "low" = schneller Malstil ohne Kacheln, Fugen, Abnutzung, Schmutz, Frost und
-## Funken (Farben und Schneekappen bleiben). Liefert die Anzahl der angefassten Materialflächen.
+## Setzt das Oberflächenmuster (Shader-Parameter "detail") aller Materialien mit Detail-Uniform
+## (hardsurface, hoth_snow, hoth_ice; MeshInstance3D, MultiMeshInstance3D, GPUParticles3D)
+## unter root_node. "high" = volle Muster, "low" = schneller Malstil ohne Kacheln, Fugen,
+## Abnutzung, Schmutz, Frost, Funken und zweite Rauschstufe im Gelände (Farben, Schneekappen
+## und Grundformen bleiben). Liefert die Anzahl der angefassten Materialflächen.
 static func apply_surface_detail(root_node: Node, level: String) -> int:
 	if root_node == null:
 		return 0
@@ -61,7 +62,8 @@ static func _set_surface_detail(mat: Material, value: float) -> bool:
 	var sm := mat as ShaderMaterial
 	if sm == null or sm.shader == null:
 		return false
-	if not sm.shader.resource_path.contains("hardsurface"):
+	var path := sm.shader.resource_path
+	if not (path.contains("hardsurface") or path.contains("hoth_snow") or path.contains("hoth_ice")):
 		return false
 	sm.set_shader_parameter("detail", value)
 	return true

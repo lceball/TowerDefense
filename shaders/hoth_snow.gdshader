@@ -12,6 +12,9 @@ uniform vec3 snow_valley : source_color = vec3(0.34, 0.50, 0.79);
 uniform vec3 ice_color : source_color = vec3(0.46, 0.64, 0.86);
 uniform float micro_strength = 0.26;
 uniform float sparkle_strength = 0.38;
+// Oberflächenmuster (Einstellung „Oberflächenmuster“): 1 = volle Wehen und Eiskrusten,
+// 0 = schneller Pfad mit einer Rauschabfrage weniger (Farben und Formen bleiben gleich).
+uniform float detail = 1.0;
 
 varying vec3 world_pos;
 
@@ -46,8 +49,11 @@ void fragment() {
 
 	// Weiche, große Schneewehen: zwei überlagerte Rauschfelder, in Windrichtung gestreckt.
 	float dune_a = vnoise(vec2(along * 0.050, across * 0.17));
-	float dune_b = vnoise(vec2(along * 0.120 + 17.0, across * 0.36 + 9.0));
-	float dune = clamp(dune_a * 0.70 + dune_b * 0.30, 0.0, 1.0);
+	float dune = dune_a;
+	if (detail > 0.5) {
+		float dune_b = vnoise(vec2(along * 0.120 + 17.0, across * 0.36 + 9.0));
+		dune = clamp(dune_a * 0.70 + dune_b * 0.30, 0.0, 1.0);
+	}
 
 	// Grundton: Facetten-Helligkeit aus dem Mesh plus weiche Wehen, leicht abgestuft.
 	float mesh_tone = COLOR.r * 0.62 + (1.0 - COLOR.g) * 0.08;
@@ -63,7 +69,7 @@ void fragment() {
 
 	// Blanke Blau-Eis-Krusten: zusammenhängende, organische Flecken aus einem weiten Feld.
 	float crust_field = vnoise(vec2(along * 0.075 + 31.0, across * 0.20 + 5.0))
-		+ vnoise(vec2(along * 0.170 + 3.0, across * 0.46 + 23.0)) * 0.35;
+		+ (detail > 0.5 ? vnoise(vec2(along * 0.170 + 3.0, across * 0.46 + 23.0)) * 0.35 : 0.175);
 	float crust = smoothstep(0.86, 1.02, crust_field) * smoothstep(0.0, 0.35, 1.0 - COLOR.g);
 	vec3 ice_base = mix(ice_color, snow_light, 0.24);
 	col = mix(col, ice_base, crust * 0.58);

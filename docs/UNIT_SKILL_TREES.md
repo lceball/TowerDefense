@@ -363,3 +363,26 @@ kleinsten positiven Wert. Tooltips zeigen die gedeckelten Summen samt Obergrenze
 - Kein Speichersystem für Skill-Fortschritt (bewusst).
 - Die Datenpflege erfolgt in `scripts/core/skill_tree_defs.gd`; neue Knoten immer mit eigener ID, eigenem Namen, eigener Beschreibung und eigener Wirkung anlegen und gegen `test_skill_trees.gd`/`test_skill_master.gd` sowie den Geometrie-Check prüfen.
 - Frühere Runden (Skill-Tree 1.0–4.0) sind historisch in `PROJECT_STATUS.md` (§0.4–§0.7) dokumentiert.
+
+## 9. Runde 10 (25.12.2026) – Design- und Performance-Überarbeitung (Funktionen unverändert)
+
+- **Gestaltung (`scripts/ui/skill_tree_panel.gd`):** zentraler Startkern mit Porträt und
+  Marke „START“; blasse Hex-Sockel an allen 30 Slots; neue Zweigplatten `BranchPlate`
+  (Glyph, Name, Fortschrittsbalken, Ticks, „x / 9 P.“); `DetailFrame` um die Detailkarte;
+  `HoloNodeButton` mit Zustandsmarken (Schloss/Diamant/Stern), größeren Pips, 11-px-Namen
+  (lange Einzelwörter 10 px); überarbeitete Legende, Tippzeile und Freischalt-Burst.
+- **Layout:** `DETAIL_Y` 216 (statt 246), damit der Reset-Knopf darunter Platz hat;
+  `BRANCH_LABEL_POS` = [(8, 4), (240, 4), (30, 490)] – Beschriftung 1 lag zuvor unter der
+  Detailkarte. Der Geometrie-Test rechnet die Detailkarte jetzt mit `CANVAS_POS` (20, 92)
+  in Canvas-Koordinaten um und prüft zusätzlich Label-gegen-Label-Überlappung.
+- **Performance (1920×1080):** Hintergrund/`TreeCanvas`/Knotenpulse zeichnen gedrosselt
+  (ca. 12/20/30 Hz), breite Scheinlinien ohne AA, weniger Sterne/Nebelquads. Gemessen:
+  42,8 → 11,3 ms/Frame (23 → 88 fps) im Leerlauf, 11,4 ms bei Hover, 12,7 ms beim
+  Freischalt-Burst. Details: `docs/QUALITAETSRUNDE_2026-12.md` §10.
+- **Audio:** `HoloNodeButton` setzt `eb_sfx_press` = "", damit ein Klick nur **einen**
+  Feedback-Sound spielt (vorher `ui_click` + `ui_confirm`/`ui_error`).
+- **Unverändert:** 120 Knoten, Baumdaten, Kosten, XP, Gabelungen, Exklusivität, Reset
+  (40 Credits), Auren, Modell-Ausführung; alle Skill-Tests grün (19/19 in den beiden
+  Skill-Suiten). Screenshots: `docs/screenshots/runde10_1920x1080/19_…` bis `23_…`.
+- **Upgrade-System:** Es gibt weiterhin kein getrenntes Ausbau-Upgrade außerhalb des
+  Skill Trees (seit Runde 5); der Skill Tree ist die Fortschrittsebene.

@@ -1,6 +1,10 @@
 # Grafik- und Einstellungsreferenz (Star Fight)
 
-Stand: 24.12.2026 · Godot 4.8 Stable · Forward+ · D3D12 · GDScript
+Stand: 24.12.2026, aktualisiert 25.12.2026 (Qualitätsrunde: SSIL, Lebensbalken an/aus,
+4×-Starttempo, Oberflächenmuster auch für Gelände/Eis) · Godot 4.8 Stable · Forward+ ·
+D3D12 · GDScript. Vollständige, maßgebliche Optionsreferenz mit Teststatus:
+[`docs/SETTINGS_REFERENCE.md`](SETTINGS_REFERENCE.md); die Tabellen unten sind der
+ältere Überblick und wurden an den geänderten Stellen nachgezogen.
 
 Diese Referenz beschreibt **jede** Option des Einstellungsmenüs: Schlüssel, Standardwert,
 erlaubte Werte, verwendete Engine-Eigenschaft, Wirkung zur Laufzeit (Live-Vorschau),
@@ -205,6 +209,7 @@ steht im Auswahlfeld „Grafikprofil“ auf dem Tab **Grafikqualität**.
 | Schlüssel | Standard | Werte | Engine-Eigenschaften (`Environment`) |
 |---|---|---|---|
 | `ssao` | `off` | `off`, `low`, `medium`, `high`, `ultra` | `ssao_enabled`, `ssao_radius`, `ssao_intensity`, `ssao_power`, `ssao_detail`, `ssao_horizon` (0,06), `ssao_light_affect` |
+| `ssil` | `off` | `off`, `low`, `medium`, `high` | `ssil_enabled`, `ssil_radius`, `ssil_intensity`, `ssil_sharpness`, `ssil_normal_rejection` |
 | `glow` | `true` | bool | `glow_enabled` |
 | `fog` | `high` | `off`, `low`, `medium`, `high` | `fog_enabled`, `fog_density`, `fog_aerial_perspective`, `fog_sky_affect` |
 
@@ -226,12 +231,24 @@ die Stufen bilden sich aus den obigen Qualitätsparametern.
 Im Weltraum-Hauptmenü wird der Hoth-Dunst durch die Raumkulisse ersetzt und beim Verlassen
 aus den gespeicherten Grafikwerten wiederhergestellt.
 
+**SSIL-Stufen** (seit Qualitätsrunde 25.12.2026 echte Option; `HothEnvironment._apply_environment_graphics`):
+
+| Stufe | Radius | Intensität | Schärfe | Normalenabweisung |
+|---|---|---|---|---|
+| `low` | 3,0 | 0,6 | 0,94 | 0,90 |
+| `medium` | 4,0 | 0,9 | 0,96 | 0,95 |
+| `high` | 5,0 | 1,15 | 0,98 | 1,00 |
+
+*Standard bei `off`: `ssil_enabled = false`, Parameter auf Hoch-Werten.* In den Profilen:
+Sehr niedrig/Niedrig/Hoch = Aus, Mittel = Niedrig, Ultra = Hoch. Wirkt im Hoth-Spiel
+und (ohne Hoth-Dunst) auch im Weltraum-Menü; SSIL kostet eigene GPU-Zeit (Messwerte in
+`docs/PERFORMANCE_AUDIT.md` §7).
+
 **Glow:** `Environment.glow_enabled` (Parameter unverändert wie bisher).
 
 **Bewusst nicht als Option eingebaut** (Teil 5.7: „Nicht verwendete Effekte sollen nicht
 künstlich als Optionen eingebaut werden“) – im Panel auf dem Tab „Erweiterte Grafik“
 erklärt:
-- **SSIL** – von keiner Szene genutzt, nicht konfiguriert.
 - **SSR (Bildschirmraumreflexionen)** – keine spiegelnden Flächen / nicht konfiguriert.
 - **Volumetrischer Nebel** – die Szenen nutzen exponentiellen Tiefennebel, kein
   `volumetric_fog_enabled`.
@@ -347,10 +364,11 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 
 | Schlüssel | Standard | Werte | Wirkung |
 |---|---|---|---|
-| `gameplay.default_speed` | 1 | 1, 2, 3 | Starttempo einer neuen Schlacht (`Game.start_new_game` → `_speed`, `Engine.time_scale`, HUD-Tempo). Im Spiel jederzeit änderbar. |
+| `gameplay.default_speed` | 1 | 1, 2, 3, 4 | Starttempo einer neuen Schlacht (`Game.start_new_game` → `_speed`, `Engine.time_scale`, HUD-Tempo). Im Spiel jederzeit änderbar. Seit Qualitätsrunde 25.12.2026 auch 4× (wie im HUD). |
 | `gameplay.auto_start_new` | `false` | bool | Neue Partien starten mit aktivem Autostart (2,5 s Countdown, wie HUD-Knopf A). |
 | `gameplay.pause_on_blur` | `true` | bool | Pausiert bei Fokusverlust des Fensters. |
-| `gameplay.show_all_hp` | `false` | bool | `Enemy.set_always_show_health_bar`: Lebensbalken auch bei unverletzten Gegnern (bestehende und neue). |
+| `gameplay.show_health_bars` | `true` | bool | `Enemy.set_show_health_bar`: Aus blendet alle Gegner-Lebensbalken aus (aktive und neue Gegner; die Bossleiste im HUD bleibt). Standard = an (verletzte Gegner zeigen ihren Balken). |
+| `gameplay.show_all_hp` | `false` | bool | `Enemy.set_always_show_health_bar`: Lebensbalken auch bei unverletzten Gegnern (bestehende und neue; nur sichtbar, wenn `show_health_bars` an ist). |
 | `gameplay.show_damage_numbers` | `true` | bool | `CombatFX.play_damage_number` bei Treffern (`Game._on_projectile_hit` und Flächenschaden in `_on_projectile_exploded`, nur wenn aktiv): aufsteigende Zahl über dem Gegner, Flächenschaden mit „!“. Reine Anzeige. |
 | `gameplay.screen_shake` | `true` | bool | `CameraRig.set_shake_enabled`: kurzes Wackeln bei Basisverlust (0,16 m / 0,3 s), Sabre-Einschlag (0,05/0,2), Artillerie (0,07/0,22), AT-ST-Tod (0,06/0,24), Boss-Tod (0,30/0,55). Aus = kein Wackeln, laufendes wird sofort gestoppt. |
 | `gameplay.show_tooltips` | `true` | bool | HUD-Tooltips ein/aus (`HUD.set_show_tooltips`); Texte werden gespeichert (Meta `_eb_tooltip`) und beim Wieder-Einschalten exakt wiederhergestellt. |
@@ -386,10 +404,10 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 
 - Panel `SettingsPanel` (Layer 62), max. 980 × 820 px, links 8 Registerkarten:
   1. **Anzeige** – Auflösung, Darstellungsmodus, V-Sync, FPS-Limit, „Anzeige auf Standard zurücksetzen“
-  2. **Grafikqualität** – Grafikprofil, Profilhinweis, 3D-Renderauflösung, Skalierungsmodus, Kantenglättung, Schattenqualität, SSAO
-  3. **Erweiterte Grafik** – Glow, Nebel, Texturfilter, Anisotropie (Neustart), Partikelqualität, Schneefall, Umgebungsdetail, Dekorationssichtweite, Leistung (Gegner-Animationen, Oberflächenmuster), Hinweis zu nicht verwendeten Effekten
+  2. **Grafikqualität** – Grafikprofil, Profilhinweis, 3D-Renderauflösung, Skalierungsmodus, Kantenglättung, Schattenqualität, SSAO, SSIL (Qualitätsrunde 25.12.2026)
+  3. **Erweiterte Grafik** – Glow, Nebel, Texturfilter, Anisotropie (Neustart), Partikelqualität, Schneefall, Umgebungsdetail, Dekorationssichtweite, Leistung (Gegner-Animationen, Oberflächenmuster), Hinweis zu nicht verwendeten Effekten (SSR, volumetrischer Nebel, DoF, LOD)
   4. **Sound** – 8 Bus-Regler (Master, Musik, Umgebung, Waffen, Explosionen, Einheiten, Gegner, Benutzeroberfläche), 3 Schalter (Ton, Musik, Umgebung), Test-Sound
-  5. **Steuerung** – 16 Tastenfelder, Konfliktmeldung, Standardbelegung
+  5. **Steuerung** – 15 Tastenfelder, Konfliktmeldung, Standardbelegung
   6. **Kamera** – Empfindlichkeit, Rotationstempo, Zoomtempo, Trägheit, Achsen umkehren
   7. **Gameplay** – Startgeschwindigkeit, Autostart, Fokus-Pause, Lebensbalken, Schadenszahlen, Bildschirmwackeln, Tooltips, Hinweise, Bestätigungsdialoge, „Aktuelle Schlacht verlassen“
   8. **Barrierefreiheit** – UI-Skalierung, reduzierte Bewegung, erhöhter Szenenkontrast
@@ -418,6 +436,7 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `graphics.scaling_mode` | `bilinear` | bilinear/fsr1/fsr2 | sofort | – |
 | `graphics.shadows` | `high` | off/low/medium/high/ultra | sofort | – |
 | `graphics.ssao` | `off` | off/low/medium/high/ultra | sofort | – |
+| `graphics.ssil` | `off` | off/low/medium/high | sofort | – |
 | `graphics.glow` | `true` | bool | sofort | – |
 | `graphics.fog` | `high` | off/low/medium/high | sofort | – |
 | `graphics.texture_filter` | `trilinear` | bilinear/trilinear/aniso | sofort | – |
@@ -427,7 +446,7 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `graphics.env_detail` | `high` | low/medium/high/ultra | sofort | – |
 | `graphics.decor` | `high` | low/medium/high/ultra | sofort | – |
 | `graphics.enemy_anim` | `full` | full/reduced/minimal | sofort (aktive und neue Gegner) | – |
-| `graphics.surface_detail` | `high` | low/high | sofort (alle hardsurface-Materialien) | – |
+| `graphics.surface_detail` | `high` | low/high | sofort (hardsurface-, hoth_snow- und hoth_ice-Materialien) | – |
 | `sound.master` | `80` | 0–100 | sofort | – |
 | `sound.music` | `45` | 0–100 | sofort | – |
 | `sound.ambience` | `70` | 0–100 | sofort | – |
@@ -439,16 +458,17 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `sound.mute` | `false` | bool | sofort | – |
 | `sound.mute_music` | `false` | bool | sofort | – |
 | `sound.mute_ambience` | `false` | bool | sofort | – |
-| `keys.<16 Aktionen>` | Originaltasten | Keycode | sofort | – |
+| `keys.<15 Aktionen>` | Originaltasten | Keycode | sofort | – |
 | `camera.sensitivity` | `100` | 40–180 | sofort | – |
 | `camera.inertia` | `true` | bool | sofort | – |
 | `camera.rotate_speed` | `100` | 50–200 | sofort | – |
 | `camera.zoom_speed` | `100` | 50–200 | sofort | – |
 | `camera.invert_x` | `false` | bool | sofort | – |
 | `camera.invert_y` | `false` | bool | sofort | – |
-| `gameplay.default_speed` | `1` | 1/2/3 | neue Partie | – |
+| `gameplay.default_speed` | `1` | 1/2/3/4 | neue Partie | – |
 | `gameplay.auto_start_new` | `false` | bool | neue Partie | – |
 | `gameplay.pause_on_blur` | `true` | bool | sofort | – |
+| `gameplay.show_health_bars` | `true` | bool | sofort | – |
 | `gameplay.show_all_hp` | `false` | bool | sofort | – |
 | `gameplay.show_damage_numbers` | `true` | bool | sofort | – |
 | `gameplay.screen_shake` | `true` | bool | sofort | – |

@@ -41,6 +41,7 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["graphics"]["scaling_mode"], "bilinear")
 	check_eq(data["graphics"]["shadows"], "high")
 	check_eq(data["graphics"]["ssao"], "off", "SSAO ist standardmäßig aus (Leistung)")
+	check_eq(data["graphics"]["ssil"], "off", "SSIL ist standardmäßig aus (Leistung)")
 	check_eq(data["graphics"]["glow"], true)
 	check_eq(data["graphics"]["fog"], "high")
 	check_eq(data["graphics"]["texture_filter"], "trilinear")
@@ -87,6 +88,7 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["gameplay"]["auto_start_new"], false)
 	check_eq(data["gameplay"]["pause_on_blur"], true)
 	check_eq(data["gameplay"]["show_all_hp"], false)
+	check_eq(data["gameplay"]["show_health_bars"], true, "Lebensbalken sind standardmäßig an")
 	check_eq(data["gameplay"]["show_damage_numbers"], true)
 	check_eq(data["gameplay"]["screen_shake"], true)
 	check_eq(data["gameplay"]["show_tooltips"], true)
@@ -117,6 +119,8 @@ func test_option_lists_match_original() -> void:
 	check_eq(GameSettings.SCALING_MODES, ["bilinear", "fsr1", "fsr2"])
 	check_eq(GameSettings.SHADOW_LEVELS, ["off", "low", "medium", "high", "ultra"])
 	check_eq(GameSettings.SSAO_LEVELS, ["off", "low", "medium", "high", "ultra"])
+	check_eq(GameSettings.SSIL_LEVELS, ["off", "low", "medium", "high"])
+	check_eq(GameSettings.GAMEPLAY_SPEEDS, [1, 2, 3, 4], "Startgeschwindigkeit 1× bis 4× wie im HUD")
 	check_eq(GameSettings.FOG_LEVELS, ["off", "low", "medium", "high"])
 	check_eq(GameSettings.TEXTURE_FILTER_LEVELS, ["bilinear", "trilinear", "aniso"])
 	check_eq(GameSettings.ANISO_LEVELS, ["2x", "4x", "8x", "16x"])
@@ -494,6 +498,11 @@ func test_graphics_presets_custom_and_effective_values() -> void:
 	check_eq(ultra["aa"], "msaa4")
 	check_eq(ultra["shadows"], "ultra")
 	check_eq(ultra["ssao"], "high")
+	check_eq(ultra["ssil"], "high")
+	check_eq(GameSettings.quality_preset("medium")["ssil"], "low")
+	check_eq(GameSettings.quality_preset("high")["ssil"], "off")
+	check_eq(GameSettings.quality_preset("low")["ssil"], "off")
+	check_eq(GameSettings.quality_preset("very_low")["ssil"], "off")
 	check_eq(ultra["texture_filter"], "aniso")
 	check_eq(ultra["particles"], "ultra")
 	check_eq(ultra["snow"], "high")
@@ -572,3 +581,49 @@ func test_resolution_size_parsing() -> void:
 	check_eq(GameSettings.snap_scaling(0.8), 0.77)
 	check_eq(GameSettings.snap_scaling(1.4), 1.5)
 	check_eq(GameSettings.snap_scaling(5.0), 1.5)
+
+
+func test_round_quality_speed_health_and_ssil_settings() -> void:
+	# 4× Startgeschwindigkeit ist wählbar und überlebt das Bereinigen.
+	var clean := GameSettings.sanitize({"gameplay": {"default_speed": 4}})
+	check_eq(clean["gameplay"]["default_speed"], 4, "4× bleibt erhalten")
+	clean = GameSettings.sanitize({"gameplay": {"default_speed": 5}})
+	check_eq(clean["gameplay"]["default_speed"], 1, "ungültige Startgeschwindigkeit -> 1×")
+	clean = GameSettings.sanitize({"gameplay": {"default_speed": 0}})
+	check_eq(clean["gameplay"]["default_speed"], 1)
+	# Lebensbalken an/aus.
+	clean = GameSettings.sanitize({"gameplay": {"show_health_bars": false}})
+	check_eq(clean["gameplay"]["show_health_bars"], false)
+	clean = GameSettings.sanitize({"gameplay": {"show_health_bars": "false"}})
+	check_eq(clean["gameplay"]["show_health_bars"], false, "Textwerte werden wie überall akzeptiert")
+	clean = GameSettings.sanitize({"gameplay": {"show_health_bars": "quatsch"}})
+	check_eq(clean["gameplay"]["show_health_bars"], true, "ungültig -> Standard an")
+	# SSIL ist eine echte Profil-Option.
+	check(GameSettings.PRESET_KEYS.has("ssil"), "SSIL gehört zum Grafikprofil")
+	var d: Dictionary = GameSettings.defaults()["graphics"]
+	check_eq(d["ssil"], "off")
+	check_eq(GameSettings.preset_matches(d), "high")
+	var probe: Dictionary = GameSettings.defaults()["graphics"]
+	GameSettings.apply_quality_preset(probe, "ultra")
+	check_eq(probe["ssil"], "high")
+	check_eq(GameSettings.preset_matches(probe), "ultra")
+	probe["quality"] = "custom"
+	probe["ssil"] = "high"
+	var matched_bogus := GameSettings.sanitize({"graphics": {"quality": "custom", "ssil": "bogus"}})
+	check_eq(matched_bogus["graphics"]["ssil"], "off", "ungültiges SSIL -> Standard aus")
+	var matched_medium := GameSettings.sanitize({"graphics": {"quality": "custom", "ssil": "medium"}})
+	check_eq(matched_medium["graphics"]["ssil"], "medium")
+	var eff := GameSettings.effective_graphics({"quality": "custom", "ssil": "medium"})
+	check_eq(eff["ssil"], "medium", "Benutzerdefiniert nutzt den Einzelwert")
+	# apply(..., apply_window = false) speichert und wendet an, ohne die Fensterlogik zu rufen.
+	var settings := _new_settings("user://test_settings_nowindow.cfg")
+	var next: Dictionary = GameSettings.defaults()
+	next["sound"]["mute"] = true
+	settings.apply(next, true, false)
+	check_eq(settings.data["sound"]["mute"], true)
+	var loaded := GameSettings.new()
+	loaded.storage_path = "user://test_settings_nowindow.cfg"
+	loaded.load_from_disk()
+	check_eq(loaded.data["sound"]["mute"], true, "Speichern auch ohne Fenster-Update")
+	settings.apply(next, false, false)
+	check_eq(settings.data["sound"]["mute"], true)

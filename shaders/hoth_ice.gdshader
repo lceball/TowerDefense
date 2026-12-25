@@ -8,12 +8,8 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 uniform float rim_strength = 0.34;
 uniform float glow_strength = 0.08;
 uniform float roughness_base = 0.20;
-
-float hash21(vec2 p) {
-	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-	p3 += dot(p3, p3.yzx + 33.33);
-	return fract((p3.x + p3.y) * p3.z);
-}
+// Oberflächenmuster: 1 = harter Facetten-Rand, 0 = weicherer, günstigerer Rand ohne Stufe.
+uniform float detail = 1.0;
 
 void fragment() {
 	vec3 base = COLOR.rgb;
@@ -30,7 +26,10 @@ void fragment() {
 	// Kräftiger, harter Frisnel-Rand (Low-Poly-Kanten leuchten).
 	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
 	float fres = pow(1.0 - ndv, 2.2);
-	float rim = step(0.42, fres) * 0.55 + fres * 0.45;
+	float rim = fres * 0.75;
+	if (detail > 0.5) {
+		rim = step(0.42, fres) * 0.55 + fres * 0.45;
+	}
 
 	ALBEDO = col;
 	ROUGHNESS = clamp(roughness_base + (1.0 - height_frac) * 0.25, 0.05, 1.0);

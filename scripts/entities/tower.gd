@@ -1,10 +1,12 @@
 class_name Tower
 extends Node3D
-## Verteidigungsturm mit prozeduralem 3D-Modell (TowerVisual). Typ und Stufe kommen aus
-## GameData (zwei Klonkrieger mit Blaster, zwei Jedi mit Lichtschwert; bis Stufe 3).
-## Jedi kämpfen zuerst nur im Nahkampf; ab Stufe 2 werfen sie ihr Lichtschwert auf
-## Distanz. Der Turm sucht Ziele im Angriffsbereich, dreht die Figur weich zum Ziel
-## und feuert über fire_requested. Ohne configure() gelten die alten Exportwerte.
+## Verteidigungsturm mit prozeduralem 3D-Modell (TowerVisual). Typ und Basiswerte kommen
+## aus GameData (zwei Klonkrieger mit Blaster, zwei Jedi mit Lichtschwert). Alle
+## Verbesserungen kommen aus dem Skill Tree (TowerProgress): Jedi kämpfen ohne Skills im
+## Nahkampf und werfen ihr Lichtschwert erst mit dem Knoten Lichtschwertwurf; die
+## Modell-Ausführung (1–3) hängt von der höchsten Skill-Stufe ab. Der Turm sucht Ziele im
+## Angriffsbereich, dreht die Figur weich zum Ziel und feuert über fire_requested.
+## Ohne configure() gelten die Exportwerte.
 
 ## damage = bereits mit Skill-Multiplikatoren (Volltreffer, Wut) verrechneter Schaden.
 signal fire_requested(origin: Vector3, target: Enemy, damage: float)
@@ -507,8 +509,8 @@ func advance(delta: float) -> void:
 				var origin := _visual.play_fire(throw)
 				fire_requested.emit(origin, _target, shot_damage)
 			else:
-				# Klon-Soldat: 1 / 2 / 3 Blasterschüsse je Salve auf Stufe 1 / 2 / 3
-				#plus Skill-Zusatzschüsse (501st Doppelsalve), jeweils aus dem Lauf.
+				# Klon-Soldat: 1 Blasterschuss je Salve plus Skill-Zusatzschüsse
+				# (Doppelschütze, Doppelsalve, Elite der Republik), jeweils aus dem Lauf.
 				var count := get_shot_count()
 				var side := _fire_side_vector()
 				for i in count:

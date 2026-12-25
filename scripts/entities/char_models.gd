@@ -433,17 +433,19 @@ static func _build_clone_helmet(rig: CharacterRig, body: SurfaceTool, detail: Su
 # =====================================================================================
 
 static func build_anakin(rig: CharacterRig, body: SurfaceTool, detail: SurfaceTool, skin: SurfaceTool, glow: SurfaceTool, level: int) -> void:
-	# Stofffarben (jedi_cloth läuft mit linearen Farbwerten – dunkle Zahlen = sichtbare Robe)
-	var robe := Color(0.115, 0.075, 0.045)
-	var robe_dk := Color(0.06, 0.04, 0.026)
-	var robe_hi := Color(0.175, 0.115, 0.07)
-	var tunic := Color(0.26, 0.185, 0.11)
-	var tunic_hi := Color(0.36, 0.26, 0.16)
-	var tunic_dk := Color(0.13, 0.09, 0.055)
-	var tabard := Color(0.20, 0.14, 0.085)
-	var tabard_hi := Color(0.31, 0.22, 0.13)
-	var pants := Color(0.05, 0.045, 0.045)
-	var pants_hi := Color(0.075, 0.068, 0.065)
+	# Stofffarben (jedi_cloth läuft mit linearen Farbwerten – dunkle Zahlen = sichtbare Robe).
+	# Runde 10: Robe/Tunika leicht aufgehellt, damit Anakin im hellen Schneelicht nicht
+	# zur schwarzen Silhouette wird und Falten/Seite der Tunika lesbar bleiben.
+	var robe := Color(0.155, 0.105, 0.065)
+	var robe_dk := Color(0.085, 0.058, 0.038)
+	var robe_hi := Color(0.23, 0.16, 0.10)
+	var tunic := Color(0.31, 0.225, 0.135)
+	var tunic_hi := Color(0.42, 0.31, 0.19)
+	var tunic_dk := Color(0.16, 0.115, 0.07)
+	var tabard := Color(0.25, 0.18, 0.105)
+	var tabard_hi := Color(0.38, 0.27, 0.16)
+	var pants := Color(0.075, 0.066, 0.064)
+	var pants_hi := Color(0.105, 0.094, 0.088)
 	var boots := Color(0.095, 0.062, 0.04)
 	# Leder/Stahl/Haut (sRGB-Materialien)
 	var leather := Color(0.42, 0.28, 0.16)

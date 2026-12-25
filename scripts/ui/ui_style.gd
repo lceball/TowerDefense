@@ -1135,3 +1135,184 @@ static func _motion_scale(button: BaseButton, target: float, duration: float) ->
 	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tween.tween_property(button, "scale", Vector2.ONE * target, duration)
 	button.set_meta("eb_motion_tween", tween)
+
+
+# --- HUD-Redesign 25.12.2026: „Einsatzzentrale“ --------------------------------
+# Zusätzliche Farben und Styleboxen für die neue HUD-Optik. Bestehende Tokens und
+# Funktionen bleiben unverändert, damit alte Oberflächen und Tests gültig bleiben.
+
+const HUD2_CYAN := Color("#6fe3ff")
+const HUD2_MINT := Color("#7dffcf")
+const HUD2_GOLD := Color("#ffd76a")
+const HUD2_ROSE := Color("#ff8f9c")
+const HUD2_LINE := Color(0.46, 0.82, 1.0, 0.34)
+const HUD2_LINE_SOFT := Color(0.46, 0.74, 1.0, 0.16)
+const HUD2_TOP := Color(0.062, 0.105, 0.180, 0.95)
+const HUD2_BOTTOM := Color(0.024, 0.045, 0.086, 0.93)
+const HUD2_INSET_TOP := Color(0.012, 0.024, 0.050, 0.72)
+const HUD2_INSET_BOTTOM := Color(0.030, 0.055, 0.100, 0.62)
+
+
+## Kommandozeile oben links: dunkles Marines-Glas, TL/BR abgeschrägt, heller Cyan-Rand.
+static func command_dock_box() -> GlassStyleBox:
+	var box := make_box(HUD2_TOP, HUD2_BOTTOM, HUD2_LINE, 4.0)
+	box.chamfer = 12.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(0.62, 0.88, 1.0, 0.07)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.46)
+	box.shadow_size = 16.0
+	box.shadow_offset = Vector2(0.0, 6.0)
+	box.accent_top_color = Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.60)
+	box.accent_top_width = 2.0
+	return box
+
+
+## KPI-Kachel in der Kommandozeile: eingesenkte Fläche mit farbigem linken Balken.
+static func hud_kpi_tile_box(accent: Color) -> GlassStyleBox:
+	var box := make_box(Color(accent.r * 0.10 + 0.030, accent.g * 0.10 + 0.050, accent.b * 0.12 + 0.085, 0.55), Color(0.020, 0.038, 0.070, 0.62), Color(accent.r, accent.g, accent.b, 0.26), 5.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.035)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.accent_left_color = Color(accent.r, accent.g, accent.b, 0.88)
+	box.accent_left_width = 2.0
+	return box
+
+
+## Kapsel für die Werkzeug-Icon-Leiste.
+static func hud_tool_cluster_box() -> GlassStyleBox:
+	var box := make_box(Color(0.020, 0.040, 0.075, 0.78), Color(0.015, 0.030, 0.058, 0.70), Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.24), 7.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Einsatzleitungs-Panel (Wellensteuerung) oben rechts: TR/BL abgeschrägt.
+static func mission_dock_box() -> GlassStyleBox:
+	var box := make_box(HUD2_TOP, HUD2_BOTTOM, HUD2_LINE, 4.0)
+	box.chamfer = 14.0
+	box.chamfer_mask = 10
+	box.highlight_color = Color(0.62, 0.88, 1.0, 0.07)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.46)
+	box.shadow_size = 16.0
+	box.shadow_offset = Vector2(0.0, 6.0)
+	box.accent_top_color = Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.60)
+	box.accent_top_width = 2.0
+	return box
+
+
+## Trupp-Dossier (ausgewählte Einheit) rechts unten: wie Mission, leicht heller.
+static func dossier_dock_box() -> GlassStyleBox:
+	var box := make_box(Color(0.070, 0.110, 0.185, 0.95), Color(0.028, 0.050, 0.092, 0.93), HUD2_LINE, 4.0)
+	box.chamfer = 14.0
+	box.chamfer_mask = 10
+	box.highlight_color = Color(0.62, 0.88, 1.0, 0.06)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.46)
+	box.shadow_size = 16.0
+	box.shadow_offset = Vector2(0.0, 6.0)
+	box.accent_top_color = Color(HUD2_MINT.r, HUD2_MINT.g, HUD2_MINT.b, 0.46)
+	box.accent_top_width = 2.0
+	return box
+
+
+## Eingesenkte Kapsel im HUD (Tempo, Status, Statistikzellen).
+static func hud_capsule_box(accent: Color = HUD2_LINE_SOFT) -> GlassStyleBox:
+	var box := make_box(HUD2_INSET_TOP, HUD2_INSET_BOTTOM, accent, 6.0)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Phasen-Chip (oben mittig): schmale Leuchtpille mit Cyan-Rand und Schatten.
+static func phase_beacon_box() -> GlassStyleBox:
+	var box := make_box(Color(0.030, 0.062, 0.110, 0.92), Color(0.016, 0.034, 0.064, 0.90), Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.46), 4.0)
+	box.chamfer = 9.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(0.62, 0.88, 1.0, 0.06)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.40)
+	box.shadow_size = 10.0
+	box.shadow_offset = Vector2(0.0, 4.0)
+	return box
+
+
+## Boss-Banner: große dunkle Tafel mit Warnkante oben und rotem/amber Rand.
+static func boss_banner_box() -> GlassStyleBox:
+	var box := make_box(Color(0.090, 0.050, 0.055, 0.94), Color(0.030, 0.022, 0.040, 0.94), Color(1.0, 0.56, 0.44, 0.62), 4.0)
+	box.chamfer = 16.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(1.0, 0.72, 0.60, 0.07)
+	box.shadow_color = Color(0.02, 0.0, 0.0, 0.55)
+	box.shadow_size = 20.0
+	box.shadow_offset = Vector2(0.0, 8.0)
+	box.accent_top_color = Color(1.0, 0.62, 0.40, 0.85)
+	box.accent_top_width = 2.0
+	return box
+
+
+## Toast mit Cyan-Akzentkante und abgeschrägten Ecken.
+static func toast2_box() -> GlassStyleBox:
+	var box := make_box(Color(0.032, 0.066, 0.112, 0.95), Color(0.016, 0.034, 0.064, 0.94), Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.46), 3.0)
+	box.chamfer = 9.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(0.62, 0.88, 1.0, 0.05)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.48)
+	box.shadow_size = 14.0
+	box.shadow_offset = Vector2(0.0, 5.0)
+	box.accent_left_color = HUD2_CYAN
+	box.accent_left_width = 3.0
+	return box
+
+
+## Rucksack-Tab (geschlossen/offen): feste Halteklammer mit Leuchtkante oben.
+static func backpack_tab2_box(open: bool = false, hover: bool = false) -> GlassStyleBox:
+	var top := Color(0.070, 0.130, 0.210, 0.96) if (open or hover) else Color(0.045, 0.085, 0.140, 0.94)
+	var bottom := Color(0.024, 0.048, 0.090, 0.95)
+	var border := Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.78 if (open or hover) else 0.42)
+	var box := make_box(top, bottom, border, 4.0)
+	box.chamfer = 12.0
+	box.chamfer_mask = 3
+	box.highlight_color = Color(0.62, 0.88, 1.0, 0.08)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.50)
+	box.shadow_size = 14.0
+	box.shadow_offset = Vector2(0.0, 5.0)
+	box.accent_top_color = HUD2_CYAN if (open or hover) else Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.55)
+	box.accent_top_width = 2.5
+	if open or hover:
+		box.glow_color = Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.30)
+		box.glow_size = 10.0
+	return box
+
+
+## Rucksack-Schublade: große dunkle Glasfläche mit Cyan-Oberkante.
+static func backpack_drawer2_box(active: bool = false) -> GlassStyleBox:
+	var border := Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.62 if active else 0.40)
+	var box := make_box(Color(0.060, 0.102, 0.176, 0.97), Color(0.022, 0.044, 0.086, 0.97), border, 4.0)
+	box.chamfer = 18.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(0.62, 0.88, 1.0, 0.07)
+	box.shadow_color = Color(0.0, 0.01, 0.035, 0.58)
+	box.shadow_size = 22.0
+	box.shadow_offset = Vector2(0.0, 9.0)
+	box.accent_top_color = Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.85 if active else 0.55)
+	box.accent_top_width = 2.5
+	if active:
+		box.glow_color = Color(HUD2_CYAN.r, HUD2_CYAN.g, HUD2_CYAN.b, 0.22)
+		box.glow_size = 12.0
+	return box
+
+
+## Endbildschirm-Tafel: große Glasfläche mit kräftiger Akzentkante.
+static func holo_sheet2_box(accent: Color) -> GlassStyleBox:
+	var box := make_box(Color(accent.r * 0.08 + 0.035, accent.g * 0.08 + 0.050, accent.b * 0.08 + 0.085, 0.97), Color(0.018, 0.032, 0.060, 0.98), Color(accent.r, accent.g, accent.b, 0.62), 4.0)
+	box.chamfer = 24.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(accent.r, accent.g, accent.b, 0.09)
+	box.shadow_color = Color(0.0, 0.0, 0.02, 0.66)
+	box.shadow_size = 32.0
+	box.shadow_offset = Vector2(0.0, 14.0)
+	box.accent_top_color = accent
+	box.accent_top_width = 3.0
+	box.glow_color = Color(accent.r, accent.g, accent.b, 0.20)
+	box.glow_size = 20.0
+	return box

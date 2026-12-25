@@ -24,6 +24,8 @@ var health: float = 0.0
 var max_health: float = 0.0
 var move_speed: float = 0.0
 var always_show_health_bar: bool = false
+## Einstellung "Lebensbalken anzeigen": aus blendet alle Gegner-Lebensbalken aus (die Bossleiste im HUD bleibt).
+var show_health_bar: bool = true
 
 var enemy_type: String = ""
 var display_name: String = ""
@@ -233,12 +235,16 @@ func advance(delta: float) -> void:
 				_anim_accum = 0.0
 				_anim_updates += 1
 				_emit_footsteps()
-		_update_health_bar_position()
+		# Leistung: Ausgeblendete Lebensbalken (unverletzte Gegner, Einstellung "aus") brauchen
+		# keine Transform-Aktualisierung pro Frame; beim Einblenden richtet _update_health_bar() sie aus.
+		if _health_bar != null and _health_bar.visible:
+			_update_health_bar_position()
 	elif _dying:
 		_death_time += delta
 		if _visual != null and _visual.has_model():
 			_visual.advance(delta, 0.0, false)
-		_update_health_bar_position()
+		if _health_bar != null and _health_bar.visible:
+			_update_health_bar_position()
 		if _death_time >= _death_duration:
 			_finish_death()
 
@@ -459,6 +465,13 @@ func set_always_show_health_bar(enabled: bool) -> void:
 		_update_health_bar()
 
 
+## Einstellung "Lebensbalken anzeigen": aus = kein Balken über dem Gegner.
+func set_show_health_bar(enabled: bool) -> void:
+	show_health_bar = enabled
+	if _alive:
+		_update_health_bar()
+
+
 func _die() -> void:
 	if not _alive:
 		return
@@ -504,7 +517,7 @@ func _get_path_length() -> float:
 
 func _update_health_bar() -> void:
 	if _health_bar != null:
-		_health_bar.visible = _alive and (always_show_health_bar or health < max_health)
+		_health_bar.visible = _alive and show_health_bar and (always_show_health_bar or health < max_health)
 	if _health_fill != null:
 		var ratio: float = clampf(health / max_health, 0.0, 1.0) if max_health > 0.0 else 0.0
 		_health_fill.scale.x = maxf(ratio, 0.0001)

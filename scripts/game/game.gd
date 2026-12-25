@@ -329,6 +329,7 @@ func _return_to_menu() -> void:
 	if audio != null:
 		audio.play("ui_back")
 	_enter_menu(false)
+	_refresh_hud_modal_state()
 
 
 func _on_quit_pressed() -> void:
@@ -435,10 +436,15 @@ func _refresh_all_hud() -> void:
 	_refresh_build_state()
 	_refresh_tower_dock()
 	_refresh_wave_ready_texts()
+	_refresh_hud_modal_state()
 
 
 func _show_all_hp() -> bool:
 	return settings.data["gameplay"]["show_all_hp"] == true
+
+
+func _show_health_bars() -> bool:
+	return settings.data["gameplay"]["show_health_bars"] == true
 
 
 func _show_damage_numbers() -> bool:
@@ -534,7 +540,9 @@ func _apply_runtime(data: Dictionary) -> void:
 	hud.set_hotkey_labels(_hotkey_dict(data["keys"]))
 	hud.set_show_tooltips(gameplay["show_tooltips"] == true)
 	hud.set_show_hints(gameplay["show_hints"] == true)
+	var health_bars_on: bool = gameplay.get("show_health_bars", true) == true
 	for enemy in get_active_enemies():
+		enemy.set_show_health_bar(health_bars_on)
 		enemy.set_always_show_health_bar(gameplay["show_all_hp"] == true)
 	_refresh_build_state()
 
@@ -563,6 +571,7 @@ func open_settings() -> void:
 	settings_panel.open(settings, mode == Mode.MENU, mode == Mode.PLAYING)
 	if audio != null:
 		audio.play("ui_settings_open")
+	_refresh_hud_modal_state()
 	_update_time_scale()
 
 
@@ -597,10 +606,14 @@ func _on_settings_applied(next: Dictionary) -> void:
 		else:
 			mode_label = "Fenster"
 		_display_confirm.open("Auflösung %d × %d, Modus %s. Behalten?" % [size.x, size.y, mode_label])
+		_refresh_hud_modal_state()
+		_update_time_scale()
 		return
-	settings.apply(clean)
+	# Auflösung und Fenstermodus sind unverändert: Fenster nicht neu setzen/zentrieren.
+	settings.apply(clean, true, false)
 	if mode == Mode.PLAYING:
 		hud.toast("Einstellungen übernommen.")
+	_refresh_hud_modal_state()
 	_update_time_scale()
 
 
@@ -612,6 +625,8 @@ func _confirm_display_change() -> void:
 	settings.save_to_disk()
 	if mode == Mode.PLAYING:
 		hud.toast("Einstellungen übernommen.")
+	_refresh_hud_modal_state()
+	_update_time_scale()
 
 
 ## Keine Bestätigung (Zurück oder Zeitablauf): vorherige Anzeige wiederherstellen.
@@ -624,6 +639,7 @@ func _revert_display_change() -> void:
 	settings.apply_current()
 	if mode == Mode.PLAYING:
 		hud.toast("Anzeige nicht bestätigt – vorherige Einstellungen wiederhergestellt.")
+	_refresh_hud_modal_state()
 	_update_time_scale()
 
 
@@ -642,7 +658,17 @@ func _on_settings_cancelled() -> void:
 	settings.apply_sound_preview(settings.data["sound"])
 	_apply_runtime(settings.data)
 	_paused_for_settings = false
+	_refresh_hud_modal_state()
 	_update_time_scale()
+
+
+## HUD-Tooltips unterdrücken, solange ein modales Overlay (Pause, Skill Tree, Einstellungen,
+## Handbuch, Anzeige-Bestätigung, Endbildschirm) das Spielfeld verdeckt.
+func _refresh_hud_modal_state() -> void:
+	if hud == null:
+		return
+	var modal := _game_over or is_pause_menu_open() or is_skill_tree_open() or (settings_panel != null and settings_panel.is_open()) or is_guide_open() or is_display_confirm_open()
+	hud.set_modal_overlay(modal)
 
 
 func is_paused_for_settings() -> bool:
@@ -654,7 +680,11 @@ func is_auto_paused() -> bool:
 
 
 func is_game_paused() -> bool:
-	return _paused_for_settings or _auto_paused or _paused_for_menu or _paused_for_guide or _paused_for_skill_tree
+	return _paused_for_settings or _auto_paused or _paused_for_menu or _paused_for_guide or _paused_for_skill_tree or is_display_confirm_open()
+
+
+func is_display_confirm_open() -> bool:
+	return _display_confirm != null and _display_confirm.is_open()
 
 
 # --- Pausenmenü und Handbuch --------------------------------------------------
@@ -671,6 +701,7 @@ func open_pause_menu() -> void:
 	pause_menu.open()
 	if audio != null:
 		audio.play("ui_pause")
+	_refresh_hud_modal_state()
 	_update_time_scale()
 
 
@@ -683,6 +714,7 @@ func close_pause_menu() -> void:
 	pause_menu.close()
 	if audio != null:
 		audio.play("ui_resume")
+	_refresh_hud_modal_state()
 	_update_time_scale()
 
 
@@ -706,6 +738,7 @@ func open_guide_from_menu() -> void:
 	guide_panel.open("Hauptmenü", settings.data["keys"])
 	if audio != null:
 		audio.play("ui_open")
+	_refresh_hud_modal_state()
 
 
 ## Öffnet das Handbuch aus der laufenden Schlacht (optional aus dem Pausenmenü).
@@ -723,6 +756,7 @@ func open_guide(_from_menu: bool = false, from_pause: bool = false) -> void:
 	guide_panel.open("Pausenmenü" if from_pause else "Laufende Schlacht · pausiert", settings.data["keys"])
 	if audio != null:
 		audio.play("ui_open")
+	_refresh_hud_modal_state()
 	_update_time_scale()
 
 
@@ -736,6 +770,7 @@ func _on_guide_closed() -> void:
 	if _paused_for_guide:
 		_paused_for_guide = false
 		_update_time_scale()
+	_refresh_hud_modal_state()
 
 
 # --- Individuelle Skill Trees -------------------------------------------------
@@ -760,6 +795,7 @@ func open_skill_tree(tower: Tower = null) -> bool:
 	skill_tree_panel.open_for(tower)
 	if audio != null:
 		audio.play("ui_open")
+	_refresh_hud_modal_state()
 	_update_time_scale()
 	return true
 
@@ -783,6 +819,7 @@ func _on_skill_tree_closed() -> void:
 	if _paused_for_skill_tree:
 		_paused_for_skill_tree = false
 		_update_time_scale()
+	_refresh_hud_modal_state()
 
 
 func _on_skill_unlock_requested(node_id: String) -> void:
@@ -921,7 +958,7 @@ func _update_time_scale() -> void:
 
 
 func _update_pause_badge() -> void:
-	var overlay_open := is_pause_menu_open() or is_guide_open() or is_skill_tree_open()
+	var overlay_open := is_pause_menu_open() or is_guide_open() or is_skill_tree_open() or is_display_confirm_open()
 	var show := mode == Mode.PLAYING and not _game_over and is_game_paused() and not overlay_open
 	hud.set_pause_badge(show)
 	if show:
@@ -1025,7 +1062,7 @@ func _process(delta: float) -> void:
 # --- Player input ----------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
-	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open() or is_skill_tree_open():
+	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open() or is_skill_tree_open() or is_display_confirm_open():
 		return
 	if event is InputEventKey:
 		var key := event as InputEventKey
@@ -1083,7 +1120,7 @@ func _handle_mouse_press(mouse: InputEventMouseButton) -> void:
 
 ## Bewegungen und Loslassen laufen über _input, damit ein Ziehen auch über dem HUD endet.
 func _input(event: InputEvent) -> void:
-	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open() or is_skill_tree_open():
+	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open() or is_skill_tree_open() or is_display_confirm_open():
 		return
 	if event is InputEventMouseMotion:
 		_handle_mouse_motion(event as InputEventMouseMotion)
@@ -1325,7 +1362,7 @@ func update_placement_preview(screen_position: Vector2) -> void:
 
 
 func is_paused() -> bool:
-	return _paused_for_settings or _paused_for_menu or _paused_for_guide or _auto_paused or _paused_for_skill_tree
+	return _paused_for_settings or _paused_for_menu or _paused_for_guide or _auto_paused or _paused_for_skill_tree or is_display_confirm_open()
 
 
 # --- Public game actions (also used by tests) ------------------------------
@@ -1472,7 +1509,8 @@ func _on_sound_pressed() -> void:
 		return
 	var muted := not settings.is_muted()
 	settings.data["sound"]["mute"] = muted
-	settings.apply(settings.data)
+	# Nur Ton speichern/anwenden: Fenstergröße und -position bleiben, wie sie sind.
+	settings.apply(settings.data, true, false)
 	if audio != null and not muted:
 		audio.play("ui_toggle")
 	hud.toast("Ton aus." if muted else "Ton ein.")
@@ -1641,6 +1679,7 @@ func spawn_enemy(type: String, wave_number: int = 1, health_multiplier: float = 
 		else:
 			chosen_variant = 0
 	enemy.configure(type, chosen_variant)
+	enemy.set_show_health_bar(_show_health_bars())
 	enemy.set_always_show_health_bar(_show_all_hp())
 	enemy.set_anim_lod(_enemy_anim_lod)
 	var hp_scale := health_multiplier
@@ -2404,6 +2443,7 @@ func _finish_battle(victory: bool) -> void:
 		"towers": towers_root.get_child_count(),
 	}
 	hud.show_end_overlay(victory, maxi(1, wave_manager.current_wave), economy.lives, stats)
+	_refresh_hud_modal_state()
 	_update_time_scale()
 
 

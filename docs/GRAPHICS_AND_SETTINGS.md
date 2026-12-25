@@ -57,10 +57,10 @@ und echte Engine-Eigenschaften gebunden; es gibt keine dekorativen Schalter.
 
 ## 2. Grafikprofile (Teil 4)
 
-Profile setzen die 12 Schlüssel in `GameSettings.PRESET_KEYS` gleichzeitig. Weicht eine
+Profile setzen die 14 Schlüssel in `GameSettings.PRESET_KEYS` gleichzeitig. Weicht eine
 Einzeloption ab (oder ändert man eine), wird `quality` automatisch zu `custom`
 („Benutzerdefiniert“) und die Einzeloptionen gelten. Die Auswahl eines Profils schreibt
-alle 12 Werte wieder fest. **Nicht** Teil der Profile: Auflösung, Darstellungsmodus,
+alle 14 Werte wieder fest. **Nicht** Teil der Profile: Auflösung, Darstellungsmodus,
 V-Sync, FPS-Limit (Anzeige), Anisotropie-Stärke (Neustart) und Barrierefreiheit.
 
 | Schlüssel | Sehr niedrig `very_low` | Niedrig `low` | Mittel `medium` | **Hoch `high` (Standard)** | Ultra `ultra` | Benutzerdefiniert `custom` |
@@ -77,11 +77,13 @@ V-Sync, FPS-Limit (Anzeige), Anisotropie-Stärke (Neustart) und Barrierefreiheit
 | `snow` | low | low | normal | normal | high | Einzelwert |
 | `env_detail` | low | low | medium | high | ultra | Einzelwert |
 | `decor` | low | low | medium | high | ultra | Einzelwert |
+| `enemy_anim` | minimal | reduced | reduced | full | full | Einzelwert |
+| `surface_detail` | low | low | high | high | high | Einzelwert |
 
 **„Hoch“ entspricht dem bisherigen Bild** (FXAA, volle 3D-Auflösung, Schatten Hoch mit
 4 Stufen bis 95 m, SSAO aus, Glow an, Nebel wie bisher, Trilinear, volle Partikel,
-Schnee Normal, volle Umgebungsdetails, Dekoration unbegrenzt). Der Standardstart des Spiels
-ist unverändert „Hoch“.
+Schnee Normal, volle Umgebungsdetails, Dekoration unbegrenzt, Animationen voll,
+Oberflächenmuster hoch). Der Standardstart des Spiels ist unverändert „Hoch“.
 
 Hinweise im Panel erklären jede Stufe (`SettingsPanel.QUALITY_HINTS`); das aktive Profil
 steht im Auswahlfeld „Grafikprofil“ auf dem Tab **Grafikqualität**.
@@ -235,8 +237,9 @@ erklärt:
   `volumetric_fog_enabled`.
 - **Tiefenunschärfe (DoF)** – nicht verwendet.
 - **Bewegungsunschärfe** – nicht verwendet.
-- **LOD-System** – nicht implementiert; die Dekorationssichtweite (§9) übernimmt diese
-  Aufgabe. Daher gibt es keine LOD-Option.
+- **LOD-System** – nicht implementiert; die Dekorationssichtweite (§9) und die
+  Gegner-Animationen in der Ferne (§9, Leistungsoptionen) übernehmen diese Aufgabe. Daher
+  gibt es keine LOD-Option.
 
 ---
 
@@ -255,6 +258,20 @@ erklärt:
   Dekorationssichtweite betrifft den fernen Sternenzerstörer.
 - `env_detail` senkt nur die Dichte der Partikel/Schnee; kein Gegner, Turm oder Schaden
   hängt davon ab.
+
+### Leistungsoptionen (Runde 25.12.2026)
+
+| Schlüssel | Standard | Werte | Wirkung / Engine | Rein optisch? |
+|---|---|---|---|---|
+| `enemy_anim` | `full` | `full`, `reduced`, `minimal` | `Enemy.advance()` → `_anim_should_update()`: Ferne Gegner aktualisieren ihre Laufpose nur jeden 2. (`reduced`) bzw. 3. (`minimal`) Physik-Tick; die Delta-Zeit wird angesammelt und an `EnemyVisual.advance()` übergeben (gleiche Gangphase, gleiche Schritte). Näher als 22 m / 16 m an der Kamera, ohne Kamera und bei `full` läuft jeder Tick. `Game.apply_graphics_settings` setzt die Stufe für aktive Gegner, `spawn_enemy` für neue. | Ja – Bewegung, Zielposition, Treffer, Schaden und Belohnungen bleiben unverändert. |
+| `surface_detail` | `high` | `low`, `high` | `uniform float detail` in `shaders/hardsurface.gdshaderinc`: `low` (0) überspringt Farbkacheln, Plattenfugen, Schichtung, Abnutzung, Schmutz, Frost, Boden-Schmutz, Rauheitsvariation und Funken; Farben, Schneekappen und Beleuchtung bleiben. `SurfaceLibrary.detail_level` gilt für neue Materialien, `MaterialQuality.apply_surface_detail()` stellt alle vorhandenen um (MeshInstance3D, MultiMeshInstance3D, GPUParticles3D). | Ja |
+
+Gemessen (Runde 25.12.2026, 2560×1440, volle Szene mit 240 Gegnern, VSync aus, RTX 4050
+Laptop): `enemy_anim=minimal` senkte die Frame-Zeit von 11,9/11,5 ms auf 10,0/8,5 ms
+(GPU-Zeit 3,3 → 2,9 ms); `surface_detail=low` allein ergab 12,3 ms / 3,8 ms GPU, also
+keinen messbaren Gewinn in dieser Szene (im Rahmen der Schwankung). Headless-Mikrobenchmark
+zu `Enemy.advance()` (240 Gegner, 300 Ticks, Kamera fern): voll 40,6 µs, reduziert 26,8 µs
+(−34 %), sparsam 19,6 µs (−52 %) je Gegner-Tick. Details in `docs/PERFORMANCE_AUDIT.md`.
 
 ---
 
@@ -370,7 +387,7 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 - Panel `SettingsPanel` (Layer 62), max. 980 × 820 px, links 8 Registerkarten:
   1. **Anzeige** – Auflösung, Darstellungsmodus, V-Sync, FPS-Limit, „Anzeige auf Standard zurücksetzen“
   2. **Grafikqualität** – Grafikprofil, Profilhinweis, 3D-Renderauflösung, Skalierungsmodus, Kantenglättung, Schattenqualität, SSAO
-  3. **Erweiterte Grafik** – Glow, Nebel, Texturfilter, Anisotropie (Neustart), Partikelqualität, Schneefall, Umgebungsdetail, Dekorationssichtweite, Hinweis zu nicht verwendeten Effekten
+  3. **Erweiterte Grafik** – Glow, Nebel, Texturfilter, Anisotropie (Neustart), Partikelqualität, Schneefall, Umgebungsdetail, Dekorationssichtweite, Leistung (Gegner-Animationen, Oberflächenmuster), Hinweis zu nicht verwendeten Effekten
   4. **Sound** – 8 Bus-Regler (Master, Musik, Umgebung, Waffen, Explosionen, Einheiten, Gegner, Benutzeroberfläche), 3 Schalter (Ton, Musik, Umgebung), Test-Sound
   5. **Steuerung** – 16 Tastenfelder, Konfliktmeldung, Standardbelegung
   6. **Kamera** – Empfindlichkeit, Rotationstempo, Zoomtempo, Trägheit, Achsen umkehren
@@ -409,6 +426,8 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `graphics.snow` | `normal` | off/low/normal/high | sofort | – |
 | `graphics.env_detail` | `high` | low/medium/high/ultra | sofort | – |
 | `graphics.decor` | `high` | low/medium/high/ultra | sofort | – |
+| `graphics.enemy_anim` | `full` | full/reduced/minimal | sofort (aktive und neue Gegner) | – |
+| `graphics.surface_detail` | `high` | low/high | sofort (alle hardsurface-Materialien) | – |
 | `sound.master` | `80` | 0–100 | sofort | – |
 | `sound.music` | `45` | 0–100 | sofort | – |
 | `sound.ambience` | `70` | 0–100 | sofort | – |

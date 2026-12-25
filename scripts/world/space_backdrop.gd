@@ -1,7 +1,8 @@
 extends Node3D
 ## Lebendige Weltraum-Kulisse für den Hauptbildschirm: ein imperialer Sternenzerstörer,
 ## ein Venator-Sternenzerstörer der Republik, ein großer Eisplanet mit kleinem Mond,
-## TIE-Jäger-Rotte und X-Flügler-Staffel auf Patrouillenflug, treibende Asteroiden,
+## TIE-Jäger-Rotte über dem Sternenzerstörer und X-Flügler-Staffel unter dem Venator
+## auf getrennten, kollisionsfreien Patrouillenbahnen, treibende Asteroiden,
 ## Sternschnuppen mit Schweif und Laserblitze zwischen den Jägern. Liegt weit über
 ## der Hoth-Karte und wird nur im Hauptmenü gezeigt. Alle Bewegungen sind weich und
 ## wiederholen sich ohne Sprünge; bei t = 0 stehen die Schiffe auf ihrer Grundpose.
@@ -11,6 +12,7 @@ const VENATOR_SCRIPT := preload("res://scripts/world/venator_star_destroyer.gd")
 const FIGHTER_SCRIPT := preload("res://scripts/world/space_fighter.gd")
 const PLANET_SHADER := preload("res://shaders/space_planet.gdshader")
 const STREAK_SHADER := preload("res://shaders/space_streak.gdshader")
+const FLAK_SHADER := preload("res://shaders/fx_flak.gdshader")
 const GEO := preload("res://scripts/world/hoth_geometry.gd")
 const SURFACES := preload("res://scripts/world/surface_library.gd")
 const ORIGIN := Vector3(0.0, 900.0, 0.0)
@@ -55,6 +57,12 @@ var _lasers_spawned: int = 0
 var _debris: Array[Dictionary] = []
 var _debris_mm: MultiMesh = null
 var _debris_root: MultiMeshInstance3D = null
+var _flak: Array[Dictionary] = []
+var _flak_timer: float = 0.55
+var _flak_spawned: int = 0
+var _sparkles: Array[Dictionary] = []
+var _sparkle_mm: MultiMesh = null
+var _sparkles_root: MultiMeshInstance3D = null
 
 
 func _ready() -> void:
@@ -63,9 +71,11 @@ func _ready() -> void:
 	_build_ships()
 	_collect_engines()
 	_build_debris()
+	_build_sparkles()
 	_build_fighters()
 	_build_meteors()
 	_build_lasers()
+	_build_flak()
 	_update_animation(0.0)
 
 
@@ -202,19 +212,159 @@ func _update_debris() -> void:
 		_debris_mm.set_instance_transform(i, Transform3D(basis, pos))
 
 
+## Eiskristall-Glitzer rund um den Planeten: viele kleine, funkelnde Splitter, die
+## langsam auf einer Bahn um den Planeten treiben und unterschiedlich stark blinken.
+func _build_sparkles() -> void:
+	var st := GEO.begin()
+	GEO.add_icosphere(st, Vector3.ZERO, 1.0, Color.WHITE, 1)
+	var mesh := GEO.commit(st)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_color = Color(0.72, 0.87, 1.0, 0.85)
+	mat.emission_enabled = true
+	mat.emission = Color(0.55, 0.78, 1.0)
+	mat.emission_energy_multiplier = 1.4
+	mat.disable_fog = true
+	mesh.surface_set_material(0, mat)
+	_sparkle_mm = MultiMesh.new()
+	_sparkle_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_sparkle_mm.mesh = mesh
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 88214
+	var count := 30
+	for i in count:
+		_sparkles.append({
+			"angle": rng.randf_range(0.0, TAU),
+			"radius": rng.randf_range(205.0, 320.0),
+			"tilt": rng.randf_range(-0.42, 0.42),
+			"height": rng.randf_range(-34.0, 34.0),
+			"speed": rng.randf_range(0.010, 0.030) * (1.0 if rng.randf() > 0.35 else -1.0),
+			"size": rng.randf_range(1.0, 2.9),
+			"phase": rng.randf_range(0.0, TAU),
+			"twinkle": rng.randf_range(0.7, 2.1),
+		})
+	_sparkle_mm.instance_count = count
+	_sparkles_root = MultiMeshInstance3D.new()
+	_sparkles_root.name = "IceSparkles"
+	_sparkles_root.multimesh = _sparkle_mm
+	_sparkles_root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_sparkles_root)
+	_update_sparkles()
+
+
+func _update_sparkles() -> void:
+	if _sparkle_mm == null:
+		return
+	var t := _time
+	for i in _sparkles.size():
+		var s: Dictionary = _sparkles[i]
+		var pos := _sparkle_position(s, t)
+		var a: float = float(s["angle"]) + t * float(s["speed"])
+		var tw := 0.70 + 0.30 * sin(t * float(s["twinkle"]) + float(s["phase"]))
+		var sc: float = float(s["size"]) * tw
+		var basis := Basis(Vector3.UP, a * 1.7 + t * 0.3).scaled(Vector3(sc, sc, sc))
+		_sparkle_mm.set_instance_transform(i, Transform3D(basis, pos))
+
+
+## Position eines Eiskristalls zum aktuellen Zeitpunkt (auch für Tests abfragbar).
+func _sparkle_position(s: Dictionary, t: float) -> Vector3:
+	var a: float = float(s["angle"]) + t * float(s["speed"])
+	var r: float = s["radius"]
+	return PLANET_POSITION + Vector3(cos(a) * r, float(s["tilt"]) * r * 0.5 + float(s["height"]) + sin(t * 0.21 + float(s["phase"])) * 4.0, sin(a) * r)
+
+
+func get_sparkle_position(index: int) -> Vector3:
+	if index < 0 or index >= _sparkles.size():
+		return Vector3.ZERO
+	return _sparkle_position(_sparkles[index], _time)
+
+
+## Flak-Blitze zwischen den Schiffen: kleine runde Explosionslichter, die kurz
+## aufleuchten, wachsen und verblassen.
+func _build_flak() -> void:
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	mesh.radial_segments = 10
+	mesh.rings = 6
+	for i in 8:
+		var mat := ShaderMaterial.new()
+		mat.shader = FLAK_SHADER
+		mat.set_shader_parameter("color", Color(1.0, 0.72, 0.45, 1.0))
+		mat.set_shader_parameter("intensity", 2.6)
+		var mi := MeshInstance3D.new()
+		mi.name = "FlakBurst%d" % i
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		add_child(mi)
+		_flak.append({"node": mi, "mat": mat, "active": false, "life": 0.0, "duration": 0.6, "size": 1.4})
+
+
+func _update_flak(delta: float) -> void:
+	var dt := maxf(delta, 0.0)
+	_flak_timer -= dt
+	if _flak_timer <= 0.0:
+		_spawn_flak()
+		_flak_timer = _rng.randf_range(0.55, 1.5)
+	for fl in _flak:
+		if not fl["active"]:
+			continue
+		var life: float = float(fl["life"]) + dt
+		fl["life"] = life
+		var duration: float = fl["duration"]
+		var node: MeshInstance3D = fl["node"]
+		if life >= duration:
+			fl["active"] = false
+			node.visible = false
+			continue
+		var k := clampf(life / duration, 0.0, 1.0)
+		var sc := 0.30 + float(fl["size"]) * sqrt(k)
+		node.scale = Vector3(sc, sc, sc)
+		node.transparency = clampf((k - 0.18) / 0.62, 0.0, 1.0)
+
+
+func _spawn_flak() -> void:
+	for fl in _flak:
+		if fl["active"]:
+			continue
+		var node: MeshInstance3D = fl["node"]
+		var mat: ShaderMaterial = fl["mat"]
+		var anchor := star_destroyer.position if _rng.randf() < 0.5 else venator.position
+		var pos := anchor + Vector3(_rng.randf_range(-26.0, 26.0), _rng.randf_range(-7.0, 9.0), _rng.randf_range(-14.0, 8.0))
+		if _rng.randf() < 0.55:
+			mat.set_shader_parameter("color", Color(1.0, 0.72, 0.45, 1.0))
+		else:
+			mat.set_shader_parameter("color", Color(0.70, 0.90, 1.0, 1.0))
+		node.position = pos
+		node.scale = Vector3.ONE * 0.30
+		node.transparency = 0.0
+		node.visible = true
+		fl["active"] = true
+		fl["life"] = 0.0
+		fl["duration"] = _rng.randf_range(0.45, 0.80)
+		fl["size"] = _rng.randf_range(1.2, 2.2)
+		_flak_spawned += 1
+		return
+
+
 func _build_fighters() -> void:
-	# Vier TIE-Jäger kreisen als Rotte über dem Sternenzerstörer, drei X-Flügler
-	# fliegen gegenläufig um den Venator.
+	# Drei TIE-Jäger patrouillieren als geschlossene Formation hoch über dem Bug des
+	# Sternenzerstörers (freier Himmel zwischen Brücke und oberer Leiste, klar über der
+	# Rumpfoberkante). Drei X-Flügler fliegen gegenläufig unter dem Venator vor dem
+	# Eisplaneten. Innerhalb einer Formation teilen alle Jäger Bahn und Phase und sind
+	# nur seitlich versetzt: So bleibt der Abstand konstant groß und kein Jäger fliegt
+	# in ein anderes Schiff oder in den Nachbarn.
 	var specs: Array[Dictionary] = [
-		# Gleichmäßig über die Bahn verteilt, damit die Jäger im Menü nie zu einem Knäuel
-		# übereinanderliegen (vorher lagen alle Phasen dicht beieinander).
-		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 0.0, "dy": 0.0},
-		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 1.55, "dy": 3.4},
-		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 3.10, "dy": -2.6},
-		{"kind": "tie", "center": Vector3(-22.0, 78.0, -106.0), "rx": 46.0, "rz": 15.0, "y_amp": 4.0, "speed": 0.19, "phase": 4.65, "dy": 1.2},
-		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 0.10, "dy": 0.0},
-		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 2.15, "dy": 2.0},
-		{"kind": "xwing", "center": Vector3(-8.0, -12.0, -90.0), "rx": 42.0, "rz": 14.0, "y_amp": 2.6, "speed": -0.22, "phase": 4.20, "dy": -1.8},
+		{"kind": "tie", "center": Vector3(-9.0, 86.0, -106.0), "rx": 16.0, "rz": 9.0, "y_amp": 1.6, "speed": 0.21, "phase": 0.0, "dy": -1.2},
+		{"kind": "tie", "center": Vector3(15.0, 86.0, -106.0), "rx": 16.0, "rz": 9.0, "y_amp": 1.6, "speed": 0.21, "phase": 0.0, "dy": 1.6},
+		{"kind": "tie", "center": Vector3(39.0, 86.0, -106.0), "rx": 16.0, "rz": 9.0, "y_amp": 1.6, "speed": 0.21, "phase": 0.0, "dy": -0.4},
+		{"kind": "xwing", "center": Vector3(-22.0, -25.0, -90.0), "rx": 18.0, "rz": 9.0, "y_amp": 1.8, "speed": -0.21, "phase": 0.10, "dy": 1.8},
+		{"kind": "xwing", "center": Vector3(2.0, -25.0, -90.0), "rx": 18.0, "rz": 9.0, "y_amp": 1.8, "speed": -0.21, "phase": 0.10, "dy": -1.4},
+		{"kind": "xwing", "center": Vector3(26.0, -25.0, -90.0), "rx": 18.0, "rz": 9.0, "y_amp": 1.8, "speed": -0.21, "phase": 0.10, "dy": 0.8},
 	]
 	for i in specs.size():
 		var spec: Dictionary = specs[i]
@@ -293,9 +443,11 @@ func _update_animation(delta: float) -> void:
 	_update_capital_ships()
 	_update_engines()
 	_update_debris()
+	_update_sparkles()
 	_update_fighters(_time)
 	_update_meteors(delta)
 	_update_lasers(delta)
+	_update_flak(delta)
 
 
 func _update_capital_ships() -> void:
@@ -501,3 +653,11 @@ func get_spawned_meteor_total() -> int:
 
 func get_spawned_laser_total() -> int:
 	return _lasers_spawned
+
+
+func get_spawned_flak_total() -> int:
+	return _flak_spawned
+
+
+func get_sparkle_instance_count() -> int:
+	return _sparkles.size()

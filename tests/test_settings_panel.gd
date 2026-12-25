@@ -437,11 +437,11 @@ func test_accessibility_controls_change_draft_and_preview() -> void:
 	check(has_text(_panel, "Erhöhter Szenenkontrast"))
 
 
-func test_key_list_has_all_sixteen_actions_with_labels() -> void:
+func test_key_list_has_all_fifteen_actions_with_labels() -> void:
 	_panel.open(_settings, true, false)
 	_panel.select_tab("keys")
 	var expected := {
-		"clone_trooper": "1", "clone_heavy": "2", "ahsoka": "3", "anakin": "4", "upgrade": "U", "wave": "Leertaste",
+		"clone_trooper": "1", "clone_heavy": "2", "ahsoka": "3", "anakin": "4", "wave": "Leertaste",
 		"auto_start": "A", "speed_up": "+", "speed_down": "-", "sound": "M",
 		"rotate_left": "Q", "rotate_right": "E", "tilt_up": "R", "tilt_down": "F",
 		"reset_view": "0", "settings": "P",
@@ -452,7 +452,8 @@ func test_key_list_has_all_sixteen_actions_with_labels() -> void:
 		check_not_null(button, "Tastenfeld für %s" % id)
 		check_eq(button.text, str(expected[id]))
 		check(button.custom_minimum_size.x >= 112.0, "Tastenfeld mindestens 112 px breit")
-	check_eq(GameSettings.ACTIONS.size(), 16, "vier Bautasten + zwölf weitere Aktionen")
+	check_eq(GameSettings.ACTIONS.size(), 15, "vier Bautasten + elf weitere Aktionen; 'upgrade' entfällt")
+	check(not expected.has("upgrade"), "kein Upgrade-Eintrag mehr in der Tastenliste")
 	check(has_text(_panel, "Klon-Soldat bauen"))
 	check(has_text(_panel, "Klon-Schwerer bauen"))
 	check(has_text(_panel, "Ahsoka bauen"))
@@ -474,11 +475,11 @@ func test_key_capture_rebinds_and_checks_conflicts() -> void:
 	check_eq(_panel.get_key_button("clone_trooper").text, "K")
 	check_eq(_panel.get_notice_text(), GameSettings.MSG_NOTICE_DIRTY)
 
-	# Konflikt: U gehört bereits zu "Turm verbessern".
+	# Konflikt: Leertaste gehört bereits zu "Welle starten".
 	_panel.start_key_capture("clone_heavy")
-	_panel.press_key_for_capture(KEY_U)
+	_panel.press_key_for_capture(KEY_SPACE)
 	check_eq(_panel.get_capturing_action(), "clone_heavy", "bei Konflikt bleibt die Aufnahme aktiv")
-	check_eq(_panel.get_conflict_text(), "„U“ ist bereits für „Turm verbessern“ belegt. Bitte eine andere Taste wählen oder Esc zum Abbrechen.")
+	check_eq(_panel.get_conflict_text(), "„Leertaste“ ist bereits für „Welle starten“ belegt. Bitte eine andere Taste wählen oder Esc zum Abbrechen.")
 	check_eq(_panel.get_draft()["keys"]["clone_heavy"], KEY_2)
 	# Esc bricht die Aufnahme ab.
 	_panel.press_key_for_capture(KEY_ESCAPE)
@@ -487,17 +488,17 @@ func test_key_capture_rebinds_and_checks_conflicts() -> void:
 	check_eq(_panel.get_key_button("clone_heavy").text, "2")
 
 	# Ungeeignete Taste (Modifikator).
-	_panel.start_key_capture("upgrade")
+	_panel.start_key_capture("sound")
 	_panel.press_key_for_capture(KEY_SHIFT)
-	check_eq(_panel.get_capturing_action(), "upgrade")
+	check_eq(_panel.get_capturing_action(), "sound")
 	check_eq(_panel.get_conflict_text(), GameSettings.MSG_UNSUITABLE)
-	check_eq(_panel.get_draft()["keys"]["upgrade"], KEY_U)
+	check_eq(_panel.get_draft()["keys"]["sound"], KEY_M)
 	_panel.cancel_key_capture()
 
 	# Neue Taste für eine andere Aktion darf die alte Taste übernehmen.
-	_panel.start_key_capture("upgrade")
+	_panel.start_key_capture("sound")
 	_panel.press_key_for_capture(KEY_1)
-	check_eq(_panel.get_draft()["keys"]["upgrade"], KEY_1)
+	check_eq(_panel.get_draft()["keys"]["sound"], KEY_1)
 	check_eq(_panel.get_conflict_text(), "")
 
 

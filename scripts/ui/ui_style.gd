@@ -200,9 +200,9 @@ const HOLO_DEEP := Color("#1d7fa8")
 const AMBER := Color("#ffc857")
 const ROSE := Color("#ff8796")
 const MINT := Color("#7ff0c2")
-const HUD_TOP := Color(0.040, 0.082, 0.132, 0.94)
-const HUD_BOTTOM := Color(0.016, 0.036, 0.064, 0.95)
-const HUD_BORDER := Color(0.42, 0.76, 0.94, 0.30)
+const HUD_TOP := Color(0.040, 0.078, 0.125, 0.86)
+const HUD_BOTTOM := Color(0.016, 0.034, 0.060, 0.90)
+const HUD_BORDER := Color(0.50, 0.78, 0.96, 0.24)
 const HUD_BORDER_STRONG := Color(0.55, 0.86, 1.0, 0.68)
 const HUD_SHADOW := Color(0.0, 0.02, 0.05, 0.50)
 const HUD_INSET_BG := Color(1.0, 1.0, 1.0, 0.045)
@@ -329,13 +329,13 @@ static func dock_accent_box(accent: Color) -> GlassStyleBox:
 
 ## Einstellungsfenster: fast deckend, Radius 18, kräftiger Schatten.
 static func dialog_box() -> GlassStyleBox:
-	var box := make_box(DIALOG_TOP, DIALOG_BOTTOM, DIALOG_BORDER, 18.0)
-	box.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
-	box.shadow_size = 32.0
-	box.shadow_offset = Vector2(0.0, 16.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
-	box.accent_top_color = Color(FOCUS_RING.r, FOCUS_RING.g, FOCUS_RING.b, 0.55)
-	box.accent_top_width = 2.0
+	var box := make_box(DIALOG_TOP, DIALOG_BOTTOM, DIALOG_BORDER, 14.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	box.shadow_size = 22.0
+	box.shadow_offset = Vector2(0.0, 10.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.055)
+	box.accent_top_color = Color(FOCUS_RING.r, FOCUS_RING.g, FOCUS_RING.b, 0.45)
+	box.accent_top_width = 1.5
 	return box
 
 
@@ -521,12 +521,16 @@ static func label(text: String, size: int = 13, color: Color = TEXT, weight: int
 
 
 ## Kleine Überschrift in Großbuchstaben (".eyebrow" / ".dockHead h2").
+## Bahnschrift mit mildem Buchstabenabstand bleibt auch bei 11 px gestochen scharf
+## (Segoe UI in dieser Größe mit Spation wirkt schnell wie ein unscharfes Bild).
 static func eyebrow(text: String, color: Color = EYEBROW) -> Label:
-	return label(text, 11, color, 700, false, true, 1.1)
+	return label(text, 11, color, 700, true, true, 1.0)
 
 
 ## Weist einem nativen Button die Glas-StyleBoxen und Textfarben zu.
-static func apply_button(button: Button, normal: StyleBox, hover: StyleBox, pressed: StyleBox, disabled: StyleBox, font_color: Color, font_size: int = 13, weight: int = 600, display: bool = false, hover_font_color: Variant = null, pressed_font_color: Variant = null, disabled_font_color: Variant = null, focus_radius: float = 10.0) -> void:
+## Standard ist die scharfe Bahnschrift (display = true); Fließtext-Buttons können
+## mit display = false auf Segoe UI wechseln.
+static func apply_button(button: Button, normal: StyleBox, hover: StyleBox, pressed: StyleBox, disabled: StyleBox, font_color: Color, font_size: int = 13, weight: int = 600, display: bool = true, hover_font_color: Variant = null, pressed_font_color: Variant = null, disabled_font_color: Variant = null, focus_radius: float = 10.0) -> void:
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", pressed)
@@ -698,13 +702,13 @@ static func end_overlay_box(victory: bool) -> GlassStyleBox:
 
 ## Pausenmenü und Handbuch: fast deckende Glasfläche mit kräftigem Schatten.
 static func sheet_box() -> GlassStyleBox:
-	var box := make_box(GUIDE_PANEL_TOP, GUIDE_PANEL_BOTTOM, Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.40), 20.0)
-	box.shadow_color = Color(0.0, 0.0, 0.0, 0.64)
-	box.shadow_size = 34.0
-	box.shadow_offset = Vector2(0.0, 18.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08)
-	box.accent_top_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.70)
-	box.accent_top_width = 2.0
+	var box := make_box(GUIDE_PANEL_TOP, GUIDE_PANEL_BOTTOM, Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.32), 16.0)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.56)
+	box.shadow_size = 22.0
+	box.shadow_offset = Vector2(0.0, 11.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.055)
+	box.accent_top_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.80)
+	box.accent_top_width = 1.5
 	return box
 
 
@@ -722,17 +726,17 @@ static func boss_box() -> GlassStyleBox:
 
 ## Hauptpanel des neuen HUDs: dunkles Glas, feine Leuchtränder, abgeschrägte Ecken.
 ## Standardmaske 1|4 = oben links und unten rechts abgeschrägt.
-static func hud_panel_box(accent: Color = HOLO, cut: float = 12.0, mask: int = 5) -> GlassStyleBox:
-	var box := make_box(HUD_TOP, HUD_BOTTOM, HUD_BORDER, 3.0, 1.15)
+static func hud_panel_box(accent: Color = HOLO, cut: float = 8.0, mask: int = 5) -> GlassStyleBox:
+	var box := make_box(HUD_TOP, HUD_BOTTOM, HUD_BORDER, 2.0, 1.0)
 	box.chamfer = cut
 	box.chamfer_mask = mask
-	box.shadow_color = HUD_SHADOW
-	box.shadow_size = 18.0
-	box.shadow_offset = Vector2(0.0, 8.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.055)
+	box.shadow_color = Color(0.0, 0.02, 0.05, 0.34)
+	box.shadow_size = 10.0
+	box.shadow_offset = Vector2(0.0, 4.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.035)
 	if accent.a > 0.0:
-		box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.90)
-		box.accent_top_width = 2.0
+		box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.85)
+		box.accent_top_width = 1.5
 	return box
 
 
@@ -747,23 +751,23 @@ static func hud_inset_box(accent: Color = Color(0.0, 0.0, 0.0, 0.0), active: boo
 		border = Color(accent.r, accent.g, accent.b, 0.55)
 	elif accent.a > 0.0:
 		border = Color(accent.r, accent.g, accent.b, 0.16)
-	var box := make_box(top, bottom, border, 2.0, 1.0)
-	box.chamfer = 5.0
+	var box := make_box(top, bottom, border, 2.0, 0.9)
+	box.chamfer = 4.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.035)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.03)
 	box.shadow_size = 0.0
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	if accent.a > 0.0:
 		box.accent_left_color = Color(accent.r, accent.g, accent.b, 0.90 if active else 0.62)
-		box.accent_left_width = 2.0
+		box.accent_left_width = 1.5
 	return box
 
 
 ## Aktions- und Segmentknöpfe des neuen HUDs: "primary", "wave", "upgrade", "danger", "ghost", "neutral".
 static func holo_button_box(kind: String = "neutral", hover: bool = false, disabled: bool = false, active: bool = false) -> GlassStyleBox:
-	var top := Color(0.075, 0.13, 0.195, 0.88)
-	var bottom := Color(0.040, 0.075, 0.120, 0.90)
-	var border := Color(HOLO.r, HOLO.g, HOLO.b, 0.34)
+	var top := Color(0.075, 0.13, 0.195, 0.80)
+	var bottom := Color(0.040, 0.075, 0.120, 0.84)
+	var border := Color(HOLO.r, HOLO.g, HOLO.b, 0.26)
 	match kind:
 		"primary":
 			top = Color("#1d93cf") if not hover else Color("#2fb0ee")
@@ -777,14 +781,18 @@ static func holo_button_box(kind: String = "neutral", hover: bool = false, disab
 			top = Color("#1f5f8c") if not hover else Color("#2b7eb5")
 			bottom = Color("#123b59") if not hover else Color("#1a5078")
 			border = Color("#6fcdf5") if not hover else Color("#bdefff")
+		"skill":
+			top = Color("#8a5f14") if not hover else Color("#b07a1c")
+			bottom = Color("#4d340a") if not hover else Color("#6b4a10")
+			border = Color("#ffd86b") if not hover else Color("#fff0b8")
 		"danger":
 			top = Color("#7c2e38") if not hover else Color("#9b3c47")
 			bottom = Color("#481a21") if not hover else Color("#64262f")
 			border = Color("#ff9aa4") if not hover else Color("#ffd0d5")
 		"ghost":
-			top = Color(1.0, 1.0, 1.0, 0.035) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.10)
-			bottom = Color(0.0, 0.0, 0.0, 0.10) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.06)
-			border = Color(0.70, 0.84, 1.0, 0.16) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.55)
+			top = Color(0.0, 0.0, 0.0, 0.0) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.10)
+			bottom = Color(0.0, 0.0, 0.0, 0.0) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.05)
+			border = Color(0.70, 0.84, 1.0, 0.0) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.50)
 	if active:
 		border = HOLO_BRIGHT
 		top = Color(HOLO.r, HOLO.g, HOLO.b, 0.25)
@@ -793,16 +801,19 @@ static func holo_button_box(kind: String = "neutral", hover: bool = false, disab
 		top = Color(top.r, top.g, top.b, 0.42)
 		bottom = Color(bottom.r, bottom.g, bottom.b, 0.42)
 		border = Color(border.r, border.g, border.b, 0.22)
-	var box := make_box(top, bottom, border, 2.0, 1.2)
-	box.chamfer = 8.0
+	var box := make_box(top, bottom, border, 2.0, 1.0)
+	box.chamfer = 5.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.09 if kind == "primary" or kind == "wave" else 0.045)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.08 if kind == "primary" or kind == "wave" else 0.03)
 	if kind == "primary" and not disabled:
 		box.accent_left_color = HOLO_BRIGHT
-		box.accent_left_width = 3.0
+		box.accent_left_width = 2.0
+	if kind == "skill" and not disabled:
+		box.accent_left_color = Color("#ffe08a")
+		box.accent_left_width = 2.0
 	if kind == "wave" and not disabled:
 		box.accent_left_color = MINT
-		box.accent_left_width = 3.0
+		box.accent_left_width = 2.0
 	return box
 
 
@@ -819,10 +830,10 @@ static func holo_segment_box(active: bool = false, hover: bool = false) -> Glass
 		top = Color(0.10, 0.19, 0.28, 0.92)
 		bottom = top
 		border = Color(HOLO.r, HOLO.g, HOLO.b, 0.55)
-	var box := make_box(top, bottom, border, 2.0, 1.1)
-	box.chamfer = 5.0
+	var box := make_box(top, bottom, border, 2.0, 0.9)
+	box.chamfer = 4.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.04)
 	box.shadow_size = 0.0
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	return box
@@ -841,10 +852,10 @@ static func autostart_button_box(on: bool = false, hover: bool = false) -> Glass
 		top = top.lightened(0.08)
 		bottom = bottom.lightened(0.06)
 		border = HOLO if not on else Color("#8be28b")
-	var box := make_box(top, bottom, border, 2.0, 1.1)
-	box.chamfer = 6.0
+	var box := make_box(top, bottom, border, 2.0, 0.9)
+	box.chamfer = 4.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.04)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.035)
 	box.shadow_size = 0.0
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	return box
@@ -852,38 +863,38 @@ static func autostart_button_box(on: bool = false, hover: bool = false) -> Glass
 
 ## Geschlossener Rucksack-Tab und geöffneter Zustand.
 static func backpack_tab_box(open: bool = false, hover: bool = false) -> GlassStyleBox:
-	var top := Color(0.065, 0.135, 0.20, 0.94) if not open else Color(0.09, 0.24, 0.34, 0.97)
-	var bottom := Color(0.025, 0.065, 0.11, 0.96) if not open else Color(0.04, 0.13, 0.20, 0.97)
-	var border := Color(HOLO.r, HOLO.g, HOLO.b, 0.48)
+	var top := Color(0.065, 0.135, 0.20, 0.90) if not open else Color(0.09, 0.24, 0.34, 0.95)
+	var bottom := Color(0.025, 0.065, 0.11, 0.93) if not open else Color(0.04, 0.13, 0.20, 0.95)
+	var border := Color(HOLO.r, HOLO.g, HOLO.b, 0.36)
 	if open or hover:
-		border = Color(HOLO.r, HOLO.g, HOLO.b, 0.85)
-	var box := make_box(top, bottom, border, 2.0, 1.3)
-	box.chamfer = 10.0
+		border = Color(HOLO.r, HOLO.g, HOLO.b, 0.78)
+	var box := make_box(top, bottom, border, 2.0, 1.0)
+	box.chamfer = 8.0
 	box.chamfer_mask = 5
-	box.shadow_color = HUD_SHADOW
-	box.shadow_size = 12.0
-	box.shadow_offset = Vector2(0.0, 5.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.07)
+	box.shadow_color = Color(0.0, 0.02, 0.05, 0.34)
+	box.shadow_size = 7.0
+	box.shadow_offset = Vector2(0.0, 3.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
 	box.accent_top_color = AMBER
-	box.accent_top_width = 2.0
+	box.accent_top_width = 1.5
 	if open or hover:
-		box.glow_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.20)
-		box.glow_size = 8.0
+		box.glow_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.16)
+		box.glow_size = 5.0
 	return box
 
 
 ## Ausgefahrenes Rucksack-Panel.
 static func backpack_drawer_box(active: bool = false) -> GlassStyleBox:
-	var box := hud_panel_box(HOLO, 14.0, 5)
-	box.border_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.62 if active else 0.44)
-	box.border_width = 1.35
-	box.shadow_size = 22.0
-	box.shadow_offset = Vector2(0.0, 10.0)
+	var box := hud_panel_box(Color(0.0, 0.0, 0.0, 0.0), 10.0, 5)
+	box.border_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.56 if active else 0.34)
+	box.border_width = 1.0
+	box.shadow_size = 14.0
+	box.shadow_offset = Vector2(0.0, 6.0)
 	if active:
 		box.accent_left_color = AMBER
-		box.accent_left_width = 3.0
-		box.glow_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.12)
-		box.glow_size = 10.0
+		box.accent_left_width = 2.0
+		box.glow_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.10)
+		box.glow_size = 6.0
 	return box
 
 
@@ -891,16 +902,16 @@ static func backpack_drawer_box(active: bool = false) -> GlassStyleBox:
 static func unit_card_box(accent: Color, hover: bool = false, selected: bool = false, insufficient: bool = false) -> GlassStyleBox:
 	var top := HUD_CARD_TOP
 	var bottom := HUD_CARD_BOTTOM
-	var border := Color(accent.r, accent.g, accent.b, 0.44)
-	var box := make_box(top, bottom, border, 3.0, 1.15)
-	box.chamfer = 8.0
+	var border := Color(accent.r, accent.g, accent.b, 0.34)
+	var box := make_box(top, bottom, border, 2.0, 1.0)
+	box.chamfer = 5.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.055)
-	box.shadow_color = Color(0.0, 0.01, 0.03, 0.30)
-	box.shadow_size = 6.0
-	box.shadow_offset = Vector2(0.0, 3.0)
-	box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.90)
-	box.accent_top_width = 2.0
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.04)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.24)
+	box.shadow_size = 4.0
+	box.shadow_offset = Vector2(0.0, 2.0)
+	box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.85)
+	box.accent_top_width = 1.5
 	if insufficient:
 		box.fill_top = Color(top.r * 0.72, top.g * 0.72, top.b * 0.74, 0.96)
 		box.fill_bottom = Color(bottom.r * 0.72, bottom.g * 0.72, bottom.b * 0.74, 0.97)
@@ -909,65 +920,65 @@ static func unit_card_box(accent: Color, hover: bool = false, selected: bool = f
 	elif hover:
 		box.fill_top = top.lightened(0.08)
 		box.fill_bottom = bottom.lightened(0.06)
-		box.border_color = Color(HOLO_BRIGHT.r, HOLO_BRIGHT.g, HOLO_BRIGHT.b, 0.88)
-		box.shadow_size = 10.0
-		box.shadow_color = Color(accent.r, accent.g, accent.b, 0.26)
+		box.border_color = Color(HOLO_BRIGHT.r, HOLO_BRIGHT.g, HOLO_BRIGHT.b, 0.80)
+		box.shadow_size = 6.0
+		box.shadow_color = Color(accent.r, accent.g, accent.b, 0.22)
 	if selected:
 		box.fill_top = Color(0.105, 0.155, 0.205, 0.98)
 		box.fill_bottom = Color(0.055, 0.09, 0.13, 0.99)
 		box.border_color = ACCENT
-		box.border_width = 1.8
+		box.border_width = 1.5
 		box.accent_top_color = ACCENT
-		box.accent_top_width = 3.0
-		box.glow_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.28)
-		box.glow_size = 9.0
-		box.shadow_size = 10.0
-		box.shadow_color = Color(0.0, 0.02, 0.05, 0.42)
+		box.accent_top_width = 2.0
+		box.glow_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.22)
+		box.glow_size = 6.0
+		box.shadow_size = 6.0
+		box.shadow_color = Color(0.0, 0.02, 0.05, 0.36)
 	return box
 
 
 ## Kennzahlen-Kachel auf dem Sieg-/Niederlagebildschirm.
 static func end_stat_box(accent: Color) -> GlassStyleBox:
-	var top := Color(accent.r, accent.g, accent.b, 0.12)
-	var bottom := Color(accent.r, accent.g, accent.b, 0.05)
-	var box := make_box(top, bottom, Color(accent.r, accent.g, accent.b, 0.30), 2.0, 1.0)
-	box.chamfer = 7.0
+	var top := Color(accent.r, accent.g, accent.b, 0.11)
+	var bottom := Color(accent.r, accent.g, accent.b, 0.04)
+	var box := make_box(top, bottom, Color(accent.r, accent.g, accent.b, 0.26), 2.0, 0.9)
+	box.chamfer = 5.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.04)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.03)
 	box.shadow_size = 0.0
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	box.accent_left_color = Color(accent.r, accent.g, accent.b, 0.85)
-	box.accent_left_width = 2.0
+	box.accent_left_width = 1.5
 	return box
 
 
 ## Pausenmenü und Endbildschirm: abgeschrägte dunkle Glasfläche mit kräftigem Schatten.
-static func holo_sheet_box(accent: Color = HOLO, cut: float = 20.0) -> GlassStyleBox:
-	var box := make_box(Color(0.045, 0.088, 0.14, 0.985), Color(0.015, 0.034, 0.06, 0.99), Color(accent.r, accent.g, accent.b, 0.52), 3.0, 1.4)
+static func holo_sheet_box(accent: Color = HOLO, cut: float = 14.0) -> GlassStyleBox:
+	var box := make_box(Color(0.045, 0.086, 0.136, 0.975), Color(0.015, 0.033, 0.058, 0.985), Color(accent.r, accent.g, accent.b, 0.40), 2.0, 1.0)
 	box.chamfer = cut
 	box.chamfer_mask = 5
-	box.shadow_color = Color(0.0, 0.0, 0.0, 0.66)
-	box.shadow_size = 36.0
-	box.shadow_offset = Vector2(0.0, 18.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.07)
-	box.accent_top_color = accent
-	box.accent_top_width = 3.0
-	box.glow_color = Color(accent.r, accent.g, accent.b, 0.10)
-	box.glow_size = 16.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.58)
+	box.shadow_size = 24.0
+	box.shadow_offset = Vector2(0.0, 12.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
+	box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.85)
+	box.accent_top_width = 2.0
+	box.glow_color = Color(accent.r, accent.g, accent.b, 0.08)
+	box.glow_size = 10.0
 	return box
 
 
 ## Boss-Leiste im neuen HUD: schmale, abgeschrägte Konsole mit Warnfarbe.
 static func holo_boss_box() -> GlassStyleBox:
-	var box := make_box(Color(0.07, 0.055, 0.065, 0.94), Color(0.035, 0.028, 0.038, 0.95), Color(1.0, 0.62, 0.35, 0.55), 3.0, 1.3)
-	box.chamfer = 12.0
+	var box := make_box(Color(0.07, 0.055, 0.065, 0.90), Color(0.035, 0.028, 0.038, 0.92), Color(1.0, 0.62, 0.35, 0.42), 2.0, 1.0)
+	box.chamfer = 8.0
 	box.chamfer_mask = 5
-	box.shadow_color = Color(0.0, 0.01, 0.03, 0.52)
-	box.shadow_size = 18.0
-	box.shadow_offset = Vector2(0.0, 8.0)
-	box.highlight_color = Color(1.0, 0.8, 0.6, 0.06)
-	box.accent_top_color = Color(1.0, 0.56, 0.28, 0.95)
-	box.accent_top_width = 2.0
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.40)
+	box.shadow_size = 10.0
+	box.shadow_offset = Vector2(0.0, 4.0)
+	box.highlight_color = Color(1.0, 0.8, 0.6, 0.04)
+	box.accent_top_color = Color(1.0, 0.56, 0.28, 0.90)
+	box.accent_top_width = 1.5
 	return box
 
 

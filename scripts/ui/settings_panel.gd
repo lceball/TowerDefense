@@ -14,9 +14,9 @@ signal cancelled
 signal return_to_menu_requested
 signal preview_changed(next: Dictionary)
 
-const PANEL_W := 980.0
-const PANEL_H := 820.0
-const TABS_WIDTH := 208.0
+const PANEL_W := 936.0
+const PANEL_H := 776.0
+const TABS_WIDTH := 196.0
 
 const TABS := [
 	{"id": "display", "icon": "▣", "label": "Anzeige"},
@@ -45,6 +45,8 @@ const OPTION_SETS := {
 	"snow": {"labels": ["Aus", "Wenig", "Normal", "Viel"], "values": ["off", "low", "normal", "high"]},
 	"env_detail": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
 	"decor": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
+	"enemy_anim": {"labels": ["Voll", "Reduziert (Ferne)", "Sparsam (Ferne)"], "values": ["full", "reduced", "minimal"]},
+	"surface_detail": {"labels": ["Niedrig (schneller)", "Hoch"], "values": ["low", "high"]},
 	"fps_limit": {"labels": ["Unbegrenzt", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps"], "values": [0, 30, 60, 90, 120, 144, 165, 240]},
 	"default_speed": {"labels": ["1× (Normal)", "2×", "3×"], "values": [1, 2, 3]},
 }
@@ -354,20 +356,20 @@ func _build() -> void:
 
 	# Kopf
 	var head_margin := MarginContainer.new()
-	head_margin.add_theme_constant_override("margin_left", 22)
-	head_margin.add_theme_constant_override("margin_right", 20)
-	head_margin.add_theme_constant_override("margin_top", 16)
-	head_margin.add_theme_constant_override("margin_bottom", 14)
+	head_margin.add_theme_constant_override("margin_left", 18)
+	head_margin.add_theme_constant_override("margin_right", 16)
+	head_margin.add_theme_constant_override("margin_top", 12)
+	head_margin.add_theme_constant_override("margin_bottom", 10)
 	panel_col.add_child(head_margin)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 16)
+	head.add_theme_constant_override("separation", 12)
 	head_margin.add_child(head)
 	var head_badge := PanelContainer.new()
-	head_badge.custom_minimum_size = Vector2(38, 38)
+	head_badge.custom_minimum_size = Vector2(34, 34)
 	head_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head_badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WAVE, 11.0))
-	var head_glyph := UIStyle.label("⚙", 17, UIStyle.WAVE, 600)
+	head_badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WAVE, 10.0))
+	var head_glyph := UIStyle.label("⚙", 16, UIStyle.WAVE, 600)
 	head_glyph.add_theme_font_override("font", UIStyle.icon_font(600))
 	head_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	head_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -379,7 +381,7 @@ func _build() -> void:
 	title_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(title_col)
 	title_col.add_child(UIStyle.eyebrow("Konfiguration"))
-	title_col.add_child(UIStyle.label("Einstellungen", 22, UIStyle.TEXT_BRIGHT, 600, false, false, 0.2))
+	title_col.add_child(UIStyle.label("Einstellungen", 20, UIStyle.TEXT_BRIGHT, 600, true))
 	_context_label = UIStyle.label("Hauptmenü", 11, UIStyle.MUTED, 400, false, false, 0.45)
 	_context_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_context_label)
@@ -399,10 +401,10 @@ func _build() -> void:
 	var tabs_panel := PanelContainer.new()
 	tabs_panel.custom_minimum_size = Vector2(TABS_WIDTH, 0)
 	tabs_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tabs_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 0.0), 11, 10, 11, 10))
+	tabs_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 0.0), 9, 8, 9, 8))
 	body.add_child(tabs_panel)
 	var tabs_col := VBoxContainer.new()
-	tabs_col.add_theme_constant_override("separation", 3)
+	tabs_col.add_theme_constant_override("separation", 2)
 	tabs_panel.add_child(tabs_col)
 	for tab in TABS:
 		tabs_col.add_child(_make_tab_button(str(tab["id"]), str(tab["icon"]), str(tab["label"])))
@@ -417,10 +419,10 @@ func _build() -> void:
 	body.add_child(_scroll)
 	var content_margin := MarginContainer.new()
 	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_margin.add_theme_constant_override("margin_left", 24)
-	content_margin.add_theme_constant_override("margin_right", 24)
-	content_margin.add_theme_constant_override("margin_top", 16)
-	content_margin.add_theme_constant_override("margin_bottom", 24)
+	content_margin.add_theme_constant_override("margin_left", 20)
+	content_margin.add_theme_constant_override("margin_right", 20)
+	content_margin.add_theme_constant_override("margin_top", 12)
+	content_margin.add_theme_constant_override("margin_bottom", 18)
 	_scroll.add_child(content_margin)
 	var panes_root := VBoxContainer.new()
 	panes_root.add_theme_constant_override("separation", 0)
@@ -439,22 +441,22 @@ func _build() -> void:
 
 	# Fuß
 	var foot := PanelContainer.new()
-	foot.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.SETTINGS_FOOT_BG, 0.0), 20, 12, 20, 12))
+	foot.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.SETTINGS_FOOT_BG, 0.0), 16, 9, 16, 9))
 	panel_col.add_child(foot)
 	var foot_row := HBoxContainer.new()
-	foot_row.add_theme_constant_override("separation", 12)
+	foot_row.add_theme_constant_override("separation", 10)
 	foot.add_child(foot_row)
-	_reset_button = _make_btn("Standardwerte", "ghost", 16, 9, 13)
+	_reset_button = _make_btn("Standardwerte", "ghost", 14, 7, 13)
 	_reset_button.pressed.connect(_on_reset_pressed)
 	foot_row.add_child(_reset_button)
 	_notice_label = UIStyle.label("", 12, UIStyle.EYEBROW)
 	_notice_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_notice_label.clip_text = true
 	foot_row.add_child(_notice_label)
-	_cancel_button = _make_btn("Abbrechen", "default", 16, 9, 13)
+	_cancel_button = _make_btn("Abbrechen", "default", 14, 7, 13)
 	_cancel_button.pressed.connect(_on_cancel_pressed)
 	foot_row.add_child(_cancel_button)
-	_apply_button = _make_btn("Übernehmen", "primary", 16, 9, 13)
+	_apply_button = _make_btn("Übernehmen", "primary", 14, 7, 13)
 	_apply_button.add_theme_color_override("font_color", Color.WHITE)
 	_apply_button.add_theme_color_override("font_hover_color", Color.WHITE)
 	_apply_button.add_theme_color_override("font_pressed_color", Color.WHITE)
@@ -512,8 +514,11 @@ func _build_advanced_pane(parent: VBoxContainer) -> void:
 	_add_option_row(pane, "snow", "Schneefall", "Menge der Schneeflocken vor der Szene und des treibenden 3D-Schnees.")
 	_add_option_row(pane, "env_detail", "Umgebungsdetailqualität", "Dichte von Eiskristallstaub und treibendem 3D-Schnee sowie Faktor für die Schneemenge des Overlays.")
 	_add_option_row(pane, "decor", "Dekorationssichtweite", "Wie weit ferne Dekoration (Sternenzerstörer, Snowspeeder) gezeichnet wird. Im Hauptmenü bleibt die Raumkulisse immer vollständig sichtbar.")
+	_add_section(pane, "Leistung")
+	_add_option_row(pane, "enemy_anim", "Gegner-Animationen", "Wie oft die Laufpose entfernter Gegner aktualisiert wird. „Voll“ = jeder Tick; „Reduziert“/„Sparsam“ = nur jeder 2./3. Tick für Gegner weiter als 22/16 m von der Kamera. Nah an der Kamera bleibt alles voll animiert, Bewegung, Treffer und Spielwerte bleiben immer gleich.")
+	_add_option_row(pane, "surface_detail", "Oberflächenmuster", "Detailgrad der Materialmuster (Farbkacheln, Plattenfugen, Abnutzung, Schmutz, Frost, Funken). „Niedrig“ lässt diese Feinheiten weg, rechnet deutlich weniger pro Pixel und ist ideal für schwache Grafikkarten. Farben und Schneekappen bleiben.")
 	_add_section(pane, "Nicht verwendet")
-	pane.add_child(_make_note("Die Szenen nutzen weder SSIL, noch Bildschirmraumreflexionen (SSR), volumetrischen Nebel oder Tiefenunschärfe – dafür gibt es bewusst keine Optionen. Ein LOD-System ist nicht implementiert; die Dekorationssichtweite übernimmt diese Aufgabe."))
+	pane.add_child(_make_note("Die Szenen nutzen weder SSIL, noch Bildschirmraumreflexionen (SSR), volumetrischen Nebel oder Tiefenunschärfe – dafür gibt es bewusst keine Optionen. Ein allgemeines Modell-LOD-System ist nicht implementiert; die Dekorationssichtweite und die Gegner-Animationen in der Ferne übernehmen diese Aufgabe."))
 
 
 func _build_sound_pane(parent: VBoxContainer) -> void:
@@ -704,7 +709,7 @@ func _add_section(pane: VBoxContainer, title: String) -> void:
 	accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(accent)
-	var head := UIStyle.label(title.to_upper(), 11, UIStyle.EYEBROW, 700, false, false, 1.1)
+	var head := UIStyle.label(title.to_upper(), 11, UIStyle.EYEBROW, 700, true, false, 1.0)
 	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(head)
 	var line := _make_divider(UIStyle.DIVIDER)
@@ -979,7 +984,7 @@ func _make_btn(text: String, kind: String, pad_h: int, pad_v: int, font_size: in
 		UIStyle.padded(UIStyle.dialog_button_box(kind, true), pad_h, pad_v, pad_h, pad_v),
 		UIStyle.padded(UIStyle.dialog_button_box(kind, true), pad_h, pad_v, pad_h, pad_v),
 		UIStyle.padded(UIStyle.dialog_button_box(kind, false), pad_h, pad_v, pad_h, pad_v),
-		color, font_size, 600, false, hover_color, hover_color, color, 9.0)
+		color, font_size, 600, true, hover_color, hover_color, color, 9.0)
 	UIStyle.attach_motion(button, 1.03, 0.97)
 	return button
 

@@ -235,42 +235,55 @@ func test_star_destroyer_is_a_detailed_3d_silhouette_in_the_sky() -> void:
 	check(absf(nose_dir.x) > 0.6, "Schiff liegt quer im Himmel")
 
 
-# --- Pfad, Leuchtfeuer, Snowspeeder, Partikel -----------------------------------
+# --- Straße, Snowspeeder, Himmelsgefecht, Partikel -------------------------------
 
-func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
+func test_new_road_speeders_and_sky_battle_bring_the_map_to_life() -> void:
+	_begin_battle()
 	var map := _game.map
 	var visual := map.get_node_or_null("PathVisual")
 	check_not_null(visual)
+	# Die neue Straße besteht nur aus Fahrbahn und zwei flachen Schneewällen.
 	check_not_null(visual.get_node_or_null("IceRoad"))
-	check_not_null(visual.get_node_or_null("IceSheen"))
 	check_not_null(visual.get_node_or_null("SnowBank-1"))
 	check_not_null(visual.get_node_or_null("SnowBank+1"))
-	check_not_null(visual.get_node_or_null("EdgeLine-1"))
-	check_not_null(visual.get_node_or_null("EdgeLine+1"))
-	check_not_null(visual.get_node_or_null("RoadMarkings"))
-	check_not_null(visual.get_node_or_null("GuidePosts"))
-	check_not_null(visual.get_node_or_null("GuidePostLights"))
-	var rocks := visual.get_node_or_null("PathRocks") as MultiMeshInstance3D
-	check_not_null(rocks)
-	check(rocks.multimesh.instance_count > 10, "Eisbrocken säumen den Pfad")
+	check_eq(visual.get_child_count(), 3, "keine Laternen, Pfosten oder losen Brocken mehr an der Straße")
+	for gone in ["GuidePosts", "GuidePostLights", "RoadMarkings", "PathRocks", "RoadIceChunks", "IceSheen", "EdgeLine-1", "EdgeLine+1", "StartRoad", "ApronRoad"]:
+		check(visual.get_node_or_null(gone) == null, "alter Straßenrand %s ist entfernt" % gone)
+	for gone in ["Beacons", "EntryPosts"]:
+		check(map.get_node_or_null(gone) == null, "Laternen %s sind entfernt" % gone)
 	var road := visual.get_node("IceRoad") as MeshInstance3D
 	var road_mat := road.material_override as ShaderMaterial
 	check_not_null(road_mat, "Straße nutzt das neue Straßen-Shader")
 	check_not_null(road_mat.shader)
 	check(road_mat.shader.resource_path.ends_with("hoth_road.gdshader"))
-	check_almost_eq(float(road_mat.get_shader_parameter("road_width")), 1.96, 0.01, "Straßenbreite für die Relief-Normalen")
+	check_almost_eq(float(road_mat.get_shader_parameter("road_width")), HothWorld.ROAD_HALF_WIDTH * 2.0, 0.01, "Straßenbreite für die Shader-Muster")
+	check(road_mat.shader.code.contains("glow_cyan") and road_mat.shader.code.contains("EMISSION"), "Straße hat eingelassene Lichtbänder")
 	var road_arrays := (road.mesh as ArrayMesh).surface_get_arrays(0)
 	check(road_arrays[Mesh.ARRAY_TEX_UV] != null, "Straße hat UV-Koordinaten für die Textur")
 	var cl_preview := map.road_centerline_2d()
 	var road_verts := road_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
 	check(road_verts.size() > cl_preview.size() * 12, "Fahrbahn ist quergewölbt aus mehreren Längsstreifen")
-	var chunks := visual.get_node_or_null("RoadIceChunks") as MultiMeshInstance3D
-	check_not_null(chunks, "Eisbrocken säumen den Straßenrand")
-	check(chunks.multimesh.instance_count > 10)
-	var bank_plus := visual.get_node("SnowBank+1") as MeshInstance3D
-	var bank_arrays := (bank_plus.mesh as ArrayMesh).surface_get_arrays(0)
-	check(bank_arrays[Mesh.ARRAY_COLOR] != null, "Geschobene Schneewälle haben Vertexfarben")
-	check(bank_arrays[Mesh.ARRAY_TEX_UV] != null, "Schneewälle haben UVs")
+	# Die Fahrbahn läuft als ein Stück vom Gletschertor bis an das Hangartor.
+	var min_x := INF
+	var max_x := -INF
+	for v in road_verts:
+		min_x = minf(min_x, v.x)
+		max_x = maxf(max_x, v.x)
+	check(min_x <= HothWorld.GLACIER_GATE_ROAD_END_X + 0.15, "Fahrbahn reicht bis in das Gletschertor")
+	check(max_x >= HothWorld.ROAD_END_X - 0.15, "Fahrbahn reicht bis an das Hangartor")
+	for bank_name in ["SnowBank-1", "SnowBank+1"]:
+		var bank := visual.get_node(bank_name) as MeshInstance3D
+		var bank_arrays := (bank.mesh as ArrayMesh).surface_get_arrays(0)
+		check(bank_arrays[Mesh.ARRAY_COLOR] != null, "%s hat Vertexfarben" % bank_name)
+		check(bank_arrays[Mesh.ARRAY_TEX_UV] != null, "%s hat UVs" % bank_name)
+		check(bank.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+		# Flache Wälle: niedriger als 0,25 m, damit neben der Straße frei gebaut werden kann.
+		var bank_verts := bank_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		var bank_max_y := -INF
+		for bv in bank_verts:
+			bank_max_y = maxf(bank_max_y, bv.y)
+		check(bank_max_y < 0.25, "%s bleibt flach" % bank_name)
+	check(visual.get_node("SnowBank+1").material_override is ShaderMaterial, "Schneewälle nutzen das Schnee-Detail-Material")
 	# Runde Ecken: Die Mittellinie meidet die scharfen Wegpunkte deutlich und läuft
 	# in einem Bogen um jede Innenecke.
 	var centerline := map.road_centerline_2d()
@@ -289,22 +302,10 @@ func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
 	for cp in curve_pts:
 		curve_nearest = minf(curve_nearest, Vector2(cp.x, cp.z).distance_to(c0))
 	check(curve_nearest > 0.6, "Gegner laufen um die runde Ecke, nicht über den scharfen Punkt")
-	# Die Schneewälle folgen der gerundeten Straße lückenlos.
-	var bank := visual.get_node("SnowBank+1") as MeshInstance3D
-	var bank_mesh := bank.mesh as ArrayMesh
-	check_not_null(bank_mesh)
-	check(bank_mesh.get_surface_count() == 1 and bank_mesh.surface_get_array_len(0) > centerline.size() * 4, "Schneewall besteht aus vielen Kurvenabschnitten")
-	check_eq(map.get_beacon_count(), 6, "sechs Leuchtfeuer an den Pfadecken")
-	check_not_null(map.get_node_or_null("Beacons/Beacon1"))
-	check_not_null(map.get_node_or_null("Beacons/Beacon6"))
-	check_not_null(map.get_node_or_null("EntryPosts/EntryPost0"))
-	check_not_null(map.get_node_or_null("EntryPosts/EntryPost1"))
-	var lamp := map.get_node("Beacons/Beacon1/Lamp") as MeshInstance3D
-	var lamp_mat := lamp.material_override as StandardMaterial3D
-	check(lamp_mat.emission_enabled)
-	var before := lamp_mat.emission_energy_multiplier
-	map._process(0.4)
-	check(absf(lamp_mat.emission_energy_multiplier - before) > 0.05, "Leuchtfeuer pulsieren")
+	# Die Darstellungslinie der Straße reicht durchgehend bis an beide Tore.
+	var visual_line := map.road_visual_centerline_2d()
+	check(visual_line[0].x <= HothWorld.GLACIER_GATE_ROAD_END_X + 0.01, "Straße beginnt am Gletschertor")
+	check(visual_line[visual_line.size() - 1].x >= HothWorld.ROAD_END_X - 0.01, "Straße endet am Hangartor")
 
 	check_eq(map.speeders.size(), 2, "zwei Snowspeeder kreisen")
 	var s1 := map.speeders[0]
@@ -312,6 +313,27 @@ func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
 	s1._process(1.0)
 	check(s1.global_position.distance_to(p_before) > 1.0, "Snowspeeder bewegen sich")
 	check(s1.global_position.y > 8.0, "Snowspeeder fliegen über der Karte")
+
+	# Fernes Gefecht am Himmel: Leuchtspuren und Flak-Blitze erscheinen und bewegen sich.
+	var battle := map.get_sky_battle_node()
+	check_not_null(battle)
+	check_eq(map.get_tracer_count(), 6, "sechs Leuchtspuren im Pool")
+	for i in 160:
+		map._process(0.05)
+	check(map.get_spawned_tracer_total() >= 1, "Leuchtspuren ziehen über den Himmel")
+	check(map.get_spawned_flak_total() >= 1, "Flak-Blitze leuchten am Himmel")
+	var visible_battle := 0
+	for i in 40:
+		map._process(0.03)
+		for child in battle.get_children():
+			if (child as MeshInstance3D).visible:
+				visible_battle += 1
+	check(visible_battle > 0, "Gefecht am Himmel ist sichtbar")
+	# Im Weltraum-Hauptmenü bleibt das Himmelsgefecht der Hoth-Karte aus.
+	map.set_decor_space_mode(true)
+	check(not battle.visible)
+	map.set_decor_space_mode(false)
+	check(battle.visible)
 
 
 func _pick(panel: SettingsPanel, key: String, value: Variant) -> void:
@@ -334,6 +356,12 @@ func test_weather_particles_follow_snow_and_quality_settings() -> void:
 	check(weather.get_active_dust_count() > 0, "feiner Eiskristallstaub")
 	check(dust.emitting and dust.visible)
 	check(snow.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	# Niedriges Schneefegen dicht über dem Boden gehört zur lebendigen Szene.
+	var spindrift := weather.get_spindrift_particles()
+	check_not_null(spindrift)
+	check(weather.get_active_spindrift_count() > 0, "Schneefegen über dem Boden ist aktiv")
+	check(spindrift.emitting and spindrift.visible)
+	check(spindrift.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 	# Einstellung Schneefall "Aus": keine 3D-Partikel mehr.
 	_game.open_settings()
@@ -344,6 +372,8 @@ func test_weather_particles_follow_snow_and_quality_settings() -> void:
 	check_eq(weather.get_active_snow_count(), 0)
 	check(not snow.visible and not snow.emitting)
 	check(not dust.visible)
+	check_eq(weather.get_active_spindrift_count(), 0, "auch das Schneefegen bleibt aus")
+	check(not spindrift.visible and not spindrift.emitting)
 	check_eq(_game.snow.get_flake_count(), 0, "auch das 2D-Overlay bleibt aus")
 
 	# Grafikprofil Niedrig: weniger Schnee, kein SSAO, niedrige Schatten (2 Stufen, 56 m).
@@ -523,12 +553,13 @@ func test_world_and_base_surfaces_use_detailed_procedural_materials() -> void:
 	var crate := base.get_node("CrateC") as MeshInstance3D
 	var crate_mat := crate.material_override as ShaderMaterial
 	check(crate_mat != null and crate_mat.get_shader_parameter("strata") != null, "Holzkisten nutzen das Holz-Detail-Material")
-	var posts := _game.map.get_node("PathVisual/GuidePosts") as MeshInstance3D
-	check(posts.material_override is ShaderMaterial, "Leitpfosten nutzen das Detail-Material")
 	var rails := _game.map.get_node("PathVisual/SnowBank+1") as MeshInstance3D
 	check(rails.material_override is ShaderMaterial, "Schneewälle nutzen das Schnee-Detail-Material")
-	var beacon := _game.map.get_node("Beacons/Beacon1/Base") as MeshInstance3D
-	check(beacon.material_override is ShaderMaterial, "Leuchtfeuer-Sockel nutzen das Metall-Detail-Material")
+	var road := _game.map.get_node("PathVisual/IceRoad") as MeshInstance3D
+	check(road.material_override is ShaderMaterial, "Eisstraße nutzt das Straßen-Shader")
+	# Neben der Straße stehen keine Laternen oder Leuchtfeuer mehr.
+	for gone in ["PathVisual/GuidePosts", "PathVisual/GuidePostLights", "Beacons", "EntryPosts"]:
+		check(_game.map.get_node_or_null(gone) == null, "%s ist entfernt" % gone)
 	var ship := _game.map.get_star_destroyer()
 	var dome := ship.get_node("ShieldDomeL") as MeshInstance3D
 	var dome_mat := dome.material_override as ShaderMaterial

@@ -155,6 +155,112 @@ func test_space_scene_is_animated_with_fighters_meteors_and_lasers() -> void:
 	check(not cam.is_position_behind(planet.global_position), "Planet bleibt vor der Kamera")
 
 
+func test_space_backdrop_has_flak_and_ice_sparkles() -> void:
+	var backdrop: Node3D = _game.get_space_backdrop()
+	check_eq(backdrop.get_sparkle_instance_count(), 30, "Eiskristall-Glitzer um den Planeten")
+	var sparkles := backdrop.get_node_or_null("IceSparkles") as MultiMeshInstance3D
+	check_not_null(sparkles)
+	check_eq(sparkles.multimesh.instance_count, 30)
+	var t_a: Vector3 = backdrop.get_sparkle_position(0)
+	backdrop._process(2.0)
+	var t_b: Vector3 = backdrop.get_sparkle_position(0)
+	check(t_a.distance_to(t_b) > 0.01, "Eiskristalle treiben um den Planeten")
+	check(t_a.distance_to(backdrop.get_planet().position) > 100.0, "Eiskristalle umkreisen den Planeten außerhalb seiner Oberfläche")
+	for i in 60:
+		backdrop._process(0.1)
+	check(backdrop.get_spawned_flak_total() >= 1, "Flak-Blitze zwischen den Schiffen")
+	var flak_visible := false
+	for i in 30:
+		backdrop._process(0.03)
+		for child in backdrop.get_children():
+			if str(child.name).begins_with("FlakBurst") and (child as MeshInstance3D).visible:
+				flak_visible = true
+	check(flak_visible, "Flak-Blitze leuchten sichtbar auf")
+
+
+func test_menu_fighters_stay_separated_from_each_other_and_capital_ships() -> void:
+	var cam := _game.camera
+	cam.snap_to_menu()
+	cam.set_process(false)
+	var backdrop: Node3D = _game.get_space_backdrop()
+	var ties: Array = []
+	var xwings: Array = []
+	for f in backdrop.get_fighters():
+		if str(f.call("get_kind")) == "tie":
+			ties.append(f)
+		else:
+			xwings.append(f)
+	check_eq(ties.size(), 3, "drei TIE-Jäger in geschlossener Formation")
+	check_eq(xwings.size(), 3, "drei X-Flügler in geschlossener Formation")
+	check_eq(backdrop.get_fighter_count(), 6)
+	var problems: Array[String] = []
+	var min_pair_ndc := INF
+	var min_pair_world := INF
+	var tie_lo := Vector2(INF, INF)
+	var tie_hi := Vector2(-INF, -INF)
+	var xw_lo := Vector2(INF, INF)
+	var xw_hi := Vector2(-INF, -INF)
+	# 150 s Menu-Zeit in kleinen Schritten (ganze Bahnperioden inklusive).
+	for step in 1200:
+		backdrop._update_animation(0.125 if step > 0 else 0.0)
+		var t := float(step) * 0.125
+		var ndcs: Array[Vector2] = []
+		var world: Array[Vector3] = []
+		for f in backdrop.get_fighters():
+			var node := f as Node3D
+			var p := node.global_position
+			var q := _ndc(cam, p)
+			ndcs.append(q)
+			world.append(p)
+			var kind := str(node.call("get_kind"))
+			if cam.is_position_behind(p):
+				if problems.size() < 4:
+					problems.append("%s hinter der Kamera bei t=%.2f" % [kind, t])
+			if kind == "tie":
+				tie_lo = Vector2(minf(tie_lo.x, q.x), minf(tie_lo.y, q.y))
+				tie_hi = Vector2(maxf(tie_hi.x, q.x), maxf(tie_hi.y, q.y))
+				# Freier Himmel über dem Sternenzerstörer: unterhalb der oberen Leiste,
+				# rechts der Brücke und mit Abstand zur Menüfläche.
+				if q.y < 0.67 or q.y > 0.80 or q.x < -0.19 or q.x > 0.27:
+					if problems.size() < 4:
+						problems.append("TIE fliegt aus seiner Himmelsbahn (%.3f, %.3f bei t=%.2f)" % [q.x, q.y, t])
+			else:
+				xw_lo = Vector2(minf(xw_lo.x, q.x), minf(xw_lo.y, q.y))
+				xw_hi = Vector2(maxf(xw_hi.x, q.x), maxf(xw_hi.y, q.y))
+				# Unter dem Venator, über der Unterkante, mit Abstand zu Text und Menüfläche.
+				if q.y > -0.28 or q.y < -0.39 or q.x < -0.28 or q.x > 0.23:
+					if problems.size() < 4:
+						problems.append("X-Flügler fliegt aus seiner Bahn (%.3f, %.3f bei t=%.2f)" % [q.x, q.y, t])
+		for i in world.size():
+			for j in range(i + 1, world.size()):
+				var d_ndc := ndcs[i].distance_to(ndcs[j])
+				min_pair_ndc = minf(min_pair_ndc, d_ndc)
+				min_pair_world = minf(min_pair_world, world[i].distance_to(world[j]))
+				# Kein Jägerpaar überlappt sich im Bild (Abstand > halbe Jägerbreite mal zwei).
+				if d_ndc < 0.115:
+					if problems.size() < 4:
+						problems.append("Jäger zu dicht beieinander (%.3f bei t=%.2f)" % [d_ndc, t])
+				var dx := absf(ndcs[i].x - ndcs[j].x)
+				var dy := absf(ndcs[i].y - ndcs[j].y)
+				if dx < 0.10 and dy < 0.12:
+					if problems.size() < 4:
+						problems.append("Jäger überlagern sich im Bild (dx=%.3f dy=%.3f bei t=%.2f)" % [dx, dy, t])
+				if world[i].distance_to(world[j]) < 12.0:
+					if problems.size() < 4:
+						problems.append("Jäger zu dicht im Raum (%.2f m bei t=%.2f)" % [world[i].distance_to(world[j]), t])
+	check(problems.is_empty(), "Jäger bleiben getrennt: %s" % "; ".join(problems))
+	check(min_pair_ndc > 0.115, "kleinster Bildabstand zweier Jäger: %.3f" % min_pair_ndc)
+	check(min_pair_world > 12.0, "kleinster Weltabstand zweier Jäger: %.2f m" % min_pair_world)
+	# TIE-Rotte oben (y > 0.67), X-Flügler unten (y < -0.28): getrennte Höhenbänder.
+	check(tie_lo.y > 0.67 and tie_hi.y < 0.80, "TIE-Band ndc y[%.3f..%.3f]" % [tie_lo.y, tie_hi.y])
+	check(tie_lo.x > -0.19 and tie_hi.x < 0.27, "TIE-Band ndc x[%.3f..%.3f]" % [tie_lo.x, tie_hi.x])
+	check(xw_lo.y > -0.39 and xw_hi.y < -0.28, "X-Flügler-Band ndc y[%.3f..%.3f]" % [xw_lo.y, xw_hi.y])
+	check(xw_lo.x > -0.28 and xw_hi.x < 0.23, "X-Flügler-Band ndc x[%.3f..%.3f]" % [xw_lo.x, xw_hi.x])
+	check(xw_hi.y + 0.05 < -0.16, "X-Flügler bleiben unter dem Venator (ndc y <= -0.16)")
+	check(tie_lo.x - 0.06 > -0.33, "TIE-Rotte bleibt rechts der Brücke (ndc x -0.33)")
+	check(tie_hi.x + 0.06 < 0.35, "TIE-Rotte bleibt links der Menüfläche (ndc x 0.35)")
+
+
 func test_starting_a_battle_leaves_space_and_shows_snow_again() -> void:
 	var env := _game.get_node("WorldEnvironment") as HothEnvironment
 	_game.start_new_game()

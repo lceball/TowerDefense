@@ -16,31 +16,31 @@ signal autostart_toggled(enabled: bool)
 signal sound_pressed
 signal reset_view_pressed
 signal pause_pressed
-signal upgrade_pressed
 signal sell_pressed
+signal skill_tree_pressed
 signal new_game_pressed
 signal main_menu_pressed
 
-const DOCK_MARGIN := 12.0
-const WAVE_DOCK_WIDTH := 304.0
-const TOWER_DOCK_WIDTH := 304.0
+const DOCK_MARGIN := 10.0
+const WAVE_DOCK_WIDTH := 272.0
+const TOWER_DOCK_WIDTH := 272.0
 const HELP_WIDTH := 392.0
 const TOWER_IDLE_TEXT := "Kein Turm ausgewählt. Baue einen Turm auf eine freie Schneefläche."
 const VIEW_HINT_BOLD := ["Ziehen:", "Rechts ziehen:", "Rad:", "0:"]
 const VIEW_HINT_TEXT := [" drehen · ", " verschieben · ", " zoomen · ", " zurücksetzen"]
-const HELP_TEXT := "[color=#9edcff][b]EINSATZRUCKSACK[/b][/color]\n[b]Türme bauen:[/b] Maus auf den Rucksack unten links führen (öffnet per Hover) oder anklicken (heftet ihn an). Einheit anklicken, dann eine freie Schneefläche anklicken. [b]Esc[/b], Rechtsklick oder „Abbrechen“ bricht ab.\n[b]Turm:[/b] Turm anklicken, um ihn rechts aufzuwerten oder zu verkaufen.\n\n[color=#9edcff][b]WELLEN & ANSICHT[/b][/color]\nWelle rechts oben oder mit [b]Leertaste[/b] starten. [b]Ziehen[/b] dreht die Kamera, [b]Rechts ziehen[/b] verschiebt, [b]Mausrad[/b] zoomt; Doppelklick oder [b]0[/b] setzt die Ansicht zurück, [b]Q[/b]/[b]E[/b] drehen, [b]R[/b]/[b]F[/b] kippen.\n\n[color=#9edcff][b]TASTEN & PAUSE[/b][/color]\n[b]1[/b]–[b]4[/b] Einheiten, [b]U[/b] Upgrade, [b]M[/b] Ton, [b]+[/b]/[b]−[/b] Tempo, [b]A[/b] Autostart, [b]Esc[/b] Auswahl aufheben. Pause-Taste oben links: Pausenmenü mit Einstellungen ([b]P[/b]), Neustart und „Spiel verlassen“."
+const HELP_TEXT := "[color=#9edcff][b]EINSATZRUCKSACK[/b][/color]\n[b]Türme bauen:[/b] Maus auf den Rucksack unten links führen (öffnet per Hover) oder anklicken (heftet ihn an). Einheit anklicken, dann eine freie Schneefläche anklicken. [b]Esc[/b], Rechtsklick oder „Abbrechen“ bricht ab.\n[b]Turm:[/b] Turm anklicken, um rechts seinen Skill Tree zu öffnen oder ihn zu verkaufen.\n\n[color=#9edcff][b]WELLEN & ANSICHT[/b][/color]\nWelle rechts oben oder mit [b]Leertaste[/b] starten. [b]Ziehen[/b] dreht die Kamera, [b]Rechts ziehen[/b] verschiebt, [b]Mausrad[/b] zoomt; Doppelklick oder [b]0[/b] setzt die Ansicht zurück, [b]Q[/b]/[b]E[/b] drehen, [b]R[/b]/[b]F[/b] kippen.\n\n[color=#9edcff][b]TASTEN & PAUSE[/b][/color]\n[b]1[/b]–[b]4[/b] Einheiten, [b]M[/b] Ton, [b]+[/b]/[b]−[/b] Tempo, [b]A[/b] Autostart. [b]Esc[/b] hebt die Auswahl auf, sonst öffnet Esc das Pausenmenü (Einstellungen [b]P[/b], Neustart, Hauptmenü, Beenden)."
 const TOAST_DURATION := 1.7
 
 # Rucksack-Geometrie (logisches Raster 1280×720).
-const BACKPACK_TAB_W := 70.0
-const BACKPACK_TAB_H := 96.0
+const BACKPACK_TAB_W := 62.0
+const BACKPACK_TAB_H := 84.0
 const BACKPACK_PANEL_W := 576.0
 const BACKPACK_PANEL_H := 225.0
-const BACKPACK_PANEL_X := 78.0
+const BACKPACK_PANEL_X := 68.0
 const BACKPACK_PANEL_Y := 6.0
 const BACKPACK_ROOT_H := 236.0
 const BACKPACK_CARD_W := 132.0
-const BACKPACK_CARD_H := 156.0
+const BACKPACK_CARD_H := 166.0
 const BACKPACK_CLOSE_DELAY_MS := 190
 const BACKPACK_PLACED_HOLD_MS := 420
 const BACKPACK_OPEN_TIME := 0.16
@@ -94,13 +94,14 @@ var _tower_active_box: VBoxContainer
 var _tower_portrait: UnitPortrait
 var _tower_name_label: Label
 var _tower_level_label: Label
-var _tower_upgrade_label: Label
+var _tower_spec_label: Label
 var _tower_stat_grid: GridContainer
 var _tower_stat_values: Dictionary = {}
 var _tower_stat_signature := ""
 var _tower_ability_label: Label
-var _upgrade_button: Button
+var _tower_skill_label: Label
 var _sell_button: Button
+var _skill_button: Button
 var _tower_buttons_box: VBoxContainer
 var _selected_tower_type := ""
 
@@ -837,7 +838,7 @@ func _refresh_backpack_active_style() -> void:
 	if _backpack_panel == null:
 		return
 	var active := not _selected_build.is_empty()
-	_backpack_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.backpack_drawer_box(active), 12, 10, 12, 10))
+	_backpack_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.backpack_drawer_box(active), 11, 8, 11, 9))
 	var tab_hovered := _backpack_tab != null and _backpack_tab.get_global_rect().has_point(_pointer_position())
 	_backpack_tab.add_theme_stylebox_override("normal", UIStyle.backpack_tab_box(_backpack_open, tab_hovered))
 	_backpack_tab.add_theme_stylebox_override("hover", UIStyle.backpack_tab_box(_backpack_open, true))
@@ -874,7 +875,7 @@ func _update_backpack_header(override: String = "") -> void:
 		_backpack_status_label.text = "BEREIT · 4 EINHEITEN"
 		accent = UIStyle.MUTED
 	_backpack_status_label.add_theme_color_override("font_color", accent)
-	_backpack_status_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(accent, true), 8, 2, 8, 3))
+	_backpack_status_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(accent, true), 7, 1, 7, 2))
 	_backpack_status_dot.color = accent
 	if _backpack_hint_label != null:
 		_backpack_hint_label.text = hint
@@ -931,16 +932,20 @@ func show_tower_idle() -> void:
 		_tower_active_box.visible = false
 	if _tower_hint != null:
 		_tower_hint.visible = _show_hints
-	if _upgrade_button != null:
-		_upgrade_button.text = "Upgrade"
-		_set_tower_button_enabled(_upgrade_button, false)
 	if _sell_button != null:
 		_sell_button.text = "Verkaufen"
 		_set_tower_button_enabled(_sell_button, false)
+	if _skill_button != null:
+		_skill_button.text = "SKILL TREE"
+		_set_tower_button_enabled(_skill_button, false)
+	if _tower_skill_label != null:
+		_tower_skill_label.text = ""
+		_tower_skill_label.visible = false
 
 
 ## Kompatibler Text-Aufruf (bisheriges Rich-Text-Dock, u. a. für reine HUD-Tests).
-func show_tower_info(html: String, upgrade_text: String, upgrade_enabled: bool, sell_text: String, sell_enabled: bool) -> void:
+## Es gibt keinen Upgrade-Knopf mehr: Turmverbesserungen laufen über den Skill Tree.
+func show_tower_info(html: String, sell_text: String, sell_enabled: bool) -> void:
 	_tower_buttons_box.visible = true
 	_tower_info.text = html
 	_tower_info.add_theme_color_override("default_color", UIStyle.TEXT_SOFT)
@@ -951,14 +956,18 @@ func show_tower_info(html: String, upgrade_text: String, upgrade_enabled: bool, 
 	if _tower_legacy_box != null:
 		_tower_legacy_box.visible = true
 	_tower_hint.visible = false
-	_upgrade_button.text = upgrade_text
-	_set_tower_button_enabled(_upgrade_button, upgrade_enabled)
 	_sell_button.text = sell_text
 	_set_tower_button_enabled(_sell_button, sell_enabled)
+	if _skill_button != null:
+		_skill_button.text = "SKILL TREE"
+		_set_tower_button_enabled(_skill_button, false)
+	if _tower_skill_label != null:
+		_tower_skill_label.text = ""
+		_tower_skill_label.visible = false
 
 
-## Strukturierte Anzeige der ausgewählten Einheit (Name, Porträt, Stufe, Werte, Kosten).
-func show_tower_selection(info: Dictionary, upgrade_text: String, upgrade_enabled: bool, sell_text: String, sell_enabled: bool) -> void:
+## Strukturierte Anzeige der ausgewählten Einheit (Name, Porträt, Werte, Skill-Fortschritt).
+func show_tower_selection(info: Dictionary, sell_text: String, sell_enabled: bool) -> void:
 	_tower_buttons_box.visible = true
 	_tower_info.text = str(info.get("html", ""))
 	_tower_info.add_theme_color_override("default_color", UIStyle.TEXT_SOFT)
@@ -969,12 +978,11 @@ func show_tower_selection(info: Dictionary, upgrade_text: String, upgrade_enable
 	_tower_hint.visible = false
 	_tower_portrait.set_unit_type(_selected_tower_type)
 	_tower_name_label.text = str(info.get("name", ""))
-	var level := int(info.get("level", 1))
-	var max_level := int(info.get("max_level", GameData.MAX_LEVEL))
-	_tower_level_label.text = "%s · Stufe %d / %d" % [str(info.get("stars", "")), level, max_level]
-	var upgrade_name := str(info.get("upgrade_name", ""))
-	_tower_upgrade_label.text = upgrade_name if not upgrade_name.is_empty() else "Basisausführung"
-	_tower_upgrade_label.visible = not upgrade_name.is_empty() or level > 1
+	_tower_level_label.text = "★ Basisausführung · nur Skill Tree"
+	var spec_name := str(info.get("specialization", ""))
+	if _tower_spec_label != null:
+		_tower_spec_label.text = ("Spezialisierung: %s" % spec_name) if not spec_name.is_empty() else ""
+		_tower_spec_label.visible = not spec_name.is_empty()
 	var rows: Array = []
 	if info.has("damage"):
 		rows.append(["Schaden", str(info["damage"])])
@@ -991,8 +999,15 @@ func show_tower_selection(info: Dictionary, upgrade_text: String, upgrade_enable
 	_rebuild_tower_stats(rows)
 	_tower_ability_label.text = str(info.get("ability", ""))
 	_tower_ability_label.visible = not _tower_ability_label.text.is_empty()
-	_upgrade_button.text = upgrade_text
-	_set_tower_button_enabled(_upgrade_button, upgrade_enabled)
+	# Individueller Skill-Fortschritt dieser Einheit (Level, XP, Punkte, Spezialisierung).
+	var skill_line := str(info.get("skill_line", ""))
+	if _tower_skill_label != null:
+		_tower_skill_label.text = skill_line
+		_tower_skill_label.visible = not skill_line.is_empty()
+	var skill_points := int(info.get("skill_points", 0))
+	if _skill_button != null:
+		_skill_button.text = "SKILL TREE · %d" % skill_points if skill_points > 0 else "SKILL TREE"
+		_set_tower_button_enabled(_skill_button, true)
 	_sell_button.text = sell_text
 	_set_tower_button_enabled(_sell_button, sell_enabled)
 
@@ -1012,19 +1027,19 @@ func _rebuild_tower_stats(rows: Array) -> void:
 		var cell := PanelContainer.new()
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cell.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(), 6, 3, 6, 3))
+		cell.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(), 5, 2, 5, 2))
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 4)
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(line)
-		var key_label := UIStyle.label(str(row[0]), 11, UIStyle.MUTED, 600)
+		var key_label := UIStyle.label(str(row[0]), 11, UIStyle.MUTED, 500, true)
 		key_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(key_label)
 		var spacer := Control.new()
 		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		line.add_child(spacer)
-		var value_label := UIStyle.label(str(row[1]), 12, UIStyle.TEXT_BRIGHT, 700)
+		var value_label := UIStyle.label(str(row[1]), 12, UIStyle.TEXT_BRIGHT, 700, true)
 		value_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		line.add_child(value_label)
@@ -1226,8 +1241,8 @@ func get_boss_ghost_ratio() -> float:
 func show_end_overlay(victory: bool, wave: int, lives: int, stats: Dictionary = {}) -> void:
 	var total := GameData.total_waves()
 	var accent := UIStyle.SUCCESS_BRIGHT if victory else UIStyle.DANGER_BRIGHT
-	_end_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_sheet_box(accent, 22.0), 30, 24, 30, 24))
-	_end_emblem.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(accent, true), 13, 13, 13, 13))
+	_end_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_sheet_box(accent, 18.0), 26, 20, 26, 20))
+	_end_emblem.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(accent, true), 11, 11, 11, 11))
 	_end_emblem_icon.set_icon("star" if victory else "close", accent)
 	_end_eyebrow.text = "SCHLACHT GEWONNEN" if victory else "SCHLACHT VERLOREN"
 	_end_eyebrow.add_theme_color_override("font_color", accent)
@@ -1286,15 +1301,15 @@ func _set_end_chips(items: Array) -> void:
 		var chip := PanelContainer.new()
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.end_stat_box(color), 10, 7, 12, 7))
+		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.end_stat_box(color), 9, 5, 10, 5))
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
+		row.add_theme_constant_override("separation", 7)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chip.add_child(row)
 		if data.has("icon"):
-			var icon := UIIcon.new(str(data["icon"]), color, 15.0)
+			var icon := UIIcon.new(str(data["icon"]), color, 13.0)
 			row.add_child(icon)
-		var text_label := UIStyle.label(str(data.get("text", "")), 12, UIStyle.TEXT, 600)
+		var text_label := UIStyle.label(str(data.get("text", "")), 12, UIStyle.TEXT, 500, true)
 		text_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		text_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(text_label)
@@ -1397,12 +1412,19 @@ func get_blocker_rects() -> Array[Rect2]:
 
 # --- Getter für Tests ---------------------------------------------------------
 
-func get_upgrade_button() -> Button:
-	return _upgrade_button
-
-
 func get_sell_button() -> Button:
 	return _sell_button
+
+
+func get_skill_button() -> Button:
+	return _skill_button
+
+
+## Angezeigte Skill-Zeile der ausgewählten Einheit ("" im Leerzustand).
+func get_tower_skill_text() -> String:
+	if _tower_skill_label == null or not _tower_skill_label.visible:
+		return ""
+	return _tower_skill_label.text
 
 
 func get_wave_button() -> Button:
@@ -1549,7 +1571,7 @@ func _start_led_pulse() -> void:
 func _build_stats_dock() -> void:
 	_stats_dock = PanelContainer.new()
 	_stats_dock.name = "StatsDock"
-	_stats_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(UIStyle.WAVE, 12.0, 5), 8, 6, 8, 6))
+	_stats_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(Color(0.0, 0.0, 0.0, 0.0), 8.0, 5), 7, 4, 7, 4))
 	_stats_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_stats_dock.anchor_left = 0.0
 	_stats_dock.anchor_top = 0.0
@@ -1567,7 +1589,7 @@ func _build_stats_dock() -> void:
 
 	var row := HBoxContainer.new()
 	row.name = "CommandRow"
-	row.add_theme_constant_override("separation", 5)
+	row.add_theme_constant_override("separation", 4)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stats_dock.add_child(row)
 
@@ -1582,20 +1604,20 @@ func _build_stats_dock() -> void:
 	_enemies_value.text = "0"
 	_towers_value.text = "0"
 
-	var tools_divider := _make_v_divider(UIStyle.DIVIDER)
-	tools_divider.custom_minimum_size = Vector2(1, 26)
+	var tools_divider := _make_v_divider(Color(UIStyle.DIVIDER.r, UIStyle.DIVIDER.g, UIStyle.DIVIDER.b, 0.14))
+	tools_divider.custom_minimum_size = Vector2(1, 20)
 	tools_divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(tools_divider)
 	var tools_margin := MarginContainer.new()
-	tools_margin.add_theme_constant_override("margin_left", 2)
+	tools_margin.add_theme_constant_override("margin_left", 1)
 	tools_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(tools_margin)
 	var tools := HBoxContainer.new()
-	tools.add_theme_constant_override("separation", 4)
+	tools.add_theme_constant_override("separation", 2)
 	tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tools_margin.add_child(tools)
 
-	# Kein Einstellungsrad im HUD: Einstellungen liegen im Pausenmenü (und auf P/Esc).
+	# Kein Einstellungsrad im HUD: Einstellungen liegen im Pausenmenü (Esc/Pause-Knopf) und auf P.
 	_sound_button = _add_icon_button(tools, "sound", "sound", "Ton an/aus (M)")
 	_sound_button.pressed.connect(func() -> void: sound_pressed.emit())
 	var reset_button := _add_icon_button(tools, "reset_view", "reset_view", "Ansicht zurücksetzen (0)")
@@ -1608,28 +1630,29 @@ func _build_stats_dock() -> void:
 
 func _add_stat_module(row: HBoxContainer, caption: String, icon_kind: String, icon_color: Color, value_color: Color) -> Label:
 	if row.get_child_count() > 0:
-		var divider := _make_v_divider(UIStyle.DIVIDER)
-		divider.custom_minimum_size = Vector2(1, 26)
+		var divider := _make_v_divider(Color(UIStyle.DIVIDER.r, UIStyle.DIVIDER.g, UIStyle.DIVIDER.b, 0.14))
+		divider.custom_minimum_size = Vector2(1, 20)
+		divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(divider)
 	var tile := PanelContainer.new()
 	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tile.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(icon_color), 6, 3, 9, 3))
+	tile.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(Color(0.0, 0.0, 0.0, 0.0)), 2, 0, 6, 0))
 	row.add_child(tile)
 	var content := HBoxContainer.new()
-	content.add_theme_constant_override("separation", 6)
+	content.add_theme_constant_override("separation", 5)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(content)
-	content.add_child(UIIcon.new(icon_kind, icon_color, 18.0))
+	content.add_child(UIIcon.new(icon_kind, icon_color, 15.0))
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", -3)
+	box.add_theme_constant_override("separation", -4)
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(box)
-	var cap := UIStyle.label(caption, 11, UIStyle.MUTED, 700, false, true, 0.7)
+	var cap := UIStyle.label(caption, 11, UIStyle.MUTED, 700, true, true, 1.0)
 	box.add_child(cap)
 	var value_label := UIStyle.label("0", 20, value_color, 700, true)
-	value_label.add_theme_constant_override("line_spacing", -4)
+	value_label.add_theme_constant_override("line_spacing", -5)
 	box.add_child(value_label)
 	return value_label
 
@@ -1638,7 +1661,7 @@ func _add_icon_button(row: HBoxContainer, id: String, icon_kind: String, tooltip
 	var button := Button.new()
 	button.name = "Icon_" + id
 	_store_tooltip(button, tooltip)
-	button.custom_minimum_size = Vector2(30, 30)
+	button.custom_minimum_size = Vector2(26, 26)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.focus_mode = Control.FOCUS_NONE
 	row.add_child(button)
@@ -1647,7 +1670,7 @@ func _add_icon_button(row: HBoxContainer, id: String, icon_kind: String, tooltip
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(center)
-	var icon := UIIcon.new(icon_kind, UIStyle.ICON_TEXT, 16.0)
+	var icon := UIIcon.new(icon_kind, UIStyle.ICON_TEXT, 15.0)
 	center.add_child(icon)
 	_icon_views[id] = icon
 	_apply_icon_button_style(button, id, false)
@@ -1685,7 +1708,7 @@ func _build_right_rail() -> void:
 	rail.offset_bottom = DOCK_MARGIN
 	rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	rail.grow_vertical = Control.GROW_DIRECTION_END
-	rail.add_theme_constant_override("separation", 10)
+	rail.add_theme_constant_override("separation", 8)
 	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(rail)
 	_build_wave_dock(rail)
@@ -1695,7 +1718,7 @@ func _build_right_rail() -> void:
 func _build_wave_dock(parent: VBoxContainer) -> void:
 	_wave_dock = PanelContainer.new()
 	_wave_dock.name = "WaveDock"
-	_wave_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(UIStyle.WAVE, 12.0, 5), 13, 10, 13, 11))
+	_wave_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(Color(0.0, 0.0, 0.0, 0.0), 8.0, 5), 11, 8, 11, 9))
 	_wave_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_wave_dock.custom_minimum_size = Vector2(WAVE_DOCK_WIDTH, 0)
 	parent.add_child(_wave_dock)
@@ -1708,10 +1731,10 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 	_wave_dock.add_child(col)
 
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 7)
+	head.add_theme_constant_override("separation", 6)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	head.add_child(UIIcon.new("wave", UIStyle.WAVE, 15.0))
+	head.add_child(UIIcon.new("wave", UIStyle.WAVE, 13.0))
 	var eyebrow := UIStyle.eyebrow("Wellensteuerung", UIStyle.HOLO_SOFT)
 	eyebrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(eyebrow)
@@ -1722,58 +1745,58 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 	_wave_state_chip = PanelContainer.new()
 	_wave_state_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_wave_state_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_wave_state_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.SUCCESS_BRIGHT, true), 8, 2, 8, 3))
+	_wave_state_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.SUCCESS_BRIGHT, true), 7, 1, 7, 2))
 	head.add_child(_wave_state_chip)
-	_wave_state_label = UIStyle.label("Bereit", 11, UIStyle.SUCCESS_BRIGHT, 700)
+	_wave_state_label = UIStyle.label("Bereit", 11, UIStyle.SUCCESS_BRIGHT, 600, true)
 	_wave_state_chip.add_child(_wave_state_label)
 
 	var title_margin := MarginContainer.new()
-	title_margin.add_theme_constant_override("margin_top", 7)
+	title_margin.add_theme_constant_override("margin_top", 5)
 	title_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(title_margin)
 	_wave_title = UIStyle.label("Wellenvorbereitung", 17, UIStyle.TEXT_BRIGHT, 700, true)
 	_wave_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_wave_title.custom_minimum_size = Vector2(0, 22)
+	_wave_title.custom_minimum_size = Vector2(0, 20)
 	title_margin.add_child(_wave_title)
 
 	var button_margin := MarginContainer.new()
-	button_margin.add_theme_constant_override("margin_top", 7)
+	button_margin.add_theme_constant_override("margin_top", 6)
 	button_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(button_margin)
 	_wave_button = Button.new()
 	_wave_button.name = "WaveButton"
 	_wave_button.text = "Welle 1 starten"
-	_wave_button.custom_minimum_size = Vector2(0, 42)
+	_wave_button.custom_minimum_size = Vector2(0, 36)
 	_wave_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wave_button.focus_mode = Control.FOCUS_NONE
 	_store_tooltip(_wave_button, "Welle starten (Leertaste)")
 	UIStyle.apply_button(_wave_button,
-		UIStyle.padded(UIStyle.holo_button_box("wave"), 12, 10, 12, 10),
-		UIStyle.padded(UIStyle.holo_button_box("wave", true), 12, 10, 12, 10),
-		UIStyle.padded(UIStyle.holo_button_box("wave", true), 12, 10, 12, 10),
-		UIStyle.padded(UIStyle.holo_button_box("wave", false, true), 12, 10, 12, 10),
+		UIStyle.padded(UIStyle.holo_button_box("wave"), 12, 6, 12, 6),
+		UIStyle.padded(UIStyle.holo_button_box("wave", true), 12, 6, 12, 6),
+		UIStyle.padded(UIStyle.holo_button_box("wave", true), 12, 6, 12, 6),
+		UIStyle.padded(UIStyle.holo_button_box("wave", false, true), 12, 6, 12, 6),
 		Color("#ecfff8"), 15, 700, true, null, null, Color(0.80, 0.92, 0.88, 0.62), 3.0)
 	UIStyle.attach_motion(_wave_button, 1.015, 0.98)
 	_wave_button.pressed.connect(func() -> void: start_wave_pressed.emit())
 	button_margin.add_child(_wave_button)
 
 	var progress_margin := MarginContainer.new()
-	progress_margin.add_theme_constant_override("margin_top", 9)
+	progress_margin.add_theme_constant_override("margin_top", 7)
 	progress_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(progress_margin)
 	var progress_row := HBoxContainer.new()
-	progress_row.add_theme_constant_override("separation", 8)
+	progress_row.add_theme_constant_override("separation", 7)
 	progress_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	progress_margin.add_child(progress_row)
 	_wave_bar = HudProgressBar.new()
-	_wave_bar.custom_minimum_size = Vector2(0, 8)
+	_wave_bar.custom_minimum_size = Vector2(0, 5)
 	_wave_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wave_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_wave_bar.bg_color = UIStyle.HOLO_BAR_BG
-	_wave_bar.corner_radius = 3.0
+	_wave_bar.corner_radius = 2.5
 	_wave_bar.gradient_colors = [UIStyle.HOLO, UIStyle.MINT]
 	progress_row.add_child(_wave_bar)
-	_wave_percent_label = UIStyle.label("0 %", 11, UIStyle.WAVE, 700)
+	_wave_percent_label = UIStyle.label("0 %", 11, UIStyle.WAVE, 600, true)
 	_wave_percent_label.custom_minimum_size = Vector2(34, 0)
 	_wave_percent_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_wave_percent_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1784,24 +1807,24 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 	_wave_info.custom_minimum_size = Vector2(0, 30)
 	_wave_info.add_theme_constant_override("line_spacing", 1)
 	var info_margin := MarginContainer.new()
-	info_margin.add_theme_constant_override("margin_top", 6)
+	info_margin.add_theme_constant_override("margin_top", 4)
 	info_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_margin.add_child(_wave_info)
 	col.add_child(info_margin)
 
 	var divider_margin := MarginContainer.new()
-	divider_margin.add_theme_constant_override("margin_top", 7)
-	divider_margin.add_theme_constant_override("margin_bottom", 7)
+	divider_margin.add_theme_constant_override("margin_top", 5)
+	divider_margin.add_theme_constant_override("margin_bottom", 5)
 	divider_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	divider_margin.add_child(_make_h_divider(UIStyle.DIVIDER))
 	col.add_child(divider_margin)
 
 	var speed_row := HBoxContainer.new()
-	speed_row.add_theme_constant_override("separation", 5)
+	speed_row.add_theme_constant_override("separation", 4)
 	speed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(speed_row)
-	speed_row.add_child(UIIcon.new("speed", UIStyle.AMBER, 13.0))
-	var tempo_label := UIStyle.label("Tempo", 11, UIStyle.MUTED, 700, false, true, 0.6)
+	speed_row.add_child(UIIcon.new("speed", UIStyle.AMBER, 12.0))
+	var tempo_label := UIStyle.label("Tempo", 11, UIStyle.MUTED, 700, true, true, 1.0)
 	tempo_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	speed_row.add_child(tempo_label)
 	var spacer := Control.new()
@@ -1812,7 +1835,7 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 		var button := Button.new()
 		button.name = "Speed%d" % speed
 		button.text = "%d×" % speed
-		button.custom_minimum_size = Vector2(35, 28)
+		button.custom_minimum_size = Vector2(29, 24)
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.focus_mode = Control.FOCUS_NONE
 		_store_tooltip(button, "Normale Geschwindigkeit" if speed == 1 else "%d-fache Geschwindigkeit" % speed)
@@ -1822,12 +1845,12 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 		UIStyle.attach_motion(button, 1.05, 0.95)
 
 	var auto_margin := MarginContainer.new()
-	auto_margin.add_theme_constant_override("margin_top", 7)
+	auto_margin.add_theme_constant_override("margin_top", 5)
 	auto_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(auto_margin)
 	_autostart_button = Button.new()
 	_autostart_button.name = "AutostartButton"
-	_autostart_button.custom_minimum_size = Vector2(0, 32)
+	_autostart_button.custom_minimum_size = Vector2(0, 26)
 	_autostart_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_store_tooltip(_autostart_button, "Nächste Welle nach kurzer Pause automatisch starten (A)")
 	_autostart_button.focus_mode = Control.FOCUS_NONE
@@ -1836,28 +1859,28 @@ func _build_wave_dock(parent: VBoxContainer) -> void:
 	UIStyle.attach_motion(_autostart_button, 1.01, 0.98)
 	var auto_content := MarginContainer.new()
 	auto_content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	auto_content.add_theme_constant_override("margin_left", 9)
-	auto_content.add_theme_constant_override("margin_right", 9)
-	auto_content.add_theme_constant_override("margin_top", 5)
-	auto_content.add_theme_constant_override("margin_bottom", 5)
+	auto_content.add_theme_constant_override("margin_left", 8)
+	auto_content.add_theme_constant_override("margin_right", 8)
+	auto_content.add_theme_constant_override("margin_top", 3)
+	auto_content.add_theme_constant_override("margin_bottom", 3)
 	auto_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_autostart_button.add_child(auto_content)
 	var auto_row := HBoxContainer.new()
-	auto_row.add_theme_constant_override("separation", 7)
+	auto_row.add_theme_constant_override("separation", 6)
 	auto_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	auto_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	auto_content.add_child(auto_row)
 	_auto_box = PanelContainer.new()
-	_auto_box.custom_minimum_size = Vector2(15, 15)
+	_auto_box.custom_minimum_size = Vector2(13, 13)
 	_auto_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_auto_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	auto_row.add_child(_auto_box)
-	_auto_check_icon = UIIcon.new("check", UIStyle.AUTO_CHECK_MARK, 11.0)
+	_auto_check_icon = UIIcon.new("check", UIStyle.AUTO_CHECK_MARK, 10.0)
 	_auto_box.add_child(_auto_check_icon)
-	var auto_text := UIStyle.label("Autostart", 12, UIStyle.TEXT, 600)
+	var auto_text := UIStyle.label("Autostart", 12, UIStyle.TEXT, 500, true)
 	auto_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	auto_row.add_child(auto_text)
-	_auto_state_label = UIStyle.label("Aus", 12, UIStyle.AUTO_STATE_OFF, 700)
+	_auto_state_label = UIStyle.label("Aus", 12, UIStyle.AUTO_STATE_OFF, 700, true)
 	_auto_state_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_auto_state_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_auto_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1870,7 +1893,7 @@ func _style_speed_button(button: Button, active: bool) -> void:
 		UIStyle.holo_segment_box(active, true),
 		UIStyle.holo_segment_box(active, true),
 		UIStyle.holo_segment_box(active, false),
-		Color.WHITE if active else UIStyle.SPEED_TEXT, 12, 700 if active else 400, true,
+		Color.WHITE if active else UIStyle.SPEED_TEXT, 11, 700 if active else 500, true,
 		Color.WHITE, Color.WHITE, null, 3.0)
 
 
@@ -1881,17 +1904,17 @@ func _style_autostart() -> void:
 		UIStyle.autostart_button_box(on, true),
 		UIStyle.autostart_button_box(on, true),
 		UIStyle.autostart_button_box(on, false),
-		UIStyle.TEXT, 12, 400, false, null, null, null, 3.0)
+		UIStyle.TEXT, 12, 400, true, null, null, null, 3.0)
 	_auto_state_label.text = "Ein" if on else "Aus"
 	_auto_state_label.add_theme_color_override("font_color", UIStyle.AUTO_STATE_ON if on else UIStyle.AUTO_STATE_OFF)
-	_auto_box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.AUTO_CHECK_BG if on else UIStyle.AUTO_BOX_BG, 3.0, UIStyle.AUTO_CHECK_BG if on else UIStyle.AUTO_BOX_BORDER, 1.5), 1.5, 1.5, 1.5, 1.5))
+	_auto_box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.AUTO_CHECK_BG if on else UIStyle.AUTO_BOX_BG, 2.5, UIStyle.AUTO_CHECK_BG if on else UIStyle.AUTO_BOX_BORDER, 1.0), 1.5, 1.5, 1.5, 1.5))
 	_auto_check_icon.visible = on
 
 
 func _build_tower_dock(parent: VBoxContainer) -> void:
 	_tower_dock = PanelContainer.new()
 	_tower_dock.name = "TowerDock"
-	_tower_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(UIStyle.AMBER, 12.0, 5), 13, 10, 13, 11))
+	_tower_dock.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(Color(0.0, 0.0, 0.0, 0.0), 8.0, 5), 11, 8, 11, 9))
 	_tower_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tower_dock.custom_minimum_size = Vector2(TOWER_DOCK_WIDTH, 0)
 	parent.add_child(_tower_dock)
@@ -1903,21 +1926,21 @@ func _build_tower_dock(parent: VBoxContainer) -> void:
 	_tower_dock.add_child(col)
 
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 7)
+	head.add_theme_constant_override("separation", 6)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	head.add_child(UIIcon.new("squad", UIStyle.AMBER, 15.0))
+	head.add_child(UIIcon.new("squad", UIStyle.AMBER, 13.0))
 	head.add_child(UIStyle.eyebrow("Trupp", UIStyle.HOLO_SOFT))
 	var head_spacer := Control.new()
 	head_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(head_spacer)
-	_tower_hint = UIStyle.label("Turm anklicken", 11, UIStyle.HINT_DIM)
+	_tower_hint = UIStyle.label("Turm anklicken", 11, UIStyle.HINT_DIM, 500, true)
 	_tower_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_tower_hint)
 
 	var body_margin := MarginContainer.new()
-	body_margin.add_theme_constant_override("margin_top", 7)
+	body_margin.add_theme_constant_override("margin_top", 5)
 	body_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(body_margin)
 	var body := VBoxContainer.new()
@@ -1931,22 +1954,22 @@ func _build_tower_dock(parent: VBoxContainer) -> void:
 	_tower_idle_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(_tower_idle_box)
 	var idle_row := HBoxContainer.new()
-	idle_row.add_theme_constant_override("separation", 9)
+	idle_row.add_theme_constant_override("separation", 8)
 	idle_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tower_idle_box.add_child(idle_row)
 	var idle_badge := PanelContainer.new()
-	idle_badge.custom_minimum_size = Vector2(44, 44)
+	idle_badge.custom_minimum_size = Vector2(36, 36)
 	idle_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	idle_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	idle_badge.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.HOLO), 10, 10, 10, 10))
-	idle_badge.add_child(UIIcon.new("towers", UIStyle.HOLO_SOFT, 22.0))
+	idle_badge.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.HOLO), 8, 8, 8, 8))
+	idle_badge.add_child(UIIcon.new("towers", UIStyle.HOLO_SOFT, 18.0))
 	idle_row.add_child(idle_badge)
 	var idle_text_box := VBoxContainer.new()
-	idle_text_box.add_theme_constant_override("separation", 1)
+	idle_text_box.add_theme_constant_override("separation", 0)
 	idle_text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	idle_text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	idle_row.add_child(idle_text_box)
-	idle_text_box.add_child(UIStyle.label("Kein Trupp gewählt", 14, UIStyle.TEXT, 700))
+	idle_text_box.add_child(UIStyle.label("Kein Trupp gewählt", 13, UIStyle.TEXT, 700, true))
 	var idle_text := UIStyle.label(TOWER_IDLE_TEXT, 12, UIStyle.TEXT_SOFT)
 	idle_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	idle_text_box.add_child(idle_text)
@@ -1968,10 +1991,10 @@ func _build_tower_dock(parent: VBoxContainer) -> void:
 	_tower_active_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(_tower_active_box)
 	var active_top := HBoxContainer.new()
-	active_top.add_theme_constant_override("separation", 9)
+	active_top.add_theme_constant_override("separation", 8)
 	active_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tower_active_box.add_child(active_top)
-	_tower_portrait = UnitPortrait.new("clone_trooper", 56.0)
+	_tower_portrait = UnitPortrait.new("clone_trooper", 48.0)
 	active_top.add_child(_tower_portrait)
 	var name_box := VBoxContainer.new()
 	name_box.add_theme_constant_override("separation", 0)
@@ -1979,41 +2002,45 @@ func _build_tower_dock(parent: VBoxContainer) -> void:
 	name_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	name_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	active_top.add_child(name_box)
-	_tower_name_label = UIStyle.label("", 15, UIStyle.TEXT_BRIGHT, 700, true)
+	_tower_name_label = UIStyle.label("", 14, UIStyle.TEXT_BRIGHT, 700, true)
 	_tower_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_box.add_child(_tower_name_label)
-	_tower_level_label = UIStyle.label("", 12, UIStyle.ACCENT, 700)
+	_tower_level_label = UIStyle.label("", 11, UIStyle.ACCENT, 700, true)
 	name_box.add_child(_tower_level_label)
-	_tower_upgrade_label = UIStyle.label("", 11, UIStyle.TEXT_SOFT)
-	_tower_upgrade_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_box.add_child(_tower_upgrade_label)
+	_tower_spec_label = UIStyle.label("", 11, UIStyle.TEXT_SOFT)
+	_tower_spec_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_box.add_child(_tower_spec_label)
 
 	_tower_stat_grid = GridContainer.new()
 	_tower_stat_grid.columns = 2
-	_tower_stat_grid.add_theme_constant_override("h_separation", 6)
-	_tower_stat_grid.add_theme_constant_override("v_separation", 5)
+	_tower_stat_grid.add_theme_constant_override("h_separation", 4)
+	_tower_stat_grid.add_theme_constant_override("v_separation", 4)
 	_tower_stat_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tower_active_box.add_child(_tower_stat_grid)
 
 	_tower_ability_label = UIStyle.label("", 11, UIStyle.TEXT_SOFT)
 	_tower_ability_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tower_active_box.add_child(_tower_ability_label)
+	_tower_skill_label = UIStyle.label("", 11, Color("#ffd86b"), 700, true)
+	_tower_skill_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tower_skill_label.visible = false
+	_tower_active_box.add_child(_tower_skill_label)
 
 	# Aktionen: nur bei ausgewähltem Turm sichtbar (im Leerzustand bleibt das Panel kompakt).
 	_tower_buttons_box = VBoxContainer.new()
-	_tower_buttons_box.add_theme_constant_override("separation", 5)
+	_tower_buttons_box.add_theme_constant_override("separation", 4)
 	_tower_buttons_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var buttons_margin := MarginContainer.new()
-	buttons_margin.add_theme_constant_override("margin_top", 8)
+	buttons_margin.add_theme_constant_override("margin_top", 6)
 	buttons_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	buttons_margin.add_child(_tower_buttons_box)
 	body.add_child(buttons_margin)
-	_upgrade_button = _make_action_button("Upgrade", "upgrade", 36, 13)
-	_upgrade_button.focus_mode = Control.FOCUS_NONE
-	_upgrade_button.pressed.connect(func() -> void: upgrade_pressed.emit())
-	UIStyle.attach_motion(_upgrade_button, 1.012, 0.98)
-	_tower_buttons_box.add_child(_upgrade_button)
-	_sell_button = _make_action_button("Verkaufen", "danger", 34, 13)
+	_skill_button = _make_action_button("SKILL TREE", "skill", 32, 12)
+	_skill_button.focus_mode = Control.FOCUS_NONE
+	_skill_button.pressed.connect(func() -> void: skill_tree_pressed.emit())
+	UIStyle.attach_motion(_skill_button, 1.012, 0.98)
+	_tower_buttons_box.add_child(_skill_button)
+	_sell_button = _make_action_button("Verkaufen", "danger", 30, 12)
 	_sell_button.focus_mode = Control.FOCUS_NONE
 	_sell_button.pressed.connect(func() -> void: sell_pressed.emit())
 	UIStyle.attach_motion(_sell_button, 1.012, 0.98)
@@ -2067,29 +2094,29 @@ func _build_backpack() -> void:
 	_backpack_tab.add_child(_backpack_tab_button)
 	var tab_content := VBoxContainer.new()
 	tab_content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	tab_content.offset_left = 4.0
-	tab_content.offset_right = -4.0
-	tab_content.offset_top = 8.0
-	tab_content.offset_bottom = -7.0
+	tab_content.offset_left = 3.0
+	tab_content.offset_right = -3.0
+	tab_content.offset_top = 6.0
+	tab_content.offset_bottom = -6.0
 	tab_content.alignment = BoxContainer.ALIGNMENT_CENTER
-	tab_content.add_theme_constant_override("separation", 1)
+	tab_content.add_theme_constant_override("separation", 0)
 	tab_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backpack_tab_button.add_child(tab_content)
 	var tab_icon_center := CenterContainer.new()
 	tab_icon_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tab_content.add_child(tab_icon_center)
-	var tab_icon := UIIcon.new("backpack", UIStyle.HOLO_BRIGHT, 27.0)
+	var tab_icon := UIIcon.new("backpack", UIStyle.HOLO_BRIGHT, 23.0)
 	tab_icon.accent_color = UIStyle.AMBER
 	tab_icon_center.add_child(tab_icon)
-	var tab_title := UIStyle.label("RUCKSACK", 11, UIStyle.TEXT_BRIGHT, 700)
+	var tab_title := UIStyle.label("RUCKSACK", 11, UIStyle.TEXT_BRIGHT, 700, true)
 	tab_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tab_content.add_child(tab_title)
 	var sep := CenterContainer.new()
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tab_content.add_child(sep)
 	var sep_line := ColorRect.new()
-	sep_line.color = Color(UIStyle.HOLO.r, UIStyle.HOLO.g, UIStyle.HOLO.b, 0.30)
-	sep_line.custom_minimum_size = Vector2(34, 1)
+	sep_line.color = Color(UIStyle.HOLO.r, UIStyle.HOLO.g, UIStyle.HOLO.b, 0.28)
+	sep_line.custom_minimum_size = Vector2(28, 1)
 	sep_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sep.add_child(sep_line)
 	var status_row := HBoxContainer.new()
@@ -2099,11 +2126,11 @@ func _build_backpack() -> void:
 	tab_content.add_child(status_row)
 	_backpack_led = ColorRect.new()
 	_backpack_led.color = UIStyle.AMBER
-	_backpack_led.custom_minimum_size = Vector2(5, 5)
+	_backpack_led.custom_minimum_size = Vector2(4, 4)
 	_backpack_led.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_backpack_led.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status_row.add_child(_backpack_led)
-	var count_label := UIStyle.label("4 EINH.", 11, UIStyle.HOLO_SOFT, 600)
+	var count_label := UIStyle.label("4 EINH.", 11, UIStyle.HOLO_SOFT, 500, true)
 	status_row.add_child(count_label)
 	_backpack_tab.mouse_entered.connect(func() -> void:
 		if not _backpack_open:
@@ -2121,23 +2148,23 @@ func _build_backpack() -> void:
 	_backpack_panel.custom_minimum_size = Vector2(BACKPACK_PANEL_W, BACKPACK_PANEL_H)
 	_backpack_panel.size = Vector2(BACKPACK_PANEL_W, BACKPACK_PANEL_H)
 	_backpack_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_backpack_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.backpack_drawer_box(false), 12, 10, 12, 10))
+	_backpack_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.backpack_drawer_box(false), 11, 8, 11, 9))
 	_backpack_panel.visible = false
 	_backpack_root.add_child(_backpack_panel)
 	_blockers.append(_backpack_panel)
 	_backpack_panel.mouse_entered.connect(func() -> void: _backpack_close_at = 0)
 
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 6)
+	col.add_theme_constant_override("separation", 5)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backpack_panel.add_child(col)
 
 	var head := HBoxContainer.new()
 	head.name = "BackpackHead"
-	head.add_theme_constant_override("separation", 6)
+	head.add_theme_constant_override("separation", 5)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	var head_icon := UIIcon.new("backpack", UIStyle.HOLO, 15.0)
+	var head_icon := UIIcon.new("backpack", UIStyle.HOLO, 14.0)
 	head_icon.accent_color = UIStyle.AMBER
 	head.add_child(head_icon)
 	_backpack_title = UIStyle.eyebrow("Einsatzrucksack", UIStyle.HOLO_SOFT)
@@ -2151,19 +2178,19 @@ func _build_backpack() -> void:
 	_backpack_status_chip = PanelContainer.new()
 	_backpack_status_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backpack_status_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_backpack_status_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.HOLO_SOFT, true), 8, 2, 8, 3))
+	_backpack_status_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.HOLO_SOFT, true), 7, 1, 7, 2))
 	head.add_child(_backpack_status_chip)
 	var chip_row := HBoxContainer.new()
-	chip_row.add_theme_constant_override("separation", 5)
+	chip_row.add_theme_constant_override("separation", 4)
 	chip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backpack_status_chip.add_child(chip_row)
 	_backpack_status_dot = ColorRect.new()
-	_backpack_status_dot.custom_minimum_size = Vector2(5, 5)
+	_backpack_status_dot.custom_minimum_size = Vector2(4, 4)
 	_backpack_status_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_backpack_status_dot.color = UIStyle.HOLO_SOFT
 	_backpack_status_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip_row.add_child(_backpack_status_dot)
-	_backpack_status_label = UIStyle.label("BEREIT · 4 EINHEITEN", 11, UIStyle.MUTED, 700)
+	_backpack_status_label = UIStyle.label("BEREIT · 4 EINHEITEN", 11, UIStyle.MUTED, 600, true)
 	_backpack_status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	chip_row.add_child(_backpack_status_label)
 	# Kopfknopf: „Abbrechen“ bei aktiver Auswahl, „Schließen“ bei angeheftetem Rucksack.
@@ -2172,7 +2199,7 @@ func _build_backpack() -> void:
 	_backpack_action_button.text = "Abbrechen"
 	_backpack_action_button.focus_mode = Control.FOCUS_NONE
 	_backpack_action_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_backpack_action_button.custom_minimum_size = Vector2(88, 22)
+	_backpack_action_button.custom_minimum_size = Vector2(84, 20)
 	_backpack_action_button.visible = false
 	_style_backpack_action_button()
 	_backpack_action_button.pressed.connect(_on_backpack_action_pressed)
@@ -2193,7 +2220,7 @@ func _build_backpack() -> void:
 	_backpack_hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backpack_hint_row.visible = false
 	col.add_child(_backpack_hint_row)
-	var hint_icon := UIIcon.new("info", UIStyle.HOLO, 12.0)
+	var hint_icon := UIIcon.new("info", UIStyle.HOLO, 11.0)
 	hint_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_backpack_hint_row.add_child(hint_icon)
 	_backpack_hint_label = UIStyle.label("", 11, UIStyle.HINT)
@@ -2203,11 +2230,11 @@ func _build_backpack() -> void:
 
 func _style_backpack_action_button() -> void:
 	UIStyle.apply_button(_backpack_action_button,
-		UIStyle.padded(UIStyle.holo_button_box("ghost"), 9, 2, 9, 3),
-		UIStyle.padded(UIStyle.holo_button_box("ghost", true), 9, 2, 9, 3),
-		UIStyle.padded(UIStyle.holo_button_box("ghost", true), 9, 2, 9, 3),
-		UIStyle.padded(UIStyle.holo_button_box("ghost", false, true), 9, 2, 9, 3),
-		UIStyle.BTN_GHOST_TEXT, 11, 700, false, UIStyle.TEXT_BRIGHT, UIStyle.TEXT_BRIGHT, UIStyle.BTN_GHOST_TEXT, 3.0)
+		UIStyle.padded(UIStyle.holo_button_box("ghost"), 8, 1, 8, 2),
+		UIStyle.padded(UIStyle.holo_button_box("ghost", true), 8, 1, 8, 2),
+		UIStyle.padded(UIStyle.holo_button_box("ghost", true), 8, 1, 8, 2),
+		UIStyle.padded(UIStyle.holo_button_box("ghost", false, true), 8, 1, 8, 2),
+		UIStyle.BTN_GHOST_TEXT, 11, 600, true, UIStyle.TEXT_BRIGHT, UIStyle.TEXT_BRIGHT, UIStyle.BTN_GHOST_TEXT, 3.0)
 	UIStyle.attach_motion(_backpack_action_button, 1.04, 0.96)
 
 
@@ -2227,26 +2254,26 @@ func _make_unit_card(type: String) -> Button:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 7)
-	margin.add_theme_constant_override("margin_right", 7)
-	margin.add_theme_constant_override("margin_top", 7)
-	margin.add_theme_constant_override("margin_bottom", 7)
+	margin.add_theme_constant_override("margin_left", 6)
+	margin.add_theme_constant_override("margin_right", 6)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(margin)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 3)
+	col.add_theme_constant_override("separation", 2)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(col)
 
-	# Kopf: größeres Porträt + Name (darf zweizeilig umbrechen).
+	# Kopf: Porträt + Name (darf zweizeilig umbrechen).
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 5)
+	top.add_theme_constant_override("separation", 4)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(top)
-	var portrait := UnitPortrait.new(type, 38.0)
+	var portrait := UnitPortrait.new(type, 36.0)
 	portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(portrait)
-	var name_label := UIStyle.label(str(def["name"]), 13, UIStyle.TEXT_BRIGHT, 700)
+	var name_label := UIStyle.label(str(def["name"]), 13, UIStyle.TEXT_BRIGHT, 700, true)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_label.add_theme_constant_override("line_spacing", -3)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2255,7 +2282,7 @@ func _make_unit_card(type: String) -> Button:
 	top.add_child(name_label)
 
 	# Kosten gut lesbar in voller Kartenbreite.
-	var cost_label := UIStyle.label("%d Credits" % int(def["cost"]), 14, UIStyle.CREDITS, 700)
+	var cost_label := UIStyle.label("%d Credits" % int(def["cost"]), 14, UIStyle.CREDITS, 700, true)
 	cost_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_child(cost_label)
 
@@ -2267,16 +2294,16 @@ func _make_unit_card(type: String) -> Button:
 	col.add_child(desc_label)
 
 	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 4)
+	foot.add_theme_constant_override("separation", 3)
 	foot.alignment = BoxContainer.ALIGNMENT_BEGIN
 	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(foot)
 	var keycap := PanelContainer.new()
-	keycap.custom_minimum_size = Vector2(19, 18)
+	keycap.custom_minimum_size = Vector2(18, 16)
 	keycap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	keycap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	keycap.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.keycap_box(), 2, 0, 2, 0))
-	var key_label := UIStyle.label("", 11, UIStyle.KEYCAP_TEXT, 700)
+	var key_label := UIStyle.label("", 11, UIStyle.KEYCAP_TEXT, 600, true)
 	key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	key_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	keycap.add_child(key_label)
@@ -2285,10 +2312,10 @@ func _make_unit_card(type: String) -> Button:
 	foot_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	foot.add_child(foot_spacer)
-	var check_icon := UIIcon.new("check", UIStyle.ACCENT, 11.0)
+	var check_icon := UIIcon.new("check", UIStyle.ACCENT, 10.0)
 	check_icon.visible = false
 	foot.add_child(check_icon)
-	var status_label := UIStyle.label("Bereit", 11, UIStyle.MINT, 700)
+	var status_label := UIStyle.label("Bereit", 11, UIStyle.MINT, 600, true)
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	foot.add_child(status_label)
@@ -2308,7 +2335,7 @@ func _make_unit_card(type: String) -> Button:
 func _build_view_hint() -> void:
 	_view_hint = PanelContainer.new()
 	_view_hint.name = "ViewHint"
-	_view_hint.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(UIStyle.HOLO, 8.0, 5), 12, 5, 12, 5))
+	_view_hint.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(Color(0.0, 0.0, 0.0, 0.0), 6.0, 5), 10, 3, 10, 3))
 	_view_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_view_hint.anchor_left = 1.0
 	_view_hint.anchor_right = 1.0
@@ -2322,28 +2349,28 @@ func _build_view_hint() -> void:
 	_view_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_root.add_child(_view_hint)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 3)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_view_hint.add_child(row)
-	row.add_child(UIIcon.new("reset_view", UIStyle.HOLO_SOFT, 12.0))
+	row.add_child(UIIcon.new("reset_view", UIStyle.HOLO_SOFT, 11.0))
 	for i in VIEW_HINT_BOLD.size():
-		row.add_child(UIStyle.label(VIEW_HINT_BOLD[i], 11, UIStyle.TEXT_BRIGHT, 600))
-		row.add_child(UIStyle.label(VIEW_HINT_TEXT[i], 11, UIStyle.TEXT, 400))
+		row.add_child(UIStyle.label(VIEW_HINT_BOLD[i], 11, UIStyle.TEXT_BRIGHT, 600, true))
+		row.add_child(UIStyle.label(VIEW_HINT_TEXT[i], 11, UIStyle.HINT, 400))
 
 
 func _build_help() -> void:
 	_help_panel = PanelContainer.new()
 	_help_panel.name = "Help"
-	_help_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(UIStyle.AMBER, 12.0, 5), 16, 12, 16, 14))
+	_help_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_panel_box(Color(0.0, 0.0, 0.0, 0.0), 10.0, 5), 14, 10, 14, 11))
 	_help_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_help_panel.anchor_left = 0.0
 	_help_panel.anchor_top = 0.0
 	_help_panel.anchor_right = 0.0
 	_help_panel.anchor_bottom = 0.0
 	_help_panel.offset_left = DOCK_MARGIN
-	_help_panel.offset_top = 76.0
+	_help_panel.offset_top = 64.0
 	_help_panel.offset_right = DOCK_MARGIN + HELP_WIDTH
-	_help_panel.offset_bottom = 76.0
+	_help_panel.offset_bottom = 64.0
 	_help_panel.grow_horizontal = Control.GROW_DIRECTION_END
 	_help_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_help_panel.visible = false
@@ -2354,22 +2381,22 @@ func _build_help() -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_help_panel.add_child(col)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 7)
+	head.add_theme_constant_override("separation", 6)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	head.add_child(UIIcon.new("help", UIStyle.AMBER, 14.0))
+	head.add_child(UIIcon.new("help", UIStyle.AMBER, 13.0))
 	var title := UIStyle.eyebrow("Steuerung & Hilfe", UIStyle.HOLO_SOFT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	var close_hint := UIStyle.label("Esc schließt", 11, UIStyle.HINT_DIM)
+	var close_hint := UIStyle.label("Esc schließt", 11, UIStyle.HINT_DIM, 500, true)
 	close_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(close_hint)
 	var head_gap := Control.new()
-	head_gap.custom_minimum_size = Vector2(0, 8)
+	head_gap.custom_minimum_size = Vector2(0, 6)
 	head_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head_gap)
 	_help_label = UIStyle.rich_label(HELP_TEXT, 12, UIStyle.TEXT_SOFT, 3)
-	_help_label.custom_minimum_size = Vector2(HELP_WIDTH - 32.0, 0)
+	_help_label.custom_minimum_size = Vector2(HELP_WIDTH - 28.0, 0)
 	_help_label.add_theme_font_size_override("bold_font_size", 12)
 	_help_label.add_theme_color_override("default_color", UIStyle.TEXT_SOFT)
 	col.add_child(_help_label)
@@ -2378,7 +2405,7 @@ func _build_help() -> void:
 func _build_phase_badge() -> void:
 	_phase_badge = PanelContainer.new()
 	_phase_badge.name = "PhaseBadge"
-	_phase_badge.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.HOLO), 13, 5, 13, 5))
+	_phase_badge.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.HOLO), 10, 3, 10, 3))
 	_phase_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_badge.anchor_left = 0.5
 	_phase_badge.anchor_right = 0.5
@@ -2386,18 +2413,18 @@ func _build_phase_badge() -> void:
 	_phase_badge.anchor_bottom = 0.0
 	_phase_badge.offset_left = 0.0
 	_phase_badge.offset_right = 0.0
-	_phase_badge.offset_top = 12.0
-	_phase_badge.offset_bottom = 12.0
+	_phase_badge.offset_top = 10.0
+	_phase_badge.offset_bottom = 10.0
 	_phase_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_phase_badge.grow_vertical = Control.GROW_DIRECTION_END
 	_phase_badge.visible = false
 	_root.add_child(_phase_badge)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 5)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_badge.add_child(row)
-	row.add_child(UIIcon.new("info", UIStyle.HOLO, 12.0))
-	_phase_badge_label = UIStyle.label("", 12, UIStyle.TEXT, 600)
+	row.add_child(UIIcon.new("info", UIStyle.HOLO, 11.0))
+	_phase_badge_label = UIStyle.label("", 12, UIStyle.TEXT, 500, true)
 	_phase_badge_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_phase_badge_label)
 
@@ -2405,7 +2432,7 @@ func _build_phase_badge() -> void:
 func _build_pause_badge() -> void:
 	_pause_badge = PanelContainer.new()
 	_pause_badge.name = "PauseBadge"
-	_pause_badge.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.pause_badge_box(), 13, 5, 15, 5))
+	_pause_badge.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.pause_badge_box(), 10, 3, 12, 3))
 	_pause_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pause_badge.anchor_left = 0.5
 	_pause_badge.anchor_right = 0.5
@@ -2413,25 +2440,25 @@ func _build_pause_badge() -> void:
 	_pause_badge.anchor_bottom = 0.0
 	_pause_badge.offset_left = 0.0
 	_pause_badge.offset_right = 0.0
-	_pause_badge.offset_top = 48.0
-	_pause_badge.offset_bottom = 48.0
+	_pause_badge.offset_top = 40.0
+	_pause_badge.offset_bottom = 40.0
 	_pause_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pause_badge.grow_vertical = Control.GROW_DIRECTION_END
 	_pause_badge.visible = false
 	_root.add_child(_pause_badge)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 5)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pause_badge.add_child(row)
-	row.add_child(UIIcon.new("pause", UIStyle.PAUSE_BADGE_TEXT, 11.0))
-	_pause_label = UIStyle.label("PAUSIERT", 12, UIStyle.PAUSE_BADGE_TEXT, 700, false, false, 1.2)
+	row.add_child(UIIcon.new("pause", UIStyle.PAUSE_BADGE_TEXT, 10.0))
+	_pause_label = UIStyle.label("PAUSIERT", 11, UIStyle.PAUSE_BADGE_TEXT, 700, true, false, 1.2)
 	row.add_child(_pause_label)
 
 
 func _build_boss_bar() -> void:
 	_boss_bar = PanelContainer.new()
 	_boss_bar.name = "BossBar"
-	_boss_bar.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_boss_box(), 16, 8, 16, 10))
+	_boss_bar.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_boss_box(), 13, 6, 13, 8))
 	_boss_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_bar.anchor_left = 0.5
 	_boss_bar.anchor_right = 0.5
@@ -2439,23 +2466,23 @@ func _build_boss_bar() -> void:
 	_boss_bar.anchor_bottom = 0.0
 	_boss_bar.offset_left = 0.0
 	_boss_bar.offset_right = 0.0
-	_boss_bar.offset_top = 96.0
-	_boss_bar.offset_bottom = 96.0
+	_boss_bar.offset_top = 84.0
+	_boss_bar.offset_bottom = 84.0
 	_boss_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_boss_bar.grow_vertical = Control.GROW_DIRECTION_END
-	_boss_bar.custom_minimum_size = Vector2(560, 0)
+	_boss_bar.custom_minimum_size = Vector2(520, 0)
 	_boss_bar.visible = false
 	_root.add_child(_boss_bar)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 4)
+	col.add_theme_constant_override("separation", 3)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_bar.add_child(col)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 7)
+	head.add_theme_constant_override("separation", 6)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	head.add_child(UIIcon.new("boss", UIStyle.WARNING, 14.0))
-	var boss_tag := UIStyle.label("BOSS-KAMPF", 11, UIStyle.WARNING, 700, false, false, 1.2)
+	head.add_child(UIIcon.new("boss", UIStyle.WARNING, 12.0))
+	var boss_tag := UIStyle.label("BOSS-KAMPF", 11, UIStyle.WARNING, 700, true, false, 1.2)
 	boss_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(boss_tag)
 	var head_spacer := Control.new()
@@ -2464,22 +2491,22 @@ func _build_boss_bar() -> void:
 	head.add_child(head_spacer)
 	_boss_percent = UIStyle.label("100 %", 13, UIStyle.WARNING, 700, true)
 	head.add_child(_boss_percent)
-	_boss_title = UIStyle.label("", 14, UIStyle.TEXT_BRIGHT, 600)
+	_boss_title = UIStyle.label("", 13, UIStyle.TEXT_BRIGHT, 500, true)
 	_boss_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_boss_title)
 	var track := Control.new()
-	track.custom_minimum_size = Vector2(0, 13)
+	track.custom_minimum_size = Vector2(0, 9)
 	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(track)
 	_boss_ghost_bar = HudProgressBar.new()
 	_boss_ghost_bar.bg_color = UIStyle.BOSS_BAR_BG
-	_boss_ghost_bar.corner_radius = 4.0
+	_boss_ghost_bar.corner_radius = 3.0
 	_boss_ghost_bar.gradient_colors = [Color(1.0, 0.86, 0.55, 0.85), Color(1.0, 0.72, 0.35, 0.85)]
 	_boss_ghost_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	track.add_child(_boss_ghost_bar)
 	_boss_progress = HudProgressBar.new()
 	_boss_progress.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-	_boss_progress.corner_radius = 4.0
+	_boss_progress.corner_radius = 3.0
 	_boss_progress.gradient_colors = UIStyle.BOSS_BAR_COLORS.duplicate()
 	_boss_progress.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	track.add_child(_boss_progress)
@@ -2493,15 +2520,15 @@ func _build_boss_bar() -> void:
 func _build_toast() -> void:
 	_toast = PanelContainer.new()
 	_toast.name = "Toast"
-	var style := UIStyle.make_box(Color(0.030, 0.068, 0.108, 0.96), Color(0.018, 0.045, 0.075, 0.97), Color(UIStyle.HOLO.r, UIStyle.HOLO.g, UIStyle.HOLO.b, 0.52), 2.0, 1.2)
-	style.chamfer = 8.0
+	var style := UIStyle.make_box(Color(0.030, 0.066, 0.104, 0.93), Color(0.018, 0.042, 0.070, 0.95), Color(UIStyle.HOLO.r, UIStyle.HOLO.g, UIStyle.HOLO.b, 0.40), 2.0, 1.0)
+	style.chamfer = 6.0
 	style.chamfer_mask = 5
-	style.shadow_color = Color(0.0, 0.01, 0.03, 0.50)
-	style.shadow_size = 14.0
-	style.shadow_offset = Vector2(0.0, 6.0)
+	style.shadow_color = Color(0.0, 0.01, 0.03, 0.36)
+	style.shadow_size = 8.0
+	style.shadow_offset = Vector2(0.0, 3.0)
 	style.accent_left_color = UIStyle.HOLO
-	style.accent_left_width = 3.0
-	_toast.add_theme_stylebox_override("panel", UIStyle.padded(style, 16, 8, 16, 8))
+	style.accent_left_width = 2.0
+	_toast.add_theme_stylebox_override("panel", UIStyle.padded(style, 13, 6, 13, 6))
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.anchor_left = 0.5
 	_toast.anchor_right = 0.5
@@ -2515,7 +2542,7 @@ func _build_toast() -> void:
 	_toast.grow_vertical = Control.GROW_DIRECTION_END
 	_toast.visible = false
 	_root.add_child(_toast)
-	_toast_label = UIStyle.label("", 13, UIStyle.TEXT, 600)
+	_toast_label = UIStyle.label("", 13, UIStyle.TEXT, 500, true)
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_child(_toast_label)
 
@@ -2553,9 +2580,9 @@ func _build_end_overlay() -> void:
 
 	_end_panel = PanelContainer.new()
 	_end_panel.name = "EndPanel"
-	_end_panel.custom_minimum_size = Vector2(560, 0)
+	_end_panel.custom_minimum_size = Vector2(540, 0)
 	_end_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_end_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_sheet_box(UIStyle.SUCCESS_BRIGHT, 22.0), 30, 24, 30, 24))
+	_end_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_sheet_box(UIStyle.SUCCESS_BRIGHT, 18.0), 26, 20, 26, 20))
 	center.add_child(_end_panel)
 
 	var col := VBoxContainer.new()
@@ -2563,23 +2590,23 @@ func _build_end_overlay() -> void:
 	_end_panel.add_child(col)
 
 	_end_emblem = PanelContainer.new()
-	_end_emblem.custom_minimum_size = Vector2(58, 58)
+	_end_emblem.custom_minimum_size = Vector2(50, 50)
 	_end_emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_end_emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_end_emblem.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.SUCCESS_BRIGHT, true), 13, 13, 13, 13))
+	_end_emblem.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.SUCCESS_BRIGHT, true), 11, 11, 11, 11))
 	col.add_child(_end_emblem)
-	_end_emblem_icon = UIIcon.new("star", UIStyle.SUCCESS_BRIGHT, 30.0)
+	_end_emblem_icon = UIIcon.new("star", UIStyle.SUCCESS_BRIGHT, 26.0)
 	_end_emblem.add_child(_end_emblem_icon)
 
 	_end_eyebrow = UIStyle.eyebrow("Schlacht gewonnen", UIStyle.SUCCESS_BRIGHT)
 	_end_eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var eyebrow_margin := MarginContainer.new()
-	eyebrow_margin.add_theme_constant_override("margin_top", 12)
+	eyebrow_margin.add_theme_constant_override("margin_top", 10)
 	eyebrow_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	eyebrow_margin.add_child(_end_eyebrow)
 	col.add_child(eyebrow_margin)
 
-	_end_title = UIStyle.label("", 30, UIStyle.TEXT_BRIGHT, 700, true)
+	_end_title = UIStyle.label("", 28, UIStyle.TEXT_BRIGHT, 700, true)
 	_end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_end_title.add_theme_constant_override("line_spacing", -4)
 	var title_margin := MarginContainer.new()
@@ -2603,30 +2630,30 @@ func _build_end_overlay() -> void:
 	_end_stats_row = GridContainer.new()
 	_end_stats_row.name = "EndStats"
 	_end_stats_row.columns = 2
-	_end_stats_row.add_theme_constant_override("h_separation", 8)
-	_end_stats_row.add_theme_constant_override("v_separation", 8)
+	_end_stats_row.add_theme_constant_override("h_separation", 6)
+	_end_stats_row.add_theme_constant_override("v_separation", 6)
 	_end_stats_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var stats_margin := MarginContainer.new()
-	stats_margin.add_theme_constant_override("margin_top", 14)
+	stats_margin.add_theme_constant_override("margin_top", 10)
 	stats_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stats_margin.add_child(_end_stats_row)
 	col.add_child(stats_margin)
 
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 18)
+	gap.custom_minimum_size = Vector2(0, 14)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
 
 	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 9)
+	actions.add_theme_constant_override("separation", 8)
 	col.add_child(actions)
-	_end_primary_button = _make_action_button("Neue Schlacht", "wave", 46, 15)
+	_end_primary_button = _make_action_button("Neue Schlacht", "wave", 42, 14)
 	_end_primary_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_end_primary_button.pressed.connect(func() -> void: new_game_pressed.emit())
 	UIStyle.attach_motion(_end_primary_button, 1.012, 0.98)
 	actions.add_child(_end_primary_button)
-	_end_menu_button = _make_action_button("Hauptmenü", "ghost", 46, 14)
-	_end_menu_button.custom_minimum_size = Vector2(176, 46)
+	_end_menu_button = _make_action_button("Hauptmenü", "ghost", 42, 13)
+	_end_menu_button.custom_minimum_size = Vector2(160, 42)
 	_end_menu_button.pressed.connect(func() -> void: main_menu_pressed.emit())
 	UIStyle.attach_motion(_end_menu_button, 1.012, 0.98)
 	actions.add_child(_end_menu_button)
@@ -2645,6 +2672,8 @@ func _make_action_button(text: String, kind: String, min_height: int = 38, font_
 			text_color = Color("#ecfff8")
 		"upgrade":
 			text_color = UIStyle.HOLO_BRIGHT
+		"skill":
+			text_color = Color("#fff2c4")
 		"danger":
 			text_color = Color("#ffe1e4")
 		"ghost":
@@ -2654,7 +2683,7 @@ func _make_action_button(text: String, kind: String, min_height: int = 38, font_
 		UIStyle.padded(UIStyle.holo_button_box(kind, true), 10, top_pad, 10, top_pad),
 		UIStyle.padded(UIStyle.holo_button_box(kind, true), 10, top_pad, 10, top_pad),
 		UIStyle.padded(UIStyle.holo_button_box(kind, false, true), 10, top_pad, 10, top_pad),
-		text_color, font_size, 600, false, null, null, text_color, 3.0)
+		text_color, font_size, 600, true, null, null, text_color, 3.0)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	return button
 

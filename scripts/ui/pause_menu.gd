@@ -11,7 +11,7 @@ signal new_game_pressed
 signal main_menu_pressed
 signal quit_pressed
 
-const PANEL_WIDTH := 440.0
+const PANEL_WIDTH := 404.0
 
 var _root: Control
 var _panel: PanelContainer
@@ -127,7 +127,7 @@ func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_sheet_box(UIStyle.HOLO, 20.0), 28, 22, 28, 20))
+	_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_sheet_box(UIStyle.HOLO, 14.0), 24, 18, 24, 16))
 	_panel.resized.connect(_update_pivot)
 	center.add_child(_panel)
 	var col := VBoxContainer.new()
@@ -136,15 +136,15 @@ func _build() -> void:
 
 	# Kopf: Emblem, Überschrift, Status-Chip.
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 12)
+	head.add_theme_constant_override("separation", 10)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
 	var emblem := PanelContainer.new()
-	emblem.custom_minimum_size = Vector2(48, 48)
+	emblem.custom_minimum_size = Vector2(42, 42)
 	emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	emblem.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.HOLO, true), 11, 11, 11, 11))
-	emblem.add_child(UIIcon.new("pause", UIStyle.HOLO_BRIGHT, 24.0))
+	emblem.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.HOLO, true), 9, 9, 9, 9))
+	emblem.add_child(UIIcon.new("pause", UIStyle.HOLO_BRIGHT, 21.0))
 	head.add_child(emblem)
 	var title_box := VBoxContainer.new()
 	title_box.add_theme_constant_override("separation", -1)
@@ -153,72 +153,72 @@ func _build() -> void:
 	title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(title_box)
 	title_box.add_child(UIStyle.eyebrow("Gefechtssteuerung", UIStyle.HOLO_SOFT))
-	var title := UIStyle.label("Pause", 34, UIStyle.TEXT_BRIGHT, 700, true)
-	title.add_theme_constant_override("line_spacing", -6)
+	var title := UIStyle.label("Pause", 30, UIStyle.TEXT_BRIGHT, 700, true)
+	title.add_theme_constant_override("line_spacing", -5)
 	title_box.add_child(title)
 	var chip := PanelContainer.new()
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.AMBER), 8, 4, 8, 4))
+	chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.AMBER), 7, 2, 7, 3))
 	var chip_row := HBoxContainer.new()
-	chip_row.add_theme_constant_override("separation", 5)
+	chip_row.add_theme_constant_override("separation", 4)
 	chip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip.add_child(chip_row)
 	chip_row.add_child(UIIcon.new("pause", UIStyle.AMBER, 10.0))
-	chip_row.add_child(UIStyle.label("HALT", 11, UIStyle.AMBER, 700, false, false, 0.8))
+	chip_row.add_child(UIStyle.label("HALT", 11, UIStyle.AMBER, 700, true, false, 1.0))
 	head.add_child(chip)
 
 	_subtitle = UIStyle.label("Die Schlacht ist angehalten.", 13, UIStyle.TEXT_SOFT)
 	var sub_margin := MarginContainer.new()
-	sub_margin.add_theme_constant_override("margin_top", 8)
+	sub_margin.add_theme_constant_override("margin_top", 6)
 	sub_margin.add_theme_constant_override("margin_left", 2)
 	sub_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub_margin.add_child(_subtitle)
 	col.add_child(sub_margin)
 
 	var divider_margin := MarginContainer.new()
-	divider_margin.add_theme_constant_override("margin_top", 12)
-	divider_margin.add_theme_constant_override("margin_bottom", 12)
+	divider_margin.add_theme_constant_override("margin_top", 10)
+	divider_margin.add_theme_constant_override("margin_bottom", 10)
 	divider_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	divider_margin.add_child(_divider(Color(UIStyle.HOLO.r, UIStyle.HOLO.g, UIStyle.HOLO.b, 0.24)))
+	divider_margin.add_child(_divider(Color(UIStyle.HOLO.r, UIStyle.HOLO.g, UIStyle.HOLO.b, 0.20)))
 	col.add_child(divider_margin)
 
 	# Primäre Aktion
-	_add_button(col, "resume", "Weiter", "autostart", "primary", 46, 15)
+	_add_button(col, "resume", "Weiter", "autostart", "primary", 42, 15)
 
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 8)
+	gap.custom_minimum_size = Vector2(0, 6)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
 
 	# Sekundäre Aktionen im 2er-Raster
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
 	col.add_child(grid)
-	_add_button(grid, "settings", "Einstellungen", "settings", "neutral", 40, 13)
-	_add_button(grid, "guide", "Hilfe & Anleitung", "help", "neutral", 40, 13)
-	_add_button(grid, "new_game", "Neue Schlacht", "reset_view", "neutral", 40, 13)
-	_add_button(grid, "main_menu", "Zum Hauptmenü", "chevron_right", "ghost", 40, 13)
+	_add_button(grid, "settings", "Einstellungen", "settings", "neutral", 36, 13)
+	_add_button(grid, "guide", "Hilfe & Anleitung", "help", "neutral", 36, 13)
+	_add_button(grid, "new_game", "Neue Schlacht", "reset_view", "neutral", 36, 13)
+	_add_button(grid, "main_menu", "Zum Hauptmenü", "chevron_right", "ghost", 36, 13)
 
 	var gap2 := Control.new()
-	gap2.custom_minimum_size = Vector2(0, 8)
+	gap2.custom_minimum_size = Vector2(0, 6)
 	gap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap2)
-	_add_button(col, "quit", "Spiel verlassen", "close", "danger", 38, 13)
+	_add_button(col, "quit", "Spiel verlassen", "close", "danger", 34, 13)
 
 	var hint_row := HBoxContainer.new()
 	hint_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hint_row.add_theme_constant_override("separation", 6)
+	hint_row.add_theme_constant_override("separation", 5)
 	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hint_margin := MarginContainer.new()
-	hint_margin.add_theme_constant_override("margin_top", 12)
+	hint_margin.add_theme_constant_override("margin_top", 10)
 	hint_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_margin.add_child(hint_row)
 	col.add_child(hint_margin)
-	hint_row.add_child(UIStyle.label("Esc", 11, UIStyle.KEYCAP_TEXT, 700))
-	hint_row.add_child(UIStyle.label("setzt die Schlacht fort", 11, UIStyle.FOOTER_TEXT))
+	hint_row.add_child(UIStyle.label("Esc", 11, UIStyle.KEYCAP_TEXT, 600, true))
+	hint_row.add_child(UIStyle.label("setzt die Schlacht fort", 11, UIStyle.FOOTER_TEXT, 500, true))
 
 	_on_root_resized.call_deferred()
 
@@ -261,11 +261,11 @@ func _add_button(parent: Control, id: String, text: String, icon_kind: String, k
 	button.focus_mode = Control.FOCUS_ALL
 	var top_pad := maxi(6, int((min_height - font_size - 8) * 0.5))
 	UIStyle.apply_button(button,
-		UIStyle.padded(UIStyle.holo_button_box(kind), 34, top_pad, 12, top_pad),
-		UIStyle.padded(UIStyle.holo_button_box(kind, true), 34, top_pad, 12, top_pad),
-		UIStyle.padded(UIStyle.holo_button_box(kind, true), 34, top_pad, 12, top_pad),
-		UIStyle.padded(UIStyle.holo_button_box(kind, false, true), 34, top_pad, 12, top_pad),
-		text_color, font_size, 600 if kind != "primary" else 700, kind == "primary", null, null, text_color, 3.0)
+		UIStyle.padded(UIStyle.holo_button_box(kind), 32, top_pad, 12, top_pad),
+		UIStyle.padded(UIStyle.holo_button_box(kind, true), 32, top_pad, 12, top_pad),
+		UIStyle.padded(UIStyle.holo_button_box(kind, true), 32, top_pad, 12, top_pad),
+		UIStyle.padded(UIStyle.holo_button_box(kind, false, true), 32, top_pad, 12, top_pad),
+		text_color, font_size, 600 if kind != "primary" else 700, true, null, null, text_color, 3.0)
 	UIStyle.attach_motion(button, 1.012, 0.98)
 	parent.add_child(button)
 
@@ -274,13 +274,13 @@ func _add_button(parent: Control, id: String, text: String, icon_kind: String, k
 		icon_color = UIStyle.HOLO_BRIGHT
 	elif kind == "danger":
 		icon_color = Color("#ffb0b8")
-	var icon := UIIcon.new(icon_kind, icon_color, 16.0)
-	icon.size = Vector2(16, 16)
+	var icon := UIIcon.new(icon_kind, icon_color, 15.0)
+	icon.size = Vector2(15, 15)
 	icon.set_anchors_preset(Control.PRESET_CENTER_LEFT, true)
-	icon.offset_left = 15.0
-	icon.offset_right = 31.0
-	icon.offset_top = -8.0
-	icon.offset_bottom = 8.0
+	icon.offset_left = 13.0
+	icon.offset_right = 28.0
+	icon.offset_top = -7.5
+	icon.offset_bottom = 7.5
 	button.add_child(icon)
 
 	_buttons[id] = button

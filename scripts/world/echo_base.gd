@@ -698,10 +698,10 @@ func _build_lights() -> void:
 	var door_light := OmniLight3D.new()
 	door_light.name = "DoorLight"
 	door_light.position = Vector3(-0.5, 1.9, 0.0)
-	door_light.light_color = Color(0.38, 0.78, 1.0)
-	door_light.light_energy = 1.15
-	door_light.omni_range = 7.5
-	door_light.omni_attenuation = 1.4
+	door_light.light_color = Color(0.42, 0.80, 1.0)
+	door_light.light_energy = 0.55
+	door_light.omni_range = 5.5
+	door_light.omni_attenuation = 1.8
 	door_light.shadow_enabled = false
 	add_child(door_light)
 	var vent_light := OmniLight3D.new()

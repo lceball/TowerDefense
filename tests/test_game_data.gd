@@ -21,7 +21,7 @@ func test_four_tower_types_exist() -> void:
 	check(not GameData.is_tower_type("laser"), "no invented tower types")
 
 
-func test_tower_costs_colors_and_upgrade_names() -> void:
+func test_tower_costs_colors_and_descriptions() -> void:
 	check_eq(GameData.tower("clone_trooper")["cost"], 60)
 	check_eq(GameData.tower("clone_heavy")["cost"], 110)
 	check_eq(GameData.tower("ahsoka")["cost"], 120)
@@ -32,38 +32,34 @@ func test_tower_costs_colors_and_upgrade_names() -> void:
 	check_eq(GameData.tower_color("anakin"), Color("#4f8cff"))
 	check_eq(GameData.tower("clone_trooper")["desc"], "Schnell, günstig, stark gegen Sturmtruppler.")
 	check_eq(GameData.tower("clone_heavy")["desc"], "Ionenblaster bremst, stark gegen Fahrzeuge.")
-	check_eq(GameData.tower("ahsoka")["desc"], "Nahkampf mit zwei Lichtschwertern. Ab Stufe 2 Wurf.")
-	check_eq(GameData.tower("anakin")["desc"], "Nahkampf mit blauem Lichtschwert. Ab Stufe 2 Wurf.")
+	check_eq(GameData.tower("ahsoka")["desc"], "Nahkampf mit zwei Lichtschwertern. Lichtschwertwurf per Skill Tree.")
+	check_eq(GameData.tower("anakin")["desc"], "Nahkampf mit blauem Lichtschwert. Lichtschwertwurf per Skill Tree.")
 	check_eq(GameData.tower("ahsoka")["kind"], "melee")
 	check_eq(GameData.tower("anakin")["kind"], "melee")
 
-	var trooper_upgrades: Array = GameData.tower("clone_trooper")["upgrades"]
-	check_eq(trooper_upgrades.size(), 2)
-	check_eq(trooper_upgrades[0]["name"], "Doppelschütze")
-	check_eq(trooper_upgrades[0]["cost"], 70)
-	check_eq(trooper_upgrades[1]["name"], "Veteranen-Trupp")
-	check_eq(trooper_upgrades[1]["cost"], 120)
+	# Runde 5: Keine Ausbau-Stufen außerhalb des Skill Trees mehr in den Turmdaten.
+	for type in GameData.tower_types():
+		check(not GameData.tower(type).has("upgrades"), "%s: keine externen Upgrade-Stufen mehr" % type)
+		check(not GameData.tower(type).has("throw_level"), "%s: Wurf kommt nur aus dem Skill Tree" % type)
+		check(not GameData.tower(type).has("max_level"), "%s: keine Maximalstufe mehr" % type)
 
-	var heavy_upgrades: Array = GameData.tower("clone_heavy")["upgrades"]
-	check_eq(heavy_upgrades.size(), 2)
-	check_eq(heavy_upgrades[0]["name"], "Ionenwerfer")
-	check_eq(heavy_upgrades[0]["cost"], 110)
-	check_eq(heavy_upgrades[1]["name"], "Schwerer Ionenblaster")
-	check_eq(heavy_upgrades[1]["cost"], 180)
-
-	var ahsoka_upgrades: Array = GameData.tower("ahsoka")["upgrades"]
-	check_eq(ahsoka_upgrades.size(), 2)
-	check_eq(ahsoka_upgrades[0]["name"], "Lichtschwertwurf")
-	check_eq(ahsoka_upgrades[0]["cost"], 140)
-	check_eq(ahsoka_upgrades[1]["name"], "Meisterin der Klingen")
-	check_eq(ahsoka_upgrades[1]["cost"], 230)
-
-	var anakin_upgrades: Array = GameData.tower("anakin")["upgrades"]
-	check_eq(anakin_upgrades.size(), 2)
-	check_eq(anakin_upgrades[0]["name"], "Lichtschwertwurf")
-	check_eq(anakin_upgrades[0]["cost"], 160)
-	check_eq(anakin_upgrades[1]["name"], "Auserwählter")
-	check_eq(anakin_upgrades[1]["cost"], 250)
+	# Die alten Upgrade-Namen leben als Skill-Tree-Knoten weiter.
+	check_eq(SkillTrees.node_name("clone_trooper", "ct501_b2"), "Doppelschütze")
+	check_eq(SkillTrees.node_name("clone_trooper", "ct501_b8"), "Veteranen-Trupp")
+	check_eq(SkillTrees.node_name("clone_heavy", "ct212_b6"), "Ionenwerfer")
+	check_eq(SkillTrees.node_name("clone_heavy", "ct212_c10"), "Schwerer Ionenblaster")
+	check_eq(SkillTrees.node_name("ahsoka", "ahsoka_b1"), "Lichtschwertwurf")
+	check_eq(SkillTrees.node_name("ahsoka", "ahsoka_a7"), "Meisterin der Klingen")
+	check_eq(SkillTrees.node_name("anakin", "anakin_c1"), "Klingenwurf")
+	check_eq(SkillTrees.node_name("anakin", "anakin_a10"), "Auserwählter")
+	for type in GameData.tower_types():
+		var names: Array[String] = []
+		for id in SkillTrees.node_ids(type):
+			names.append(SkillTrees.node_name(type, id))
+		check(names.has("Lichtschwertwurf") if type == "ahsoka" else true, "%s: alter Wurf-Name als Skill" % type)
+		if type == "anakin":
+			check(names.has("Klingenwurf"), "Anakins Wurf-Knoten heißt Klingenwurf")
+			check(not names.has("Lichtschwertwurf"), "Anakin nutzt den Namen nicht doppelt")
 
 
 func test_only_the_three_original_enemy_types_exist() -> void:
@@ -107,7 +103,7 @@ func test_economy_and_speed_constants() -> void:
 	check_eq(GameData.START_LIVES, 20)
 	check_almost_eq(GameData.SELL_RATIO, 0.6)
 	check_almost_eq(GameData.AUTOSTART_DELAY, 2.5)
-	check_eq(GameData.MAX_LEVEL, 3)
+	check_eq(GameData.ION_BASE_BONUS, 2.0)
 	check_eq(GameData.SPEEDS.size(), 4)
 	check_eq(GameData.SPEEDS[0], 1)
 	check_eq(GameData.SPEEDS[3], 4)
@@ -194,8 +190,10 @@ func test_tower_stats_level_one_in_godot_units() -> void:
 	check_almost_eq(ahsoka["splash"], 0.0)
 	check_almost_eq(ahsoka["armor_pierce"], 0.6)
 	check(ahsoka["melee"], "Jedi startet als Nahkämpfer")
-	check(not ahsoka["sabre_throw"], "Wurf erst ab Stufe 2")
+	check(not ahsoka["sabre_throw"], "Basis: nur Nahkampf, Wurf erst per Skill Tree")
 	check_eq(ahsoka["weapon_kind"], "melee")
+	check_almost_eq(ahsoka["throw_range"], 6.1875, 0.0001, "Wurfweite für den Skill Lichtschwertwurf")
+	check_almost_eq(ahsoka["throw_splash"], 1.575, 0.0001, "Wurfradius für den Skill Lichtschwertwurf")
 
 	var anakin := GameData.tower_stats("anakin", 1)
 	check_almost_eq(anakin["range"], 3.15)
@@ -208,87 +206,72 @@ func test_tower_stats_level_one_in_godot_units() -> void:
 	check(anakin["melee"])
 	check(not anakin["sabre_throw"])
 	check_eq(anakin["weapon_kind"], "melee")
+	check_almost_eq(anakin["throw_range"], 6.5625, 0.0001)
+	check_almost_eq(anakin["throw_splash"], 1.8, 0.0001)
 
 
-func test_tower_stats_scale_over_three_upgrade_levels() -> void:
-	check_eq(GameData.max_level_for("clone_trooper"), 3)
-	check_eq(GameData.tower_max_upgrades("clone_trooper"), 2)
+func test_tower_stats_have_no_external_upgrade_levels() -> void:
+	# Runde 5: tower_stats liefert immer die Basisausführung, der level-Parameter wird ignoriert.
 	for type in GameData.tower_types():
-		check_eq(GameData.max_level_for(type), 3, "jeder Turm hat drei Stufen")
+		var base := GameData.tower_stats(type, 1)
+		check_eq(int(base["level"]), 1, "%s: Basisstufe" % type)
+		check_eq(GameData.tower_stats(type, 2), base, "%s: Stufe 2 ändert nichts" % type)
+		check_eq(GameData.tower_stats(type, 3), base, "%s: Stufe 3 ändert nichts" % type)
+		check_eq(GameData.tower_stats(type, 9), base, "%s: höhere Stufe ändert nichts" % type)
+		check(not base["sabre_throw"], "%s: Lichtschwertwurf ist kein Basiswert" % type)
 
-	var trooper_two := GameData.tower_stats("clone_trooper", 2)
-	check_almost_eq(trooper_two["range"], 5.4, 0.0001)
-	check_almost_eq(trooper_two["damage"], 13.5, 0.0001)
-	check_almost_eq(trooper_two["fire_rate"], 2.53, 0.0001)
+	var trooper := GameData.tower_stats("clone_trooper", 3)
+	check_almost_eq(trooper["range"], 4.875, 0.0001)
+	check_almost_eq(trooper["damage"], 9.0, 0.0001)
+	check_almost_eq(trooper["fire_rate"], 2.2, 0.0001)
 
-	var trooper_three := GameData.tower_stats("clone_trooper", 3)
-	check_eq(trooper_three["level"], 3)
-	check_almost_eq(trooper_three["range"], 5.925, 0.0001)
-	check_almost_eq(trooper_three["damage"], 20.25, 0.0001)
-	check_almost_eq(trooper_three["fire_rate"], 2.9095, 0.0001)
-	var trooper_capped := GameData.tower_stats("clone_trooper", 9)
-	check_eq(trooper_capped["level"], 3)
-	check_almost_eq(trooper_capped["range"], trooper_three["range"])
+	var heavy := GameData.tower_stats("clone_heavy", 3)
+	check_almost_eq(heavy["range"], 5.625, 0.0001)
+	check_almost_eq(heavy["damage"], 8.0, 0.0001)
+	check_almost_eq(heavy["slow"], 0.55, 0.0001)
+	check_almost_eq(heavy["slow_duration"], 2.0, 0.0001)
+	check_almost_eq(heavy["ion_bonus"], 2.0, 0.0001)
+	check_eq(heavy["weapon_kind"], "ion")
 
-	var heavy_three := GameData.tower_stats("clone_heavy", 3)
-	check_almost_eq(heavy_three["range"], 6.675, 0.0001)
-	check_almost_eq(heavy_three["slow"], 0.43, 0.0001)
-	check_almost_eq(heavy_three["slow_duration"], 2.6, 0.0001)
-	check_almost_eq(heavy_three["ion_bonus"], 4.5, 0.0001)
-	check_eq(heavy_three["weapon_kind"], "ion")
+	var ahsoka := GameData.tower_stats("ahsoka", 2)
+	check_almost_eq(ahsoka["range"], 2.925, 0.0001, "Jedi bleiben auf Basis im Nahkampf")
+	check_almost_eq(ahsoka["melee_range"], 2.925, 0.0001)
+	check_almost_eq(ahsoka["damage"], 26.0, 0.0001)
+	check_almost_eq(ahsoka["splash"], 0.0, 0.0001)
+	check(not ahsoka["sabre_throw"])
+	check_eq(ahsoka["weapon_kind"], "melee")
 
-	var ahsoka_two := GameData.tower_stats("ahsoka", 2)
-	check_almost_eq(ahsoka_two["range"], 6.1875, 0.0001, "Stufe 2 wirft auf Wurfreichweite")
-	check_almost_eq(ahsoka_two["melee_range"], 2.925, 0.0001, "Nahkampfreichweite bleibt")
-	check_almost_eq(ahsoka_two["min_range"], 2.925, 0.0001)
-	check_almost_eq(ahsoka_two["damage"], 39.0, 0.0001)
-	check_almost_eq(ahsoka_two["fire_rate"], 1.955, 0.0001)
-	check_almost_eq(ahsoka_two["splash"], 1.575, 0.0001)
-	check(ahsoka_two["sabre_throw"])
-	check(ahsoka_two["melee"])
-	check_eq(ahsoka_two["weapon_kind"], "sabre")
+	var anakin := GameData.tower_stats("anakin", 2)
+	check_almost_eq(anakin["range"], 3.15, 0.0001)
+	check_almost_eq(anakin["damage"], 34.0, 0.0001)
+	check_almost_eq(anakin["fire_rate"], 1.25, 0.0001)
+	check_almost_eq(anakin["splash"], 0.0, 0.0001)
+	check(not anakin["sabre_throw"])
+	check_eq(anakin["weapon_kind"], "melee")
 
-	var ahsoka_three := GameData.tower_stats("ahsoka", 3)
-	check_almost_eq(ahsoka_three["range"], 6.1875, 0.0001)
-	check_almost_eq(ahsoka_three["damage"], 58.5, 0.0001)
-	check_almost_eq(ahsoka_three["splash"], 1.81125, 0.0001, "Fläche wächst ×1,15")
-	check(ahsoka_three["sabre_throw"])
-
-	var anakin_two := GameData.tower_stats("anakin", 2)
-	check_almost_eq(anakin_two["range"], 6.5625, 0.0001)
-	check_almost_eq(anakin_two["melee_range"], 3.15, 0.0001)
-	check_almost_eq(anakin_two["damage"], 51.0, 0.0001)
-	check_almost_eq(anakin_two["splash"], 1.8, 0.0001)
-	check(anakin_two["sabre_throw"])
-	check_eq(anakin_two["weapon_kind"], "sabre")
-
-	var anakin_three := GameData.tower_stats("anakin", 3)
-	check_almost_eq(anakin_three["damage"], 76.5, 0.0001)
-	check_almost_eq(anakin_three["splash"], 2.07, 0.0001)
-	check_almost_eq(anakin_three["fire_rate"], 1.653125, 0.0001)
+	check(GameData.tower_stats("unknown", 1).is_empty())
 
 
-func test_upgrade_info_and_max_level() -> void:
-	var first := GameData.upgrade_info("clone_trooper", 1)
-	check_eq(first["name"], "Doppelschütze")
-	check_eq(first["cost"], 70)
-	check_eq(first["next_level"], 2)
-	var second := GameData.upgrade_info("clone_trooper", 2)
-	check_eq(second["name"], "Veteranen-Trupp")
-	check_eq(second["cost"], 120)
-	check_eq(second["next_level"], 3)
-	check(GameData.upgrade_info("clone_trooper", 3).is_empty(), "level 3 is the maximum")
-	check(GameData.upgrade_info("anakin", 3).is_empty())
-	check(GameData.upgrade_info("unknown", 1).is_empty())
+func test_former_external_upgrades_are_now_skill_nodes() -> void:
+	# Keine Upgrade-Infos mehr in GameData; die alten Namen sind Skill-Tree-Knoten.
+	for type in GameData.tower_types():
+		check(not GameData.tower(type).has("upgrades"), "%s: keine Upgrade-Liste" % type)
 
-	var ahsoka_unlock := GameData.upgrade_info("ahsoka", 1)
-	check_eq(ahsoka_unlock["name"], "Lichtschwertwurf")
-	check_eq(ahsoka_unlock["cost"], 140)
-	var anakin_unlock := GameData.upgrade_info("anakin", 1)
-	check_eq(anakin_unlock["name"], "Lichtschwertwurf")
-	check_eq(anakin_unlock["cost"], 160)
-	check_eq(GameData.upgrade_info("anakin", 2)["name"], "Auserwählter")
-	check_eq(GameData.upgrade_info("anakin", 2)["cost"], 250)
+	var expected := {
+		"clone_trooper": {"ct501_b2": "Doppelschütze", "ct501_b8": "Veteranen-Trupp"},
+		"clone_heavy": {"ct212_b6": "Ionenwerfer", "ct212_c10": "Schwerer Ionenblaster"},
+		"ahsoka": {"ahsoka_b1": "Lichtschwertwurf", "ahsoka_a7": "Meisterin der Klingen"},
+		"anakin": {"anakin_a10": "Auserwählter", "anakin_c1": "Klingenwurf"},
+	}
+	for type in expected:
+		for id in expected[type]:
+			check_eq(SkillTrees.node_name(type, str(id)), expected[type][id], "%s/%s" % [type, str(id)])
+			check(not SkillTrees.node(type, str(id)).is_empty(), "%s/%s existiert" % [type, str(id)])
+			check(int(SkillTrees.node_cost(type, str(id))) >= 1, "%s/%s kostet Skillpunkte" % [type, str(id)])
+
+	# Jeder alte Name kommt in genau dem passenden Baum vor.
+	check_eq(SkillTrees.node_name("unknown", "x"), "")
+	check(GameData.tower_stats("unknown", 1).is_empty())
 
 
 func test_enemy_stats_and_wave_scaling() -> void:

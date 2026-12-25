@@ -37,11 +37,15 @@ const DECOR_LEVELS: Array[String] = ["low", "medium", "high", "ultra"]
 const FPS_LIMITS: Array[int] = [0, 30, 60, 90, 120, 144, 165, 240]
 const SNOW_LEVELS: Array[String] = ["off", "low", "normal", "high"]
 const SNOW_COUNTS := {"off": 0, "low": 55, "normal": 130, "high": 220}
+## Leistungsoptionen: Animations-Detail ferner Gegner und Muster-Detail der Oberflächen.
+const ENEMY_ANIM_LEVELS: Array[String] = ["full", "reduced", "minimal"]
+const SURFACE_DETAIL_LEVELS: Array[String] = ["low", "high"]
 
 ## Schlüssel, die zu einem Grafikprofil gehören (alles außer Anzeige, Aniso und a11y).
 const PRESET_KEYS: Array[String] = [
 	"aa", "scaling", "scaling_mode", "shadows", "ssao", "glow", "fog",
 	"texture_filter", "particles", "snow", "env_detail", "decor",
+	"enemy_anim", "surface_detail",
 ]
 
 ## Grafikprofile. "high" entspricht dem bisherigen Standardbild (FXAA, volle 3D-Auflösung,
@@ -51,26 +55,31 @@ const QUALITY_PRESETS := {
 		"aa": "off", "scaling": 0.5, "scaling_mode": "bilinear", "shadows": "off", "ssao": "off",
 		"glow": false, "fog": "low", "texture_filter": "bilinear", "particles": "low",
 		"snow": "low", "env_detail": "low", "decor": "low",
+		"enemy_anim": "minimal", "surface_detail": "low",
 	},
 	"low": {
 		"aa": "off", "scaling": 0.67, "scaling_mode": "bilinear", "shadows": "low", "ssao": "off",
 		"glow": true, "fog": "medium", "texture_filter": "trilinear", "particles": "low",
 		"snow": "low", "env_detail": "low", "decor": "low",
+		"enemy_anim": "reduced", "surface_detail": "low",
 	},
 	"medium": {
 		"aa": "fxaa", "scaling": 0.85, "scaling_mode": "bilinear", "shadows": "medium", "ssao": "low",
 		"glow": true, "fog": "high", "texture_filter": "trilinear", "particles": "medium",
 		"snow": "normal", "env_detail": "medium", "decor": "medium",
+		"enemy_anim": "reduced", "surface_detail": "high",
 	},
 	"high": {
 		"aa": "fxaa", "scaling": 1.0, "scaling_mode": "bilinear", "shadows": "high", "ssao": "off",
 		"glow": true, "fog": "high", "texture_filter": "trilinear", "particles": "high",
 		"snow": "normal", "env_detail": "high", "decor": "high",
+		"enemy_anim": "full", "surface_detail": "high",
 	},
 	"ultra": {
 		"aa": "msaa4", "scaling": 1.25, "scaling_mode": "bilinear", "shadows": "ultra", "ssao": "high",
 		"glow": true, "fog": "high", "texture_filter": "aniso", "particles": "ultra",
 		"snow": "high", "env_detail": "ultra", "decor": "ultra",
+		"enemy_anim": "full", "surface_detail": "high",
 	},
 }
 
@@ -79,13 +88,13 @@ const ENV_DETAIL_SNOW_FACTOR := {"low": 0.55, "medium": 0.8, "high": 1.0, "ultra
 const PARTICLE_FX_FACTOR := {"low": 0.4, "medium": 0.7, "high": 1.0, "ultra": 1.25}
 const GAMEPLAY_SPEEDS: Array[int] = [1, 2, 3]
 
-## Die 16 Original-Aktionen mit ihren Standardtasten (alte main.js: DEFAULT_KEYS).
+## Die 15 Original-Aktionen mit ihren Standardtasten (alte main.js: DEFAULT_KEYS).
+## "Turm verbessern" (U) entfällt: Verbesserungen laufen über den Skill Tree.
 const ACTIONS: Array[Dictionary] = [
 	{"id": "clone_trooper", "label": "Klon-Soldat bauen", "desc": "Turmtyp Klon-Soldat auswählen", "key": KEY_1},
 	{"id": "clone_heavy", "label": "Klon-Schwerer bauen", "desc": "Turmtyp Klon-Schwerer auswählen", "key": KEY_2},
 	{"id": "ahsoka", "label": "Ahsoka bauen", "desc": "Turmtyp Ahsoka Tano auswählen", "key": KEY_3},
 	{"id": "anakin", "label": "Anakin bauen", "desc": "Turmtyp Anakin Skywalker auswählen", "key": KEY_4},
-	{"id": "upgrade", "label": "Turm verbessern", "desc": "Ausgewählten Turm aufwerten", "key": KEY_U},
 	{"id": "wave", "label": "Welle starten", "desc": "Nächste Angriffswelle beginnen", "key": KEY_SPACE},
 	{"id": "auto_start", "label": "Autostart umschalten", "desc": "Automatischen Wellenstart ein/aus", "key": KEY_A},
 	{"id": "speed_up", "label": "Tempo erhöhen", "desc": "Nächste Spielgeschwindigkeit", "key": KEY_EQUAL},
@@ -140,6 +149,7 @@ static func defaults() -> Dictionary:
 			"shadows": "high", "ssao": "off", "glow": true, "fog": "high",
 			"texture_filter": "trilinear", "aniso": "8x", "particles": "high",
 			"snow": "normal", "env_detail": "high", "decor": "high",
+			"enemy_anim": "full", "surface_detail": "high",
 		},
 		"sound": {
 			"master": 80, "music": 45, "ambience": 70, "weapons": 80, "explosions": 85,
@@ -195,7 +205,7 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 			gd["quality"] = quality
 		if g.has("scaling"):
 			gd["scaling"] = snap_scaling(float(g["scaling"]))
-		for key in ["aa", "scaling_mode", "shadows", "fog", "texture_filter", "particles", "snow", "env_detail", "decor"]:
+		for key in ["aa", "scaling_mode", "shadows", "fog", "texture_filter", "particles", "snow", "env_detail", "decor", "enemy_anim", "surface_detail"]:
 			if g.has(key) and _is_valid_option(key, str(g[key])):
 				gd[key] = str(g[key])
 		if g.has("ssao"):
@@ -305,6 +315,10 @@ static func _is_valid_option(key: String, value: String) -> bool:
 			return value in ENV_DETAIL_LEVELS
 		"decor":
 			return value in DECOR_LEVELS
+		"enemy_anim":
+			return value in ENEMY_ANIM_LEVELS
+		"surface_detail":
+			return value in SURFACE_DETAIL_LEVELS
 	return false
 
 

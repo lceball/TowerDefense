@@ -18,6 +18,55 @@ static func apply_texture_filter(root_node: Node, level: String) -> int:
 	return _visit(root_node, filter)
 
 
+## Setzt das Oberflächenmuster (Shader-Parameter "detail") aller hardsurface-Materialien
+## (MeshInstance3D, MultiMeshInstance3D, GPUParticles3D) unter root_node. "high" = volle
+## Muster, "low" = schneller Malstil ohne Kacheln, Fugen, Abnutzung, Schmutz, Frost und
+## Funken (Farben und Schneekappen bleiben). Liefert die Anzahl der angefassten Materialflächen.
+static func apply_surface_detail(root_node: Node, level: String) -> int:
+	if root_node == null:
+		return 0
+	return _visit_surface_detail(root_node, 1.0 if level == "high" else 0.0)
+
+
+static func _visit_surface_detail(node: Node, value: float) -> int:
+	var count := 0
+	var meshes: Array[Mesh] = []
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if _set_surface_detail(mi.material_override, value):
+			count += 1
+		meshes.append(mi.mesh)
+	elif node is MultiMeshInstance3D:
+		var mmi := node as MultiMeshInstance3D
+		if mmi.multimesh != null:
+			meshes.append(mmi.multimesh.mesh)
+	elif node is GPUParticles3D:
+		var gp := node as GPUParticles3D
+		if gp.draw_pass_1 is Mesh:
+			meshes.append(gp.draw_pass_1 as Mesh)
+		if _set_surface_detail(gp.material_override, value):
+			count += 1
+	for mesh in meshes:
+		if mesh == null:
+			continue
+		for i in mesh.get_surface_count():
+			if _set_surface_detail(mesh.surface_get_material(i), value):
+				count += 1
+	for child in node.get_children():
+		count += _visit_surface_detail(child, value)
+	return count
+
+
+static func _set_surface_detail(mat: Material, value: float) -> bool:
+	var sm := mat as ShaderMaterial
+	if sm == null or sm.shader == null:
+		return false
+	if not sm.shader.resource_path.contains("hardsurface"):
+		return false
+	sm.set_shader_parameter("detail", value)
+	return true
+
+
 static func _visit(node: Node, filter: BaseMaterial3D.TextureFilter) -> int:
 	var count := 0
 	if node is MeshInstance3D:

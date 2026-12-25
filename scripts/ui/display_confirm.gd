@@ -71,7 +71,7 @@ func _ready() -> void:
 	eyebrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(eyebrow)
 
-	_title_label = UIStyle.label("Neue Anzeige übernehmen?", 20, UIStyle.TEXT_BRIGHT, 600)
+	_title_label = UIStyle.label("Neue Anzeige übernehmen?", 20, UIStyle.TEXT_BRIGHT, 600, true)
 	col.add_child(_title_label)
 
 	_text_label = UIStyle.label("", 13, UIStyle.TEXT_SOFT)
@@ -204,6 +204,6 @@ func _make_button(text: String, kind: String, color: Color) -> Button:
 		UIStyle.padded(UIStyle.dialog_button_box(kind, true), 16, 9, 16, 9),
 		UIStyle.padded(UIStyle.dialog_button_box(kind, true), 16, 9, 16, 9),
 		UIStyle.padded(UIStyle.dialog_button_box(kind, false), 16, 9, 16, 9),
-		color, 13, 600, false, null, null, null, 9.0)
+		color, 13, 600, true, null, null, null, 9.0)
 	UIStyle.attach_motion(button, 1.03, 0.97)
 	return button

@@ -1,11 +1,8 @@
 # Projektstatus – Star Fight (Godot 4.8)
 
-Stand: **24.12.2026** – **UI/UX-Overhaul** abgeschlossen, inklusive **Runde 2** (Einstellungsrad
-aus dem HUD entfernt, HUD und Rucksack benutzerfreundlicher und intuitiver gestaltet; nach
-Sound- & Audio-Overhaul sowie Performance- und Einstellungs-Overhaul). **365/365 Tests grün**
-(34 Suiten), Headless-Smoke fehlerfrei (Exit 0), Fenster-QA bei 2560×1440 (26 Screenshots,
-0 Fehler im QA-Treiber), Dokumentation vollständig.
-Leitdokumente: `docs/UI_UX_OVERHAUL.md` (HUD, Einsatzrucksack, Designsystem, Tests, Fenster-QA),
+Stand: **25.12.2026** – Runde **Skill-Tree 5.0 „Konstellation“: 120 Holo-Knoten, zwei Gabelungen, neue Angriffe (Lichtschwertwurf per Skill, Schockwelle/Nova), keine Ausbau-Stufen außerhalb des Skill Trees mehr** (Details in §0.8 und `docs/UNIT_SKILL_TREES.md`: vier Bäume × drei Zweige × zehn Holo-Kristall-Knoten, drei Meisterpfade zu je 9 Punkten, Modell-Ausführung aus dem Skill Tree, Panel komplett neu gestaltet, Tests, Fenster-QA), davor Runde **Skill-Tree 4.0 „Abzweigungen“** (§0.7, historisch), **Skill-Tree 3.0 „Wolkenpfad“** (§0.6, historisch), **Skill-Tree 2.0: Meisterstufen und Holo-Konsole** (§0.5, historisch), **Individuelle Skill Trees** (§0.4: eigenes XP-/Skill-System je Einheit), **Texturen, Modelle und Leistung** (§0: Schnee, Eisstraße, Planet, Hangar-Rampe und Gletschertor neu, zwei neue Leistungsoptionen, Messungen) sowie die Runden **Oberflächen-Feinschliff: schlankeres, schärferes HUD, Menüs und Dialoge** (§0.2), **Pause per Esc, neue Eisstraße, lebendigeres Hauptmenü und Spielwelt** (§0.1) und davor **UI/UX-Overhaul** mit **Runde 2**, Sound- & Audio-Overhaul sowie Performance- und Einstellungs-Overhaul. **387/387 Tests grün** (36 Suiten), Headless-Smoke fehlerfrei (Exit 0), Fenster-QA bei 2560×1440 durchgeführt (Runde 5: 7 Aufnahmen, §0.8/`docs/UNIT_SKILL_TREES.md` §7.2), Dokumentation fortgeschrieben.
+Leitdokumente: `docs/UNIT_SKILL_TREES.md` (Skill Trees, XP-System, Balancing, Tests, Fenster-QA),
+`docs/UI_UX_OVERHAUL.md` (HUD, Einsatzrucksack, Designsystem, Tests, Fenster-QA),
 `docs/AUDIO_SYSTEM.md` (Soundsystem, 109 Klänge, Ereignisse, Tests, QA),
 `docs/GRAPHICS_AND_SETTINGS.md` (alle Optionen), `docs/PERFORMANCE_AUDIT.md` (Analyse,
 Optimierungen, Messwerte), Regeln: `AGENTS.md`.
@@ -13,15 +10,339 @@ Frühere Runden (Game-Overhaul, Charakter-Overhaul, Visual-Runde, Multi-Planeten
 Gegnerlauf) bleiben als Historie in `docs/ABSCHLUSSBERICHT_*.md` dokumentiert; Spielwerte,
 Namen, Welten, Einheiten, Gegner und die 10 Originalwellen sind unverändert.
 
+## 0.8 Runde 25.12.2026 (8) – Skill-Tree 5.0 „Konstellation“: 120 Holo-Knoten, zwei Gabelungen, neue Angriffe, keine Ausbau-Stufen mehr
+
+- **Skill Tree „Konstellation“ (Runde 5, 25.12.2026):** Die drei Ausbau-Stufen außerhalb des Skill Trees sind entfernt (`Tower.upgrade()`, `Tower.get_upgrade_info()`, `GameData.upgrade_info()`, `max_level_for()`, `tower_max_upgrades()`, `blaster_shot_count()`, `MAX_LEVEL`, `UPGRADE_*`; HUD-Upgrade-Knopf, `upgrade_pressed`, `_on_upgrade_pressed` und die Aktion `upgrade`/`U` gelöscht). Türme werden immer auf Basisstufe gebaut (`GameData.tower_stats(type, _level = 1)` liefert nur Basiswerte, Stufe 1). Die alten Upgrade-Namen sind jetzt Skill-Knoten: Doppelschütze (`ct501_b2`), Veteranen-Trupp (`ct501_b8`), Ionenwerfer (`ct212_b6`), Schwerer Ionenblaster (`ct212_c10`), Lichtschwertwurf (`ahsoka_b1`), Meisterin der Klingen (`ahsoka_a7`), Auserwählter (`anakin_a10`), Klingenwurf (`anakin_c1`).
+- **Daten & Aufbau:** `scripts/core/skill_tree_defs.gd` (neu, `const TREES`), 4 Bäume × 3 Zweige × 10 Knoten `x1..x10` = **120 Fähigkeiten** (Namen, IDs, Beschreibungen eindeutig; alle Nachfolger bleiben in der Kategorie des Zweigs). Kosten/Stufen `[1, 1, 2, 3, 2]`, jeder Pfad kostet 9 Punkte (= alle 9 erreichbaren Punkte). Zwei Gabelungen je Zweig: `x2 → x3` (`x4→x5` oder `x6→x7`) und `x2 → x8 → x9 → x10`; drei Meisterpfade je Zweig (A x1–x5, B x1–x7, C x1–x10), 36 Meister. Exklusivität über `SkillTrees.exclusive_sibling_owned()` an beiden Gabelungen. Zweige: Ahsoka Shien-Klinge/Machtwurf/Machtband, Anakin Klingengewalt/Zornrausch/Machtbruch, 501st Jägerblick/Sturmfeuer/Kommando-Netz, 212th Sprenggeschütz/Ionensturm/Reaktor-Werkstatt.
+- **Neue Angriffe:** (1) **Lichtschwertwurf** per Skill `unlock_throw` (Ahsoka b1, Anakin c1), Jedi sonst reiner Nahkampf (`weapon_kind = "melee"`). (2) **Schockwelle/Nova** (`nova_interval`, `nova_radius` Cap 3,5 m, `nova_frac` Cap 0,60, `nova_stun` Cap 0,8 s): Machtstoß/Machtkern (Ahsoka c4/c5), Machtbeben (Anakin c5), Schrapnellschuss/Elite der Republik (501st b9/b10), Flächenladung/Detonation (212th a9/a10), Ionen-Nova/Gewitterfront (212th b9/b10). `Tower._begin_attack()` setzt `_atk_nova`, `Projectile.is_nova()` trägt das Flag, `Game._apply_nova()` wirkt in Hieb (`_resolve_sabre_melee`), Projektil-Treffer (`_on_projectile_hit`) und Wurf-Einschlag (`_on_projectile_exploded`).
+- **Modell-Ausführung aus dem Skill Tree:** `Tower.visual_tier()` = 1 Basis, 2 ab Capstone (Stufe 4), 3 ab Meister (Stufe 5); `_refresh_visual_tier()` baut `TowerVisual` neu (Upgrade-FX), `play_fire` wirft, sobald der Wurf freigeschaltet ist.
+- **Panel „Konstellation“:** `HoloNodeButton` (Hex-Kristall 100 × 48 mit Glyphen-Wasserzeichen, Name, Kosten-Sockel, Stufen-Pips, Goldstern; Button-Name `Node_<id>`), 10 Slots je Zweig, Sektor-Schleier und Holo-Ringe im `TreeCanvas`, Detailkarte 300 × 404, Legende „KONSTELLATION“, alle Texte „Knoten“ statt „Wolke“, zwei Verbindungen an beiden Gabelungen. Layout ohne Überlappungen (Canvas, Kern, Detailkarte, Labels, 3 px Knotenabstand; Geometrie-Check 0 Fehler; Test `test_panel_constellation_layout_no_overlaps`).
+- **HUD/Einstellungen:** Kein Upgrade-Knopf; `show_tower_info(html, sell_text, sell_enabled)` und `show_tower_selection(info, sell_text, sell_enabled)` ohne Upgrade-Argumente; Level-Zeile „★ Basisausführung · nur Skill Tree“, `_tower_spec_label` zeigt die Spezialisierung, `BACKPACK_CARD_H = 166` (Jedi-Beschreibungen mit Skill-Hinweis passen); `settings.ACTIONS` hat 15 Aktionen (U frei, kein `eb_upgrade`).
+- **Tests:** `tests/test_skill_trees.gd` (14 Tests) und `tests/test_skill_master.gd` (5 Tests) neu geschrieben; GameData-, Combat-, Settings-, HUD-, UI-, Modell-, Audio-, Szenen- und QA-Tests an den neuen Vertrag angepasst. Vollständiger Headless-Lauf: **387/387 Tests grün** (36 Suiten, Exit 0, keine Fehler-/Warnzeilen), Smoke 150 Frames fehlerfrei, Fenster-QA bei 2560×1440 mit 7 Aufnahmen (Panel, Hover-Datenblatt, beide Gabelungen, Meister, 212th-Pfad mit Ionen-Nova, Spiel-Dock ohne Upgrade-Knopf).
+
+
+## 0.7 Runde 25.12.2026 (7) – Skill-Tree 4.0 „Abzweigungen“: radialer Baum, 84 Fähigkeiten, Gabelung ab Stufe 3
+
+- **Radialer Skill Tree („Wolkenkrone“):** Der Start liegt in der **Mitte** des Bildschirms – das
+  Porträt der Einheit im leuchtenden Kern (64 × 64). Von dort gehen **drei Zweige** strahlenförmig
+  nach außen (oben links, oben rechts, unten). Jeder Zweig ist eine Kette aus **sieben Wolken**
+  (92 × 44): `x1` Einstieg, `x2` Fortschritt, `x3` Spezialisierung (Kosten 1/1/2), danach gabelt
+  sich der Zweig in **Hauptpfad** (`x4` Capstone, `x5` Meister) und **Abzweig** (`x6` Capstone,
+  `x7` Meister), Kosten je Pfad 9 Punkte. `x4` und `x6` sind **exklusiv**: mit dem einen wird der
+  andere samt Meister gesperrt und ausgeblendet (`exclusive_sibling_owned`, Grund `exclusive`).
+  Fenster 1200 × 672 logisch, Baumfläche 1160 × 528, Detailkarte 300 × 364 rechts unten;
+  `scripts/ui/skill_tree_panel.gd` wurde dafür erneut komplett umgebaut. Neue Helfer u. a.
+  `get_next_node_ids()`, `set_status_text()`, `SkillTrees.children_of()`, `branch_roots()`,
+  `exclusive_sibling_owned()`, `branch_cost()`. Geometrie-Test: keine Überlappung von Wolken,
+  Kern, Beschriftungen oder Detailkarte (2 px Mindestabstand, alle 84 Wolken je Turm).
+- **84 unterschiedliche Fähigkeiten:** vier Bäume × drei Zweige × sieben Knoten = **84**;
+  alle Namen, IDs und Beschreibungen sind eindeutig, alle 21 Schlüsselmengen je Baum verschieden.
+  Jede Fähigkeit hat eigene Werte. Neue Mechaniken mit echter Wirkung: **Eröffnung**
+  (`opening_pct`: Eröffnungshieb Ahsoka +30 %, Kopfschuss 501st +35 % gegen Ziele mit vollem
+  Leben), **Jagd** (`vs_slowed_pct` +30 % gegen gebremste Gegner: Wirbeljäger, Zerschmetterer,
+  Schwächenjäger/Beutegier), **Jähzorn** (`ramp_decay_add`: Wut verfällt 1,5 s später) und
+  **Wutsturm** (`ramp_per_attack`: 2 Wutstapel je Angriff). Umgestaltete Meister: Kriegshammer
+  (jeder 2. Angriff +75 % und +15 % gegen Bosse), Fokusschuss (Ionenbonus +20 %, Bosse +25 %)
+  und Gewitterkern (jeder 3. Ionenschuss betäubt 0,5 s, Feuertempo +8 %). Neue Obergrenzen
+  `opening_pct` 35 %, `vs_slowed_pct` 30 %, `ramp_per_attack` 2 Stapel. Eröffnung/Jagd/Finisher
+  gelten auch für den Wurf-Einschlag, nicht für Durchschlagsnebenziele, Ionenentladung und
+  Kettenblitz. Vollständige Tabellen, Summen und Regeln: `docs/UNIT_SKILL_TREES.md` §3–§4.
+- **Tests & QA:** **391/391 Tests grün** (36 Suiten, Exit 0; `tests/test_skill_trees.gd` 18 Tests
+  und `tests/test_skill_master.gd` 5 Tests für Runde 4 neu geschrieben, zusammen 23 statt vorher 26),
+  Headless-Smoke Exit 0. Echter Fensterlauf bei 2560×1440 (eigene `EB_SETTINGS_PATH`-Datei,
+  `user://settings.cfg` unberührt): **48 Prüfungen OK, 0 Fehler, 13 Aufnahmen**, Exit 0, 0 Fehler-/
+  Warnzeilen im Log. Panel über den HUD-Knopf geöffnet, Hover über `hover_node()`, Wolken über
+  `pressed.emit()`; keine synthetischen Maus-/Tastatur-Events. Sichtgeprüft: 7 der 13 Aufnahmen
+  (Ahsoka Start/Gabelung/Meister/vollendet, Anakin Gabelung, 212th Gewitterkern-Hover,
+  501st Gabelung); Kern mittig, Zweige klar getrennt, Gabelung als zwei Wolken mit Verbindungen
+  lesbar, keine Überlappung oder abgeschnittenen Texte. Gefunden und behoben: Kern-/Detailkarten-
+  Überlappung der alten Offsets (neue Offsets), Null-Zugriff beim ersten Panel-Refresh,
+  fehlender Eröffnungs-/Jagdbonus im Wurf-Einschlag, vier Paare mit identischer Schlüsselmenge.
+  Der Fensterlauf fand vor der letzten Wurf-Bonus-Änderung statt (nur Schadenslogik, danach keine
+  neue Aufnahme). Nicht geprüft: 10-Wellen-Durchlauf mit ausgespielten Bäumen, 1280×720/1920×1080,
+  Performance-Messung, Sichtung der übrigen 6 Aufnahmen.
+- **Unverändert:** `GameData`, `Combat`, `WaveManager`, Gegner-, Upgrade- und Verkaufswerte;
+  kein Speichersystem; keine Commits.
+
+## 0.6 Runde 25.12.2026 (6) – Skill-Tree 3.0 „Wolkenpfad“: Weltraum-Fenster, Wolkenbaum, alle 60 Fähigkeiten neu, Jäger-Formationen
+
+- **Skill-Tree als Fenster im Weltraum:** Ein Druck auf **SKILL TREE** (im Trupp-Panel) öffnet ein
+  schwebendes Glasfenster (1160 × 640 logisch) vor einem vollflächigen prozeduralen Weltraum-
+  Hintergrund (Sternenraum, Nebel in den Zweigfarben, Sternenstaub, Wolkenballen, Lichtteilchen).
+  Die Schlacht pausiert, Schließen per ✕/Knopf/Esc, Reset mit Bestätigung (40 Credits) und Verkauf
+  funktionieren wie bisher. `scripts/ui/skill_tree_panel.gd` wurde dafür komplett neu geschrieben
+  („Wolkenpfad“); öffentliche API, Signale und Knotennamen bleiben erhalten, neue Helfer
+  `get_visible_node_ids()`, `is_visible_node(id)`, `get_next_node_id(branch_index)`.
+- **Wolken statt Karten:** Jede Fähigkeit ist eine prozedurale Leucht-Wolke (`CloudButton`,
+  128 × 80, Puffs, Schatten, Glanzlichter, Funken, Kosten-Sterne, Zustandsring) in drei
+  Zweigspalten, versetzt angeordnet. Geschwungene, animierte Energie-Verbindungen mit fließenden
+  Funken und Pfeilspitze führen jeweils zur nächsten Wolke; die Verbindung zur nächsten Wolke
+  pulsiert, besessene Verbindungen sind kräftig, nach der Meisterwolke endet die Kette.
+- **Sichtbarkeitsregel:** Pro Zweig sieht man **nur die besessenen Wolken und genau die eine
+  nächste Wolke** (mit Kosten und Zustand). Spätere Stufen existieren im Panel nicht (kein Button,
+  kein Tooltip, kein Legendeneintrag; `node_state()` meldet `locked` und `get_node_button()` ist
+  `null`); sie erscheinen erst nach dem Freischalten der nächsten Wolke. Nach dem Zurücksetzen sind
+  wieder nur die drei Einstiegswolken sichtbar. Rechts stehen Legende bzw. Datenblatt („NÄCHSTE
+  WOLKEN“, Zustände „Nächste Wolke · zu wenig Punkte“ / „Nächste Wolke · freischaltbar“ /
+  „Freigeschaltet“ / „Vollständig ausgebaut“).
+- **Alle 60 Fähigkeiten neu (Idee, Name, Symbol, Beschreibung, Werte):** gleiche Knoten-IDs,
+  gleiche Kosten `[1, 1, 2, 3, 2]` = 9 Punkte je Zweig, 27 je Baum, 9 Punkte meistern genau einen
+  Zweig. Neue Zweig-Identitäten: **Ahsoka „Klingen der Jedi“** (Shien-Klinge, Wirbelsturm,
+  Machtband), **Anakin „Zorn eines Auserwählten“** (Klingengewalt, Zornrausch, Machtbruch),
+  **501st „Elite der Republik“** (Jägerblick, Sturmfeuer, Kommando-Netz), **212th „Donner der
+  212th“** (Sprenggeschütz, Ionensturm, Reaktor-Werkstatt). Neue Mechaniknamen: **Finisher**
+  (Letzter Schnitt, Henkershieb, Tödlicher Winkel; +25/22/25 % unter 35 % Leben), **Sog des
+  Sturms** (Wirbel-Bremse), **Kriegsrausch** (Anakin, Abschussrausch bis 5 Stapel, 4 s Verfall),
+  **Lähmender Schlag** (Machtbruch), **Schockmunition**, **Kettenaufschaltung**, **Kettenblitz**
+  sowie die reinen Stat-Meister **Machtfessel**, **Sprengladung**, **Kühlender Kern**. Alle
+  übrigen Werte wurden neu abgestimmt; `SkillTrees.CAPS`, `GameData.tower_stats()` ohne Skills,
+  Upgrade-System, Gegner- und Wellenwerte bleiben unverändert. Vollständige Tabellen, Summen und
+  Mechanikregeln: `docs/UNIT_SKILL_TREES.md` §3–§4.
+- **Hauptmenü: Schiffe fliegen nicht mehr ineinander:** In `scripts/world/space_backdrop.gd` fliegen
+  die 3 TIE-Jäger als feste Echelon-Formation (gemeinsame Bahn und Phase, 24 m seitlicher
+  Versatz, Höhenband über dem Bug des Sternenzerstörers zwischen Brücke und oberer Menüleiste)
+  und die 3 X-Flügler gegenläufig als feste Formation unter dem Venator vor dem Eisplaneten.
+  Über 150 s Menu-Zeit geprüft: TIE-Band ndc y 0,681–0,786, X-Flügler-Band −0,377 bis −0,290,
+  kleinster Paarabstand 0,122 (TIE) bzw. 0,132 (X-Flügler), kleinster Weltabstand 24,1 m; kein
+  Überlappen mit Großschiffen, Text oder Menüfläche (`test_menu_fighters_stay_separated_from_each_other_and_capital_ships`).
+- **Tests & QA:** **394/394 Tests grün** (36 Suiten, Exit 0; `tests/test_skill_trees.gd` mit 18 und
+  `tests/test_skill_master.gd` mit 8 Tests für die neue Sichtbarkeitsregel, alle 60 Fähigkeiten und
+  zwölf Meistern neu geschrieben, `tests/test_space_menu.gd` +1 Test), Headless-Smoke Exit 0.
+  Echter Fensterlauf bei 2560×1440 (nicht headless, eigene `EB_SETTINGS_PATH`-Dateien): 8 Panel-
+  Aufnahmen (Initialzustand, Hover, Fortschritt mit „zu wenig Punkte“, Capstone, Meister-Hover,
+  ausgebauter Zweig, Reset-Bestätigung, 212th-Panel) und 31 Menü-Aufnahmen (t = 0…60 s). Panel
+  geöffnet über den HUD-Knopf, Hover über `hover_node()`, Klicks über `pressed.emit()`; **keine
+  synthetischen Maus-/Tastatur-Events in Runde 3**. Exit 0, 0 Fehler-/Warnzeilen im Log.
+  Sichtgeprüft: 5 der 8 Panel-Aufnahmen (Initialzustand, Fortschritt, Meister-Hover, ausgebauter
+  Zweig, Reset-Bestätigung; 212th-Panel und Hover-Aufnahme nicht gesichtet) und 3 der 31
+  Menü-Aufnahmen (t = 0, 10, 20 s; übrige nur geometrisch geprüft). Bei der Sichtprüfung gefunden
+  und behoben: nach dem Freischalten der Meisterwolke zeigte das Datenblatt „Die nächste Wolke des
+  Zweigs ist bereits sichtbar.“ statt „Diese Wolke ist aktiv. Der Zweig ist vollendet.“ (im Test
+  abgesichert; danach nicht erneut aufgenommen). Nicht geprüft: 10-Wellen-Durchlauf mit
+  ausgespielten Bäumen, 1280×720/1920×1080, Performance-Messung.
+- **Unverändert:** `GameData`, `Combat`, `WaveManager`, Gegner-, Upgrade- und Verkaufswerte;
+  kein Speichersystem; keine Commits.
+
+## 0.5 Runde 25.12.2026 (5) – Skill-Tree 2.0: Meisterstufen und neue Holo-Konsole
+
+- **60 Fähigkeiten statt 48:** Jeder der vier Skill Trees hat jetzt drei Zweige zu je **fünf Stufen**
+  (Einstieg, Fortschritt, Spezialisierung, Capstone, **Meister**). Kosten je Stufe
+  `[1, 1, 2, 3, 2]` = **9 Punkte je Zweig**, 27 je Baum; die 9 erreichbaren Punkte meistern genau
+  einen Zweig. Die zwölf neuen Meisterknoten (`x5`, Kosten 2, setzen den Capstone voraus) und alle
+  Effektwerte stehen in `docs/UNIT_SKILL_TREES.md` §3.
+- **Neue Mechaniken mit echter Wirkung:** Gnadenstoß (Ahsoka/Anakin/501st: +25/20/25 % gegen
+  Gegner unter 35 % Leben, Nahkampf/Wurf/Projektil), Wirbel-Bremse (Ahsoka: 4. Wirbelziel und
+  15 % / 1 s Bremse auf alle Wirbelziele), Blutrausch (Anakin: +3 % je Abschuss, bis 5 Stapel,
+  4 s Verfall, multiplikativ mit Wut), Machtbruch (Anakin: jeder 4. Nahkampfangriff lähmt 0,5 s),
+  Betäubungsschuss (501st: jeder 4. Schuss betäubt 0,35 s), Kettenmarkierung (501st: markierter
+  Gegner vererbt beim Tod die Markierung 3 m / 3 s weiter), Hohlladung/Reaktorkühlung (212th:
+  Panzerbonus, Durchdringung +0,10, Schaden/Reichweite) und Kettenionisation (212th: Ionentreffer
+  springt auf 1 Gegner außerhalb der Entladung, 25 % Schaden, 20 % / 1 s Bremse). Obergrenzen in
+  `SkillTrees.CAPS` entsprechend erweitert; Basiswerte ohne Skills bleiben `GameData.tower_stats()`,
+  das Upgrade-System bleibt getrennt.
+- **Oberfläche komplett neu („Holo-Konsole“):** `scripts/ui/skill_tree_panel.gd` wurde von null neu
+  geschrieben (1180×668 logisch): prozeduraler Holo-Hintergrund mit Lichtschächten, Sternen, Raster
+  und Scanstrahl, Eckklammer-Rahmen, Kopf mit Porträt/Energie-XP-Leiste/Punkte-Rauten, drei
+  Zweigspalten mit je fünf abgeschrägten Fähigkeitskarten (Kosten-Kerne, Zustands-Icon,
+  Zustandszeile), leuchtende Verbindungen, Detailspalte mit Zustandslegende ohne Hover und
+  Datenblatt („MEISTER · STUFE 5 / 5“, Aktuell/Nach Freischaltung, Obergrenzen, Status),
+  Freischalt-Burst und Bestätigung für den 40-Credit-Reset. Öffentliche API, Signale und
+  Knotennamen bleiben erhalten; Pause, Esc, Zurücksetzen und Verkauf funktionieren wie bisher.
+- **Tests & QA:** **393/393 Tests grün** (36 Suiten, Exit 0; neu `tests/test_skill_master.gd` mit
+  8 Tests für alle Meistermechaniken, `tests/test_skill_trees.gd` mit 18 Tests an fünf Stufen
+  angepasst), Headless-Smoke Exit 0. Echter Fensterlauf bei 2560×1440 mit echten Maus-/Tastatur-
+  Events: **124 Prüfungen, 0 Fehler**, Exit 0, 0 Fehler-/Warnzeilen im Log, 17 Aufnahmen gesichtet
+  (Übersichten aller vier Türme, Meister-Tooltips, Freischalten, „★ AUSGEBAUT“-Zustand,
+  Reset-Bestätigung, drei Kampfaufnahmen). Im Kampf beobachtet: alle vier Türme feuern, Markierung,
+  Slow-Faktoren 0,85/0,80/0,65/0,51, Blutrausch bis 2 Stapel. Bei der Sichtprüfung gefunden und
+  behoben: falsche Statuszeile im Datenblatt, Lambda-Capture-Fehler des Burst-Effekts,
+  abgeschnittenes Icon bei langen Zustandszeilen, Rundung 0,3 statt 0,35 s, nicht erreichbare
+  Legende, Fokus-Warnung. Betäubungsschuss wurde im Echtzeit-Smoke nicht erfasst (deterministisch
+  getestet); kein 10-Wellen-Durchlauf, keine Prüfung bei 1280×720/1920×1080 (dokumentiert).
+- **Unverändert:** `GameData`, `Combat`, `WaveManager`, Gegner-, Upgrade- und Verkaufswerte;
+  kein Speichersystem; keine Commits.
+
+## 0.4 Runde 25.12.2026 (4) – Individuelle Skill Trees (Grundsystem; durch §0.5 auf 60 Knoten/5 Stufen erweitert)
+
+- **Eigenes Entwicklungssystem je platzierter Einheit:** Ahsoka, Anakin, Clone Trooper 501st und
+  Clone Trooper 212th besitzen je einen eigenen Skill Tree mit drei Zweigen zu je vier Stufen
+  (Einsteiger, Fortgeschritten, Spezialisierung, Capstone) und eigenen Icons, Farben und
+  Mechaniken. Der Fortschritt (Instanz-ID, Stufe, XP, Punkte, freigeschaltete Fähigkeiten,
+  Spezialisierung, Modifikatoren) hängt an der einzelnen platzierten Einheit (`TowerProgress`),
+  nicht am Einheitentyp; drei Ahsokas können drei verschiedene Builds haben. Vollständige
+  Beschreibung aller 48 Knoten, Kosten, Voraussetzungen und Effektwerte: `docs/UNIT_SKILL_TREES.md`.
+- **Erfahrung und Level:** 1 Punkt je Charakterstufe, Höchststufe 10 (9 Punkte), Schwelle 1900 XP
+  (`SkillTrees.XP_THRESHOLDS = [0, 60, 150, 280, 450, 660, 900, 1180, 1500, 1900]`). XP aus
+  tatsächlich zugefügtem Schaden (0,10 je HP, kein Überkill, Bruchreste werden übertragen),
+  Abschüssen (8 / 25 / 400 XP für Sturmtruppler / AT-ST / AT-AT) und Unterstützung (+2 je
+  Markierung, +2 je Ionentreffer); jeder Treffer und Abschuss zählt genau einmal für den
+  verursachenden Turm. Eine normale Welle 1 bringt 2873 Abschuss-XP auf alle Türme verteilt
+  (Wellenübersicht in `docs/UNIT_SKILL_TREES.md` §2.2).
+- **Fähigkeiten mit echter Wirkung:** u. a. Volltreffer-/Präzisions-/Feuerstoß-/Schwerer-Angriff-Serien,
+  Rüstungsdurchdringung, Panzer-/Boss-Boni, Wutstapel, Durchschlag, Flächenschaden, Zielmarkierung
+  mit blauem Ring und Bremse, Ionenentladung, Lähmung und Rückstoß auf dem Pfad, Ahsokas
+  Wirbelwind mit Nachbarzielen, nicht stapelnde Unterstützungsauren (7 m). Obergrenzen in
+  `SkillTrees.CAPS` (u. a. Schaden +30 %, Tempo +20 %, Wurfradius +50 %, Markierung +25 %)
+  schützen die Balance; das bestehende Upgrade-System (Stufen 1–3) bleibt getrennt und erhalten,
+  Basiswerte ohne Skills sind unverändert `GameData.tower_stats()`.
+- **Oberfläche:** Im Trupp-Panel erscheint bei ausgewählter Einheit der Knopf **SKILL TREE**
+  (bzw. „SKILL TREE · N“ bei verfügbaren Punkten) und die Zeile „Level x/10 · a / b XP ·
+  n Skillpunkte“. Das Panel (`SkillTreePanel`, 1120×640 logisch) zeigt drei Zweigspalten mit
+  Verbindungslinien, Knotenkarten mit Zuständen (gesperrt, erfüllt/zu wenig Punkte, freischaltbar,
+  freigeschaltet, vollständig ausgebaut), XP-Balken, Punkteanzeige, Detail-Tooltip mit
+  Aktuell-/Nach-Freischaltung-Werten und Obergrenzen, Bestätigung für **Skills zurücksetzen
+  (40 Credits)** sowie Schließen per Knopf/Esc. Die Schlacht pausiert bei offenem Panel.
+- **Zurücksetzen und Verkauf:** Zurücksetzen nur nach Bestätigung, kostet 40 Credits, gibt alle
+  Punkte zurück, entfernt alle Effekte (Stats, Auren, Ring, Leuchten), lässt Stufe und andere
+  Einheiten unberührt. Verkauf verwirft den Fortschritt vollständig; eine neue Einheit am selben
+  Platz startet mit neuer Instanz-ID auf Level 1. Ein Spielstand-System existiert nicht und wurde
+  nicht neu gebaut (dokumentiert).
+- **Visuelle Wirkungen:** Sockelring in Zweigfarbe (ab Capstone kräftiger), verstärktes
+  Modell-Leuchten, Volltreffer-/Sondertrefferblitze und goldene Zahlen, Markierungsring am
+  Gegner, Flächenblitze für Wirbel/Ionenentladung/schwere Angriffe – dezent, an freigeschaltete
+  Fähigkeiten gekoppelt, ohne neue Dauer-Emitter.
+- **Tests & QA:** **385/385 Tests grün** (35 Suiten, Exit 0; neu `tests/test_skill_trees.gd`
+  mit 18 Tests), Headless-Smoke Exit 0. Echter Fensterlauf bei 2560×1440 über `--script` mit
+  echten Maus-/Tastatureingaben: **306 Prüfungen, 0 Fehler**, Exit 0, 26 Aufnahmen gesichtet;
+  fünf Einheiten mit unterschiedlichen Builds gleichzeitig, echte Welle 1, natürlicher Aufstieg
+  des frischen 212th im Kampf (Level 2), Panel/Freischalten/Hover/Levelupdate, Kampfwirkungen
+  mit kontrollierten Gegnergruppen (Markierung, Ionenentladung, Lähmung/Rückstoß, Wirbelwind),
+  Reset mit Bestätigung und Verkauf/Neubau ohne Übertragung. Bei der Sichtprüfung gefunden und
+  behoben: ein mitten im Wort umbrechender Zweigname in der Panel-Kopfzeile. Kein vollständiger
+  10-Wellen-Durchlauf mit Skill Trees und keine Prüfung bei 1280×720/1920×1080 (dokumentiert).
+  Keine Spielwerte außerhalb der dokumentierten Skill-Effekte verändert.
+
+## 0. Runde 25.12.2026 (3) – Texturen, Modelle und Leistung
+
+- **Texturen sind prozedural:** Das Spiel nutzt keine Bildtexturen; „Texturen“ sind hier
+  Shader und Materialparameter.
+- **Schnee („Steppdecke“ behoben):** `shaders/hoth_snow.gdshader` neu geschrieben: weiche
+  Winddünen aus Wertrauschen statt harter `floor(wp*0.85)`-Kacheln; der Farbton kommt aus
+  Vertexfarbe (Gipfel/Flanke) plus Düne, eine feine Eiskruste aus einem organischen Rauschfeld
+  statt Blockzellen. Hardsurface-„Schnee“ und Schneewehen (`SurfaceLibrary`-Presets `snow` und
+  `snow_bank`, `HothTerrain._build_drifts`) mit ruhigerem `tint_variation` (0,10 → 0,025) und
+  wenig Frost/Schmutz.
+- **Eisstraße (Blendung und Z-Flackern behoben):** `shaders/hoth_road.gdshader` kühler und
+  dunkler (Blau-Packeis, Schnee blau statt creme), stark mattierte Rauheit (Spur 0,58, Platten
+  0,66–0,78, Schnee 0,95) und Spekularanteil 0,16 statt 0,42 bei Rauheit 0,26. In der
+  Gegenlicht-Zone bleibt die Fahrbahn dunkelblau statt weiß-cremefarben (vorher in
+  `04_road_segment`, `05_road_junction`, `07_hangar_gate`, `08_echo_base`). Die Fahrbahnkante
+  liegt auf y = 0,050 (+26 mm), die Schneewälle stecken mit der Innenkante 1 cm darunter
+  (`build_road_banks`, Profil −0,10 … 0,42) – kein Sägen-Z-Flackern am Straßenrand mehr;
+  Schneewälle kühler (`Color(0.70,0.80,0.93)` / `(0.52,0.66,0.85)`).
+- **Planetenkugel:** `shaders/space_planet.gdshader` – zusammenhängende Zonen (Meer, Fels,
+  Wolkenbänder) aus weichen Feldern der Facettennormale statt Salz-und-Pfeffer-Konfetti;
+  die von Tests geprüften Zeichenketten bleiben erhalten.
+- **Hangar-Rampe:** Warnstreifen kräftig amber (`Color(1.0,0.64,0.12)`, wenig Schmutz/Frost,
+  `self_light` 0,16) statt olivgrün; die Rampe beginnt bei x = 13,44 unter dem Straßenende
+  (kein Spalt, keine offene Kante); das Türlicht von Echo Base ist schwächer (Energie 0,55,
+  Reichweite 5,5, Attenuation 1,8) – kein blauer Schleier über der Straße.
+- **Gletschertor (schwarzes Rechteck → Eistunnel):** Die Passage in `_build_glacier_gate` ist
+  jetzt ein sich verjüngender Eistunnel mit sieben Helligkeitsstufen von hell am Mund bis
+  dunkel am Ende, Gewölbe, zwei Eisspangen und dunkler Rückwand (Vertexfarben wirken im
+  Unshaded-Material direkt als Bildschirmfarben und sind entsprechend kräftig gewählt); zwei
+  Eckblöcke brechen die obere Öffnung auf. Geprüft bei 2560×1440 und in der Nahaufnahme.
+- **Modelle:** Alle Figuren (Klone L1–L3, Schwerer L2, Ahsoka L3, Anakin L1/L3,
+  Sturmtruppler/Kommandant), Fahrzeuge (AT-ST, AT-AT im Stand und Lauf, Snowspeeder,
+  Raumschiffe) und Echo Base wurden bei 2560×1440 gesichtet und teils isoliert geprüft:
+  **keine** kaputten Glieder, Löcher oder verirrten Teile gefunden. Die „Punkte“ auf AT-AT und
+  Eiskegeln sind Schneefall-Partikel, kein Modellfehler. Beschädigt wirkten Tor, Rampe und
+  Fahrbahn (oben behoben); die Modelle selbst wurden daher nicht umgebaut.
+- **Neue Leistungsoption `enemy_anim` („Gegner-Animationen“: Voll / Reduziert (Ferne) /
+  Sparsam (Ferne)):** `Enemy.advance()` aktualisiert die Laufpose entfernter Gegner nur noch
+  jeden 2./3. Tick mit aufsummierter Delta-Zeit (gleiche Gangphase, gleiche Schritte). Näher
+  als 22 m (Reduziert) bzw. 16 m (Sparsam) an der Kamera und ohne Kamera (Tests/Headless)
+  läuft jeder Tick. Bewegung, Treffer, Zielposition und Spielwerte bleiben unverändert.
+  Headless-Mikrobenchmark (240 Gegner, 300 Ticks, Kamera fern): Voll 2924 ms / 40,6 µs je
+  Gegner-Tick (72 000 Posen), Reduziert 1928 ms / 26,8 µs (−34 %, 36 000 Posen), Sparsam
+  1414 ms / 19,6 µs (−52 %, 24 000 Posen).
+- **Neue Leistungsoption `surface_detail` („Oberflächenmuster“: Niedrig (schneller) / Hoch):**
+  `uniform float detail` in `shaders/hardsurface.gdshaderinc`; Niedrig (0) überspringt
+  Farbkacheln, Fugen, Schichtung, Abnutzung, Schmutz, Frost, Boden-Schmutz,
+  Rauheitsvariation und Funken, Farben, Schneekappen und Beleuchtung bleiben.
+  `SurfaceLibrary.detail_level` wirkt auf neue Materialien, `MaterialQuality.apply_surface_detail()`
+  auf alle vorhandenen (Meshes, Multimeshes, GPU-Partikel).
+- **Fenster-Messung (2560×1440, volle Szene mit 240 Gegnern, VSync aus, RTX 4050 Laptop):**
+  Muster Hoch/Animationen Voll 11,9 bzw. 11,5 ms Frame bei 3,3 ms GPU; Animationen Sparsam
+  10,0 bzw. 8,5 ms Frame bei 2,9 ms GPU (Muster Hoch/Niedrig), also −13 bis −28 % Frame-Zeit.
+  Oberflächenmuster Niedrig allein: 12,3 ms Frame / 3,8 ms GPU – im Rahmen der Schwankung, auf
+  dieser GPU in dieser Szene kein messbarer Gewinn (GPU nicht der Engpass). Für schwache
+  Grafikkarten ist der geringere Fragmentaufwand die Erwartung; das wurde nicht gemessen.
+- **Profile:** `high`/`ultra` = `full`/`high` (bisheriges Bild, Standard), `medium` = `reduced`/`high`,
+  `low` = `reduced`/`low`, `very_low` = `minimal`/`low`.
+- **Tests & QA:** 367/367 Tests grün (34 Suiten; neu
+  `test_performance_options_enemy_anim_and_surface_detail` plus erweiterte Optionstests),
+  Headless-Smoke Exit 0, Fenster-QA bei 2560×1440 (25 + 7 Aufnahmen, Vergleich mit vorher,
+  Nahaufnahmen von Tor, Rampe, Straßenrand, Basis). Keine Spielwerte verändert.
+
+## 0.2 Runde 25.12.2026 (2) – Oberflächen-Feinschliff: schlanker, schärfer, hochwertiger
+
+- **Ursache der „Bild“-Texte gefunden:** Kleine Beschriftungen (10–11 px, fett, mit
+  Buchstabenabstand) liefen in Segoe UI über eine `FontVariation`. Bei Zwischenauflösungen
+  (Standardfenster 1360×860 = 1,0625×) wurden diese Glyphen sichtbar weich und wirkten neben den
+  scharfen Bahnschrift-Zahlen wie eingefügte Bilder. Jetzt nutzen alle Beschriftungen in
+  Großbuchstaben, Buttons, Zahlen, Karten- und Dialogtitel die klare Bahnschrift (`UIStyle.eyebrow`,
+  `apply_button` und die HUD-Labels); Segoe UI bleibt nur für Fließtext. Kleinste Schriftgröße ist
+  11 px. Geprüft per 4×-Zoom auf echten 1360×860- und 2560×1440-Frames.
+- **Schlankeres HUD (`scripts/ui/hud.gd`):** Kommandozeile ohne einzelne Kachel-Kästen (nur Icon,
+  Beschriftung, Wert und feine Trennlinien, 26-px-Geister-Icon-Knöpfe), rechte Docks 272 statt
+  304 px breit, flachere Knöpfe und Abstände, dünnere Balken (5 px), schmalere Randleisten,
+  Rucksack-Tab 62×84 statt 70×96, Karten bleiben 132×156 (Tests), Hilfe- und Boss-Leiste sowie
+  Endbildschirm kompakter. Akzentbalken oben entfallen auf den HUD-Flächen; Rahmen 1 px, Schatten
+  deutlich weicher, Ecken kleiner abgeschrägt.
+- **Ruhigere Menüs und Dialoge:** Pausenmenü 404 px breit (vorher 440), Titel 30 px, Buttons
+  42/36/34 px hoch; Hauptmenü-Aktionspanel 340 px breit mit 56-px-Buttons; Einstellungen
+  936×776 (vorher 980×820); Handbuch 856×640 (vorher 880×664); Bestätigungsdialoge in Bahnschrift.
+- **Designsystem (`scripts/ui/ui_style.gd`):** `holo_button_box`, `hud_panel_box`, `hud_inset_box`,
+  `unit_card_box`, `backpack_tab_box`, `backpack_drawer_box`, `holo_sheet_box`, `holo_boss_box`,
+  `end_stat_box`, `dialog_box`, `sheet_box` mit dünneren Rändern, kleineren Schrägen und weicheren
+  Schatten; der „ghost“-Button ist ohne Hover wirklich transparent (nur Symbol).
+- **Tests & QA:** 366/366 Tests grün, Headless-Smoke Exit 0; Fenster-QA im echten Lauf
+  (1360×860 nativ und 2560×1440): Hauptmenü, Handbuch, Einstellungen, Bestätigungsdialog, HUD,
+  Rucksack, Hilfe, Pausenmenü, Endbildschirm. Keine Spielwerte oder Layout-Verträge verändert.
+
+## 0.1 Runde 25.12.2026 – Pause per Esc, neue Eisstraße, lebendigere Menüs und Welt
+
+- **Esc öffnet das Pausenmenü:** `Game._handle_escape()` öffnet ohne aktive Auswahl jetzt das
+  Pausenmenü (`open_pause_menu()`) statt der Einstellungen. Reihenfolge bleibt: Bauauswahl →
+  Turmauswahl → Hilfe → Pausenmenü. Das Pausenmenü bietet Weiter, Einstellungen, Hilfe & Anleitung,
+  Neue Schlacht, **Zum Hauptmenü** (`_return_to_menu`) und Spiel verlassen; Esc im Pausenmenü setzt
+  fort. Die Einstellungen bleiben direkt auf **P** und über den Pausenmenü-Knopf erreichbar.
+  HUD-Hilfetext angepasst (`scripts/ui/hud.gd`), Test `test_help_popup_and_escape_order` neu.
+- **Laternen neben der Straße entfernt:** Die Leuchtfeuer an den Pfadecken (`Beacons`), die roten
+  Eingangsleuchten (`EntryPosts`), die Leitpfosten mit Warnkappen (`GuidePosts`/`GuidePostLights`),
+  Markierungsplatten (`RoadMarkings`), losen Eisbrocken (`RoadIceChunks`) und Randfelsen (`PathRocks`)
+  sind gelöscht. Neben der Strecke ist damit alles frei für Türme.
+- **Eisstraße komplett neu gebaut:** `PathVisual` hat nur noch `IceRoad` (ein durchgehendes,
+  quergewölbtes Band vom Gletschertor bis zum Hangartor, 1,90 m breit) und zwei flache, gerundete
+  `SnowBank-1/+1` (0,13 m hoch, Außenkante 1,37 m neben der Mitte). Neues `shaders/hoth_road.gdshader`:
+  dunkles Blau-Packeis mit Plattenfugen, zwei polierten Fahrspuren, Schneekruste/Flecken, schmaler
+  Randlinie, gestrichelter Mittellinie und zwei pulsierenden Lichtbändern (`EMISSION`). Neubau der
+  Geometrie über `HothGeometry.build_ice_road` und `HothGeometry.build_road_banks`; alte Straßen- und
+  Drift-Funktionen sowie `hoth_road_drift.gdshader` sind entfernt. Gegnerpfad, Wegpunkte und
+  Platzierungsregeln sind unverändert.
+- **Hauptbildschirm lebendiger:** `SpaceBackdrop` zeigt jetzt Flak-Blitze zwischen den Schiffen
+  (Pool aus 8, `shaders/fx_flak.gdshader`) und 30 funkelnde Eiskristalle auf einer Bahn um den
+  Planeten (`IceSparkles`, MultiMesh). `MainMenu`: Titel-Schein atmet ruhig, `MenuDust` hat
+  funkelnde Sternenkreuze und ab und zu eine kleine Sternschnuppe.
+- **Spielwelt lebendiger:** `HothWorld` zeigt ein fernes Gefecht am Himmel (`SkyBattle`: sechs
+  Leuchtspuren grün/rot, fünf Flak-Blitze; im Weltraum-Menü ausgeblendet). `HothWeather` hat
+  zusätzlich niedriges Schneefegen dicht über dem Boden (`Spindrift`, folgt Schneefall- und
+  Qualitätsfaktor, aus bei Schneefall „Aus“).
+- **Tests:** 366 Tests (34 Suiten) grün, Headless-Smoke Exit 0; `tests/test_hoth_world.gd`,
+  `tests/test_space_menu.gd`, `tests/test_game_scene.gd` angepasst/ergänzt; Fenster-QA 2560×1440:
+  Hauptmenü, Gameplay mit/ohne HUD, Straßen-Nahaufnahme und -Übersicht, laufende Welle,
+  Pausenmenü per echtem Esc-Tastendruck, Rückkehr ins Hauptmenü.
+
 ## 1. Aktueller Projektzustand
 
 | Bereich | Stand |
 |---|---|
 | Engine / Technik | Godot 4.8 Stable, GDScript, Forward+, D3D12; `window/stretch`: `canvas_items` / `expand`, Basis 1280×720 |
 | Spielmodus | Einzelspieler-Tower-Defense, 4 Einheiten (je 3 Stufen), 3 Gegnertypen, 10 Originalwellen, nur Hoth/Echo Base (unverändert) |
-| Tests | 34 Suiten, **365 Tests, alle grün** (headless, Exit 0, Lauf vom 24.12.2026); vorher 34 Suiten / 362 Tests, davor 33 Suiten / 349 Tests |
+| Tests | 34 Suiten, **366 Tests, alle grün** (headless, Exit 0, Lauf vom 25.12.2026); vorher 365 Tests (24.12.), davor 362 und 349 Tests |
 | Smoke-Test | `scenes/main.tscn`, 150 Frames headless, Exit 0, 0 Fehlerzeilen im Log; bei hartem `--quit-after` ggf. ObjectDB-Warnung (6 Audio-Playbacks), siehe `docs/AUDIO_SYSTEM.md` §11 |
-| Ingame-UI | Neues HUD ohne Einstellungsrad (Einstellungen über Pausenmenü, P oder Esc), interaktiver Einsatzrucksack (Hover öffnet, Klick heftet an, 190 ms Schließverzögerung, 4 Karten 132×156, Status-Pille, „Abbrechen“/„Schließen“, Hinweiszeile), strukturiertes Trupp-Panel (Aktionsknöpfe nur bei Auswahl), neue Boss-Leiste, neues Pausenmenü inkl. „Spiel verlassen“, Sieg-/Niederlage-Overlay mit Statistiken; Designsystem mit 24 Vektor-Icons und 4 Vektorporträts (`docs/UI_UX_OVERHAUL.md` §6/§13) |
+| Ingame-UI | Schlankes HUD ohne Einstellungsrad (Esc öffnet das Pausenmenü, Einstellungen im Pausenmenü oder auf P): kastenlose Kommandozeile, 272-px-Seitendocks, 62×84-Rucksack-Tab, interaktiver Einsatzrucksack (Hover öffnet, Klick heftet an, 190 ms Schließverzögerung, 4 Karten 132×156, Status-Pille, „Abbrechen“/„Schließen“, Hinweiszeile), strukturiertes Trupp-Panel (Aktionsknöpfe nur bei Auswahl), schlanke Boss-Leiste, Pausenmenü (404 px) inkl. „Spiel verlassen“, Sieg-/Niederlage-Overlay mit Statistiken; Designsystem mit 24 Vektor-Icons und 4 Vektorporträts, durchgehend Bahnschrift für Beschriftungen/Buttons/Zahlen (`docs/UI_UX_OVERHAUL.md` §6/§13, PROJECT_STATUS §0) |
 | Fenster-QA UI | `docs/screenshots/ui_ux_overhaul_2560x1440/` – 26 PNG, 2560×1440; echter Fensterlauf mit skriptgesteuerter Maus (Warp + Viewport-Ereignisse), 0 Fehler, 49,9 s (Details `docs/UI_UX_OVERHAUL.md` §10) |
 | Fenster-QA | `docs/screenshots/settings_overhaul_2560x1440/` – 19 PNG, 2560×1440 (Hauptmenü, Kampagne, alle 8 Einstellungs-Tabs, Anzeige-Bestätigung, Vollbild, Gameplay Hoch/Niedrig/Ultra, pausierte Einstellungen, Hilfe) |
 | Fenster-QA Sound | `docs/screenshots/audio_overhaul_2560x1440/` – 7 PNG, 2560×1440 (Menü, Sound-Tab, ruhiger Start, Kampf, Boss, Sieg, Niederlage) + Master-Audio-Mitschnitt (9 Segmente, 37,0 s) im echten Fensterlauf mit WASAPI |
@@ -78,9 +399,10 @@ Vollständige Referenz mit Schlüsseln, Standardwerten, Engine-Eigenschaften, Ne
 und Einschränkungen: **`docs/GRAPHICS_AND_SETTINGS.md`**.
 
 - **Grafikprofile:** Sehr niedrig, Niedrig, Mittel, **Hoch (Standard = bisheriges Bild)**,
-  Ultra, Benutzerdefiniert. Jedes Profil setzt 12 Werte gleichzeitig (`aa`, `scaling`,
+  Ultra, Benutzerdefiniert. Jedes Profil setzt 14 Werte gleichzeitig (`aa`, `scaling`,
   `scaling_mode`, `shadows`, `ssao`, `glow`, `fog`, `texture_filter`, `particles`, `snow`,
-  `env_detail`, `decor`); manuelle Änderung schaltet automatisch auf „Benutzerdefiniert“.
+  `env_detail`, `decor`, `enemy_anim`, `surface_detail`); manuelle Änderung schaltet
+  automatisch auf „Benutzerdefiniert“.
 - **Anzeige:** Auflösung (aus tatsächlich verfügbaren Modi bis zur physischen
   Bildschirmgröße + native + Standard), Fenster/Randloses Fenster/Vollbild, V-Sync,
   FPS-Limit 0/30/60/90/120/144/165/240, „Anzeige auf Standard zurücksetzen“.

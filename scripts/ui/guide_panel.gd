@@ -6,8 +6,8 @@ extends CanvasLayer
 
 signal closed
 
-const GUIDE_WIDTH := 880.0
-const GUIDE_HEIGHT := 664.0
+const GUIDE_WIDTH := 856.0
+const GUIDE_HEIGHT := 640.0
 
 var _root: Control
 var _panel: PanelContainer
@@ -115,20 +115,20 @@ func _build() -> void:
 
 	# Kopf
 	var head_margin := MarginContainer.new()
-	head_margin.add_theme_constant_override("margin_left", 24)
-	head_margin.add_theme_constant_override("margin_right", 18)
-	head_margin.add_theme_constant_override("margin_top", 16)
-	head_margin.add_theme_constant_override("margin_bottom", 14)
+	head_margin.add_theme_constant_override("margin_left", 20)
+	head_margin.add_theme_constant_override("margin_right", 14)
+	head_margin.add_theme_constant_override("margin_top", 12)
+	head_margin.add_theme_constant_override("margin_bottom", 10)
 	outer.add_child(head_margin)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 14)
+	head.add_theme_constant_override("separation", 12)
 	head_margin.add_child(head)
 	var badge := PanelContainer.new()
-	badge.custom_minimum_size = Vector2(40, 40)
+	badge.custom_minimum_size = Vector2(36, 36)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WAVE, 12.0))
-	var badge_glyph := UIStyle.label("?", 18, UIStyle.WAVE, 700)
+	badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WAVE, 11.0))
+	var badge_glyph := UIStyle.label("?", 16, UIStyle.WAVE, 700)
 	badge_glyph.add_theme_font_override("font", UIStyle.icon_font(700))
 	badge_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	badge_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -142,7 +142,7 @@ func _build() -> void:
 	var title_row := HBoxContainer.new()
 	title_row.add_theme_constant_override("separation", 12)
 	title_col.add_child(title_row)
-	title_row.add_child(UIStyle.label("Hilfe & Anleitung", 24, UIStyle.TEXT_BRIGHT, 700, true))
+	title_row.add_child(UIStyle.label("Hilfe & Anleitung", 22, UIStyle.TEXT_BRIGHT, 700, true))
 	_context_label = UIStyle.label("", 12, UIStyle.MUTED)
 	_context_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(_context_label)
@@ -196,7 +196,7 @@ func _build() -> void:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 12)
 	foot_margin.add_child(foot)
-	var hint := UIStyle.label("Esc schließt das Handbuch", 11, UIStyle.FOOTER_TEXT)
+	var hint := UIStyle.label("Esc schließt das Handbuch", 11, UIStyle.FOOTER_TEXT, 500, true)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	foot.add_child(hint)
@@ -209,7 +209,7 @@ func _build() -> void:
 		UIStyle.padded(UIStyle.dialog_button_box("primary", true), 18, 9, 18, 9),
 		UIStyle.padded(UIStyle.dialog_button_box("primary", true), 18, 9, 18, 9),
 		UIStyle.padded(UIStyle.dialog_button_box("primary", false), 18, 9, 18, 9),
-		Color.WHITE, 13, 600, false, null, null, null, 9.0)
+		Color.WHITE, 13, 600, true, null, null, null, 9.0)
 	UIStyle.attach_motion(_close_button, 1.02, 0.98)
 	_close_button.pressed.connect(_request_close)
 	foot.add_child(_close_button)
@@ -282,7 +282,7 @@ func _fill_content(keys: Dictionary) -> void:
 		keycap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		keycap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		keycap.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.keycap_box(), 6, 2, 6, 3))
-		var key_label := UIStyle.label(GameSettings.key_label(code), 11, UIStyle.KEYCAP_TEXT, 700)
+		var key_label := UIStyle.label(GameSettings.key_label(code), 11, UIStyle.KEYCAP_TEXT, 600, true)
 		key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		key_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		keycap.add_child(key_label)
@@ -325,12 +325,12 @@ func _tower_row(type: String) -> Control:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	col.add_child(head)
-	head.add_child(UIStyle.label(str(def["name"]), 14, UIStyle.TEXT, 700))
+	head.add_child(UIStyle.label(str(def["name"]), 14, UIStyle.TEXT, 700, true))
 	var cost_chip := PanelContainer.new()
 	cost_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cost_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(UIStyle.CREDITS), 7, 1, 7, 2))
-	cost_chip.add_child(UIStyle.label("%d Credits" % int(def["cost"]), 11, UIStyle.CREDITS, 600))
+	cost_chip.add_child(UIStyle.label("%d Credits" % int(def["cost"]), 11, UIStyle.CREDITS, 500, true))
 	head.add_child(cost_chip)
 	col.add_child(UIStyle.label(str(def["desc"]), 12, UIStyle.TEXT_SOFT))
 	var stat_parts: Array[String] = ["RW %d" % int(round(float(st["range"]) / GameData.PX)), "Schaden %s" % _fmt(float(st["damage"])), "Feuerrate %s/s" % _fmt(float(st["fire_rate"]))]
@@ -355,16 +355,16 @@ func _enemy_row(enemy_name: String, tag: String, desc: String, stats: String, co
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	col.add_child(head)
-	head.add_child(UIStyle.label(enemy_name, 14, UIStyle.TEXT, 700))
+	head.add_child(UIStyle.label(enemy_name, 14, UIStyle.TEXT, 700, true))
 	var tag_color := UIStyle.WARNING if tag.begins_with("Boss") else UIStyle.CHIP_NEUTRAL_BORDER
 	var chip := PanelContainer.new()
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(tag_color), 7, 1, 7, 2))
-	chip.add_child(UIStyle.label(tag, 11, UIStyle.WARNING if tag.begins_with("Boss") else UIStyle.TEXT_SOFT, 600))
+	chip.add_child(UIStyle.label(tag, 11, UIStyle.WARNING if tag.begins_with("Boss") else UIStyle.TEXT_SOFT, 500, true))
 	head.add_child(chip)
 	col.add_child(UIStyle.label(desc, 12, UIStyle.TEXT_SOFT))
-	col.add_child(UIStyle.label(stats, 11, UIStyle.HINT_DIM))
+	col.add_child(UIStyle.label(stats, 11, UIStyle.HINT_DIM, 400, true))
 	return _margin(row, 0, 5, 0, 5)
 
 

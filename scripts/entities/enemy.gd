@@ -35,6 +35,16 @@ var variant: int = 0
 var slow_factor: float = 1.0
 var slow_time_left: float = 0.0
 
+## Zuletzt tatsächlich vom Gegner verlorene Lebenspunkte (Basis für Schadens-XP;
+## kein Überkill). Wird bei jedem take_damage() neu gesetzt.
+var last_damage_taken: float = 0.0
+## Zielmarkierung (501st-Skilltree): markierte Gegner nehmen mehr Schaden von allen Türmen.
+var mark_time_left: float = 0.0
+var mark_bonus: float = 0.0
+var _mark_ring: MeshInstance3D = null
+var _mark_ring_mat: StandardMaterial3D = null
+var _mark_ring_phase: float = 0.0
+
 var _alive: bool = false
 var _dying: bool = false
 var _death_time: float = 0.0
@@ -44,6 +54,18 @@ var _health_bar: Node3D
 var _health_fill: MeshInstance3D
 var _health_fill_width: float = 0.84
 var _visual: EnemyVisual = null
+
+## Animations-Detail (Leistungseinstellung "Gegner-Animationen"): "full" aktualisiert die
+## Laufpose in jedem Physik-Tick. "reduced"/"minimal" aktualisieren ferne Gegner nur jeden
+## 2./3. Tick und sammeln die Delta-Zeit an (gleiche Gangphase, gleiche Schritte). Näher als
+## 22/16 m an der Kamera bleibt die Animation voll. Bewegung und Spielwerte ändern sich nie.
+const ANIM_LOD_LEVELS: Array[String] = ["full", "reduced", "minimal"]
+const ANIM_LOD_PERIOD := {"reduced": 2, "minimal": 3}
+const ANIM_LOD_NEAR_DISTANCE := {"reduced": 22.0, "minimal": 16.0}
+var _anim_lod: String = "full"
+var _anim_accum: float = 0.0
+var _anim_ticks: int = 0
+var _anim_updates: int = 0
 
 
 func _ready() -> void:
@@ -97,8 +119,16 @@ func activate(health_multiplier: float = 1.0, speed_multiplier: float = 1.0) -> 
 	_dying = false
 	slow_factor = 1.0
 	slow_time_left = 0.0
+	last_damage_taken = 0.0
+	mark_time_left = 0.0
+	mark_bonus = 0.0
+	_mark_ring_phase = 0.0
+	_update_mark_ring()
 	_death_time = 0.0
 	_death_duration = 0.0
+	_anim_accum = 0.0
+	_anim_ticks = 0
+	_anim_updates = 0
 	visible = true
 	if _visual != null and _visual.has_model():
 		_visual.reset()
@@ -111,13 +141,51 @@ func deactivate() -> void:
 	_dying = false
 	slow_factor = 1.0
 	slow_time_left = 0.0
+	last_damage_taken = 0.0
+	mark_time_left = 0.0
+	mark_bonus = 0.0
+	_update_mark_ring()
 	_death_time = 0.0
 	_death_duration = 0.0
+	_anim_accum = 0.0
+	_anim_ticks = 0
 	visible = false
 	set_physics_process(false)
 	if _visual != null and _visual.has_model():
 		_visual.reset()
 
+
+## Stellt die Animations-Detailstufe ein: "full" (jeder Tick), "reduced" oder "minimal".
+func set_anim_lod(level: String) -> void:
+	_anim_lod = level if level in ANIM_LOD_LEVELS else "full"
+	_anim_accum = 0.0
+	_anim_ticks = 0
+
+
+func get_anim_lod() -> String:
+	return _anim_lod
+
+
+## Zählt, wie oft die Laufpose seit dem letzten Aktivieren wirklich aktualisiert wurde
+## (für Tests und Leistungsmessung).
+func get_anim_update_count() -> int:
+	return _anim_updates
+
+
+## Entscheidet, ob die Laufpose in diesem Tick aktualisiert wird. Ohne Kamera (Tests,
+## Headless) und bei "full" immer; ferne Gegner nur jeden 2./3. Tick.
+func _anim_should_update() -> bool:
+	if _anim_lod == "full":
+		return true
+	var vp := get_viewport()
+	var cam := vp.get_camera_3d() if vp != null else null
+	if cam == null:
+		return true
+	var near: float = float(ANIM_LOD_NEAR_DISTANCE.get(_anim_lod, 0.0))
+	if global_position.distance_squared_to(cam.global_position) <= near * near:
+		return true
+	_anim_ticks += 1
+	return (_anim_ticks % int(ANIM_LOD_PERIOD.get(_anim_lod, 1))) == 0
 
 func _enter_tree() -> void:
 	# Pool-Nutzung ändert die Gruppe "enemies": gemeinsamen Ziel-Cache verwerfen.
@@ -144,6 +212,13 @@ func advance(delta: float) -> void:
 			slow_time_left = maxf(0.0, slow_time_left - delta)
 			if slow_time_left <= 0.0:
 				slow_factor = 1.0
+		if mark_time_left > 0.0:
+			mark_time_left = maxf(0.0, mark_time_left - delta)
+			if mark_time_left <= 0.0:
+				mark_bonus = 0.0
+				_update_mark_ring()
+			else:
+				_animate_mark_ring(delta)
 		var current_speed := move_speed * factor
 		progress += current_speed * delta
 		if progress >= _path_length:
@@ -152,8 +227,12 @@ func advance(delta: float) -> void:
 			return
 		if _visual != null and _visual.has_model():
 			_visual.set_slowed(slow_time_left > 0.0 and slow_factor < 1.0)
-			_visual.advance(delta, current_speed, true)
-			_emit_footsteps()
+			if _anim_should_update():
+				_anim_accum += delta
+				_visual.advance(_anim_accum, current_speed, true)
+				_anim_accum = 0.0
+				_anim_updates += 1
+				_emit_footsteps()
 		_update_health_bar_position()
 	elif _dying:
 		_death_time += delta
@@ -226,16 +305,110 @@ func get_path_length() -> float:
 	return _path_length if _path_length > 0.0 else _get_path_length()
 
 
-func take_damage(amount: float) -> void:
+## Fügt Schaden zu (Zielmarkierung erhöht den Schaden). Gibt die tatsächlich
+## verlorenen Lebenspunkte zurück (ohne Überkill) – Grundlage für Schadens-XP.
+func take_damage(amount: float) -> float:
+	last_damage_taken = 0.0
 	if not _alive or amount <= 0.0:
-		return
+		return 0.0
+	if mark_time_left > 0.0 and mark_bonus > 0.0:
+		amount *= 1.0 + mark_bonus
+	var dealt := minf(amount, health)
 	health = maxf(0.0, health - amount)
+	last_damage_taken = dealt
 	_update_health_bar()
 	health_changed.emit(self, health, max_health)
 	if health <= 0.0:
 		_die()
 	elif _visual != null and _visual.has_model():
 		_visual.play_hit()
+	return dealt
+
+
+## Markiert den Gegner: er nimmt für die Dauer mehr Schaden von allen Türmen.
+## Mehrfaches Markieren stapelt nicht – der stärkste Bonus und die längste Dauer zählen.
+func apply_mark(bonus: float, duration: float) -> void:
+	if not _alive or duration <= 0.0 or bonus <= 0.0:
+		return
+	if mark_time_left > 0.0:
+		mark_bonus = maxf(mark_bonus, bonus)
+		mark_time_left = maxf(mark_time_left, duration)
+	else:
+		mark_bonus = bonus
+		mark_time_left = duration
+	_update_mark_ring()
+
+
+func is_marked() -> bool:
+	return _alive and mark_time_left > 0.0 and mark_bonus > 0.0
+
+
+func get_mark_bonus() -> float:
+	return mark_bonus if mark_time_left > 0.0 else 0.0
+
+
+func get_mark_time_left() -> float:
+	return mark_time_left
+
+
+## Stößt den Gegner auf dem Pfad zurück (Bosse nur halb so weit).
+## Der Fortschritt fällt nie unter den Pfadanfang.
+func push_back(distance: float) -> float:
+	if not _alive or distance <= 0.0:
+		return 0.0
+	var usable := distance * (0.5 if boss else 1.0)
+	var before := progress
+	progress = maxf(0.0, progress - usable)
+	return before - progress
+
+
+## Lähmung: kurze, sehr starke Verlangsamung (Tempo 5 %).
+func stun(duration: float) -> void:
+	if not _alive or duration <= 0.0:
+		return
+	apply_slow(0.05, duration)
+
+
+## Zeigt den Markierungsring (faul erzeugt, nur solange der Gegner markiert ist).
+func _update_mark_ring() -> void:
+	var show := is_marked()
+	if show and _mark_ring == null:
+		_ensure_mark_ring()
+	if _mark_ring != null:
+		_mark_ring.visible = show
+		if show:
+			_mark_ring_phase = 0.0
+			_animate_mark_ring(0.0)
+
+
+func _ensure_mark_ring() -> void:
+	_mark_ring = MeshInstance3D.new()
+	_mark_ring.name = "MarkRing"
+	_mark_ring.mesh = HothGeometry.build_ring_mesh(0.82, 1.0, 24, 0.0, 2)
+	_mark_ring_mat = StandardMaterial3D.new()
+	_mark_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mark_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mark_ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_mark_ring_mat.albedo_color = Color(0.35, 0.88, 1.0, 0.80)
+	_mark_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mark_ring_mat.disable_receive_shadows = true
+	_mark_ring.material_override = _mark_ring_mat
+	_mark_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var r := maxf(radius, 0.32) * 1.55
+	_mark_ring.scale = Vector3(r, 1.0, r)
+	_mark_ring.position = Vector3(0.0, 0.12, 0.0)
+	add_child(_mark_ring)
+
+
+func _animate_mark_ring(delta: float) -> void:
+	if _mark_ring == null or _mark_ring_mat == null or not _mark_ring.visible:
+		return
+	_mark_ring_phase += delta
+	var pulse := 0.5 + 0.5 * sin(_mark_ring_phase * 9.0)
+	_mark_ring_mat.albedo_color = Color(0.35, 0.88, 1.0, 0.55 + 0.35 * pulse)
+	var base := maxf(radius, 0.32) * 1.55
+	var sc := base * (1.0 + 0.06 * pulse)
+	_mark_ring.scale = Vector3(sc, 1.0, sc)
 
 
 func is_alive() -> bool:
@@ -294,6 +467,8 @@ func _die() -> void:
 	if _visual != null and _visual.has_model():
 		duration = _visual.play_death()
 	_update_health_bar()
+	if _mark_ring != null:
+		_mark_ring.visible = false
 	if duration <= 0.0:
 		deactivate()
 		died.emit(self)

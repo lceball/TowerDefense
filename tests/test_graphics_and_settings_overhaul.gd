@@ -22,6 +22,7 @@ func after_each() -> void:
 	Engine.max_fps = 0
 	GameSettings.release_actions()
 	GameSettings.apply_aniso_project_setting("8x")
+	SurfaceLibrary.detail_level = "high"
 	var cleanup := GameSettings.new()
 	cleanup.apply_sound_preview(GameSettings.defaults()["sound"])
 	_remove_test_settings()
@@ -109,6 +110,10 @@ func _changed_value(section: String, key: String) -> Variant:
 		"graphics.env_detail":
 			return "medium"
 		"graphics.decor":
+			return "low"
+		"graphics.enemy_anim":
+			return "minimal"
+		"graphics.surface_detail":
 			return "low"
 		"sound.master":
 			return 55
@@ -220,7 +225,7 @@ func test_every_option_saves_and_loads() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(keys_path))
 	var keys_next := GameSettings.defaults()
 	keys_next["keys"]["wave"] = KEY_W
-	keys_next["keys"]["upgrade"] = KEY_G
+	keys_next["keys"]["settings"] = KEY_G
 	var keys_writer := GameSettings.new()
 	keys_writer.storage_path = keys_path
 	keys_writer.apply(keys_next, true)
@@ -228,7 +233,7 @@ func test_every_option_saves_and_loads() -> void:
 	keys_reader.storage_path = keys_path
 	keys_reader.load_from_disk()
 	check_eq(keys_reader.data["keys"]["wave"], KEY_W)
-	check_eq(keys_reader.data["keys"]["upgrade"], KEY_G)
+	check_eq(keys_reader.data["keys"]["settings"], KEY_G)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(keys_path))
 
 
@@ -236,7 +241,7 @@ func test_every_option_applies_after_restart() -> void:
 	# Alle Optionen auf einmal ändern, speichern und ein neues Spiel (Neustart) starten.
 	var next := GameSettings.defaults()
 	next["graphics"]["quality"] = "custom"
-	for key in ["resolution", "display_mode", "vsync", "fps_limit", "scaling", "scaling_mode", "aa", "shadows", "ssao", "glow", "fog", "texture_filter", "aniso", "particles", "snow", "env_detail", "decor"]:
+	for key in ["resolution", "display_mode", "vsync", "fps_limit", "scaling", "scaling_mode", "aa", "shadows", "ssao", "glow", "fog", "texture_filter", "aniso", "particles", "snow", "env_detail", "decor", "enemy_anim", "surface_detail"]:
 		next["graphics"][key] = _changed_value("graphics", key)
 	for key in ["master", "music", "ambience", "weapons", "explosions", "units", "enemies", "ui", "mute", "mute_music", "mute_ambience"]:
 		next["sound"][key] = _changed_value("sound", key)
@@ -273,7 +278,12 @@ func test_every_option_applies_after_restart() -> void:
 	check_eq(g["snow"], "high")
 	check_eq(g["env_detail"], "medium")
 	check_eq(g["decor"], "low")
+	check_eq(g["enemy_anim"], "minimal")
+	check_eq(g["surface_detail"], "low")
 	_begin_battle()
+	# Leistungsoptionen nach Neustart: Muster-Detail der Materialien steht auf Niedrig.
+	check_eq(SurfaceLibrary.detail_level, "low", "Oberflächenmuster Niedrig nach Neustart aktiv")
+	check(_game.get_surface_detail_materials_updated() > 0, "Oberflächenmuster-Materialien umgestellt")
 	# Anzeige/Fenster (im Headless-Lauf ohne echten Bildschirm: Bildratenlimit und Daten).
 	check_eq(Engine.max_fps, 60, "FPS-Limit wird beim Start angewendet")
 	# Anisotropie: Projekteinstellung vor dem Szenenaufbau gesetzt (4× = Index 1).
@@ -1106,6 +1116,90 @@ func test_gameplay_defaults_and_unchanged_balance_data() -> void:
 	check_eq(_game.get_speed(), 1)
 	check_almost_eq(Engine.time_scale, 1.0, 0.0001)
 	check(not _game.is_autostart())
+
+
+func _find_hardsurface_material(node: Node) -> ShaderMaterial:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var mats: Array = [mi.material_override]
+		if mi.mesh != null:
+			for i in mi.mesh.get_surface_count():
+				mats.append(mi.mesh.surface_get_material(i))
+		for m in mats:
+			var sm := m as ShaderMaterial
+			if sm != null and sm.shader != null and sm.shader.resource_path.contains("hardsurface"):
+				return sm
+	for child in node.get_children():
+		var found := _find_hardsurface_material(child)
+		if found != null:
+			return found
+	return null
+
+
+## Leistungsoptionen: "Gegner-Animationen" drosselt nur die Laufpose ferner Gegner (Bewegung
+## bleibt gleich, nah an der Kamera volle Animation), "Oberflächenmuster" schaltet das
+## Detail des hardsurface-Shaders um; "Hoch" bleibt der bisherige Standard.
+func test_performance_options_enemy_anim_and_surface_detail() -> void:
+	var next := GameSettings.defaults()
+	next["graphics"]["quality"] = "custom"
+	next["graphics"]["enemy_anim"] = "minimal"
+	next["graphics"]["surface_detail"] = "low"
+	_game.settings.apply(next, true)
+	_begin_battle()
+	check(_game.get_surface_detail_materials_updated() > 0, "Oberflächenmuster wirken auf Szenenmaterialien")
+	var mat := _find_hardsurface_material(_game)
+	check(mat != null, "Hardsurface-Material in der Szene")
+	if mat != null:
+		check_almost_eq(float(mat.get_shader_parameter("detail")), 0.0, 0.001, "Niedrig setzt detail = 0")
+	var enemy := _game.spawn_enemy("stormtrooper", 1)
+	check_eq(enemy.get_anim_lod(), "minimal", "Neue Gegner übernehmen die Animationsstufe")
+	# Fern von der Kamera: Laufpose nur jeden 3. Tick, Bewegung bleibt exakt gleich.
+	var cam := _game.camera
+	cam.global_position = enemy.global_position + Vector3(40.0, 30.0, 40.0)
+	var start_progress := enemy.progress
+	for i in 6:
+		enemy.advance(1.0 / 60.0)
+	var far_updates := enemy.get_anim_update_count()
+	check_eq(far_updates, 2, "Sparsam: ferne Gegner aktualisieren die Pose nur jeden 3. Tick")
+	check_almost_eq(enemy.progress - start_progress, enemy.move_speed * 6.0 / 60.0, 0.001, "Bewegung bleibt unabhängig von der Animationsstufe")
+	# Nah an der Kamera: wieder jeder Tick.
+	cam.global_position = enemy.global_position + Vector3(0.0, 6.0, 6.0)
+	for i in 4:
+		enemy.advance(1.0 / 60.0)
+	check_eq(enemy.get_anim_update_count() - far_updates, 4, "Nah an der Kamera wird jeder Tick animiert")
+	# "Reduziert": jeder 2. Tick in der Ferne.
+	cam.global_position = enemy.global_position + Vector3(40.0, 30.0, 40.0)
+	enemy.set_anim_lod("reduced")
+	var before_reduced := enemy.get_anim_update_count()
+	for i in 6:
+		enemy.advance(1.0 / 60.0)
+	check_eq(enemy.get_anim_update_count() - before_reduced, 3, "Reduziert: ferne Gegner aktualisieren die Pose jeden 2. Tick")
+	# Zurück auf Hoch/Voll: Materialien und aktive Gegner werden sofort umgestellt.
+	next["graphics"]["enemy_anim"] = "full"
+	next["graphics"]["surface_detail"] = "high"
+	_game.settings.apply(next, true)
+	check_eq(enemy.get_anim_lod(), "full", "Aktive Gegner werden sofort umgestellt")
+	if mat != null:
+		check_almost_eq(float(mat.get_shader_parameter("detail")), 1.0, 0.001, "Hoch stellt das volle Muster wieder her")
+	var before_full := enemy.get_anim_update_count()
+	for i in 4:
+		enemy.advance(1.0 / 60.0)
+	check_eq(enemy.get_anim_update_count() - before_full, 4, "Voll animiert jeden Tick")
+	# Profile: Hoch = bisheriges Bild, niedrige Profile sparen.
+	check_eq(GameSettings.quality_preset("high")["enemy_anim"], "full")
+	check_eq(GameSettings.quality_preset("high")["surface_detail"], "high")
+	check_eq(GameSettings.quality_preset("medium")["surface_detail"], "high")
+	check_eq(GameSettings.quality_preset("very_low")["enemy_anim"], "minimal")
+	check_eq(GameSettings.quality_preset("low")["surface_detail"], "low")
+	check_eq(GameSettings.preset_matches(GameSettings.defaults()["graphics"]), "high", "Standard bleibt Profil Hoch")
+	# Ungültige Werte werden auf die sicheren Standardwerte bereinigt.
+	var broken := GameSettings.defaults()
+	broken["graphics"]["enemy_anim"] = "lod"
+	broken["graphics"]["surface_detail"] = "ultra"
+	var clean := GameSettings.sanitize(broken)
+	check_eq(clean["graphics"]["quality"], "high", "Ungültige Leistungswerte setzen das Profil zurück")
+	check_eq(clean["graphics"]["enemy_anim"], "full")
+	check_eq(clean["graphics"]["surface_detail"], "high")
 
 
 func test_unused_effects_are_not_offered_as_options() -> void:

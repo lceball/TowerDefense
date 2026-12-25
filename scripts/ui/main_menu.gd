@@ -47,6 +47,16 @@ var _button_content: Dictionary = {}
 var _slide_tweens: Dictionary = {}
 var _closing: bool = false
 var _tween: Tween = null
+var _anim_time: float = 0.0
+
+
+func _process(delta: float) -> void:
+	if not _root.visible:
+		return
+	_anim_time += delta
+	# Weicher Lichtschein hinter dem Titel atmet ruhig vor sich hin.
+	if _title_glow != null:
+		_title_glow.modulate = Color(1.0, 1.0, 1.0, 0.78 + 0.22 * sin(_anim_time * 0.85))
 
 
 func _ready() -> void:
@@ -278,7 +288,7 @@ func _build() -> void:
 	tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tick.add_theme_stylebox_override("panel", UIStyle.flat_box(UIStyle.ACCENT, 2.0))
 	top_row.add_child(tick)
-	top_row.add_child(UIStyle.label(TOP_LEFT_TEXT, 11, UIStyle.MENU_TOP_TEXT, 600, false, true, 1.7))
+	top_row.add_child(UIStyle.label(TOP_LEFT_TEXT, 11, UIStyle.MENU_TOP_TEXT, 600, true, true, 1.6))
 	var top_spacer := Control.new()
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -286,14 +296,14 @@ func _build() -> void:
 	var sector_chip := PanelContainer.new()
 	sector_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sector_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sector_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(UIStyle.ACCENT), 8, 2, 8, 3))
-	sector_chip.add_child(UIStyle.label(SECTOR_TEXT, 9, UIStyle.ACCENT.lightened(0.25), 700, false, true, 0.9))
+	sector_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(UIStyle.ACCENT), 8, 1, 8, 2))
+	sector_chip.add_child(UIStyle.label(SECTOR_TEXT, 11, UIStyle.ACCENT.lightened(0.25), 600, true, true, 0.8))
 	top_row.add_child(sector_chip)
 	var ver_spacer := Control.new()
 	ver_spacer.custom_minimum_size = Vector2(4, 0)
 	ver_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.add_child(ver_spacer)
-	top_row.add_child(UIStyle.label(VERSION_TEXT, 11, UIStyle.MENU_VERSION_TEXT, 600, false, true, 0.9))
+	top_row.add_child(UIStyle.label(VERSION_TEXT, 11, UIStyle.MENU_VERSION_TEXT, 500, true, true, 1.0))
 
 	# Inhalt: Marke links, Kommandozentrale rechts, vertikal zentriert.
 	_content_margin = MarginContainer.new()
@@ -331,7 +341,7 @@ func _build() -> void:
 	kicker_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	kicker_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_kicker.add_child(kicker_line)
-	_kicker.add_child(UIStyle.label(KICKER_TEXT, 11, UIStyle.EYEBROW, 700, false, true, 2.2))
+	_kicker.add_child(UIStyle.label(KICKER_TEXT, 11, UIStyle.EYEBROW, 700, true, true, 2.2))
 
 	# Titelblock: STAR über FIGHT, exakt über die Schriftmetrik ausgerichtet.
 	_title_block = Control.new()
@@ -369,8 +379,8 @@ func _build() -> void:
 		var chip := PanelContainer.new()
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var chip_color: Color = chip_entry[1]
-		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(chip_color), 10, 3, 10, 4))
-		chip.add_child(UIStyle.label(str(chip_entry[0]), 10, chip_color.lightened(0.25), 700, false, false, 0.9))
+		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(chip_color), 9, 2, 9, 3))
+		chip.add_child(UIStyle.label(str(chip_entry[0]), 11, chip_color.lightened(0.25), 600, true, false, 0.9))
 		chips.add_child(chip)
 
 	var lead_margin := MarginContainer.new()
@@ -398,30 +408,30 @@ func _build() -> void:
 	_actions_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_actions_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var panel_box := UIStyle.make_box(
-		Color(13.0 / 255.0, 24.0 / 255.0, 40.0 / 255.0, 0.60),
-		Color(7.0 / 255.0, 14.0 / 255.0, 25.0 / 255.0, 0.72),
-		Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.26), 20.0)
-	panel_box.shadow_color = Color(0.0, 0.0, 0.0, 0.46)
-	panel_box.shadow_size = 28.0
-	panel_box.shadow_offset = Vector2(0.0, 12.0)
-	panel_box.highlight_color = Color(1.0, 1.0, 1.0, 0.07)
-	panel_box.accent_top_color = Color(UIStyle.FOCUS_RING.r, UIStyle.FOCUS_RING.g, UIStyle.FOCUS_RING.b, 0.45)
-	panel_box.accent_top_width = 2.0
-	_actions_panel.add_theme_stylebox_override("panel", UIStyle.padded(panel_box, 14, 14, 14, 14))
+		Color(13.0 / 255.0, 24.0 / 255.0, 40.0 / 255.0, 0.56),
+		Color(7.0 / 255.0, 14.0 / 255.0, 25.0 / 255.0, 0.68),
+		Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.24), 16.0)
+	panel_box.shadow_color = Color(0.0, 0.0, 0.0, 0.40)
+	panel_box.shadow_size = 18.0
+	panel_box.shadow_offset = Vector2(0.0, 8.0)
+	panel_box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
+	panel_box.accent_top_color = Color(UIStyle.FOCUS_RING.r, UIStyle.FOCUS_RING.g, UIStyle.FOCUS_RING.b, 0.40)
+	panel_box.accent_top_width = 1.5
+	_actions_panel.add_theme_stylebox_override("panel", UIStyle.padded(panel_box, 12, 12, 12, 12))
 	_content_row.add_child(_actions_panel)
 	var panel_col := VBoxContainer.new()
-	panel_col.add_theme_constant_override("separation", 10)
+	panel_col.add_theme_constant_override("separation", 8)
 	panel_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_actions_panel.add_child(panel_col)
 	var panel_head := HBoxContainer.new()
 	panel_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel_col.add_child(panel_head)
-	panel_head.add_child(UIStyle.label(PANEL_HEADER_TEXT, 10, UIStyle.EYEBROW, 700, false, true, 1.8))
+	panel_head.add_child(UIStyle.label(PANEL_HEADER_TEXT, 11, UIStyle.EYEBROW, 700, true, true, 1.6))
 	var head_spacer := Control.new()
 	head_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel_head.add_child(head_spacer)
-	panel_head.add_child(UIStyle.label(PANEL_STATUS_TEXT, 10, UIStyle.SUCCESS, 700, false, true, 1.1))
+	panel_head.add_child(UIStyle.label(PANEL_STATUS_TEXT, 11, UIStyle.SUCCESS, 600, true, true, 1.0))
 	var divider := ColorRect.new()
 	divider.color = UIStyle.SECTION_RULE
 	divider.custom_minimum_size = Vector2(0, 1)
@@ -469,17 +479,17 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 	var primary := kind == "primary"
 	var disabled := kind == "disabled"
 	var quiet := kind == "quiet"
-	var top_pad := 9.0 if quiet else 12.0
+	var top_pad := 8.0 if quiet else 10.0
 	var button := Button.new()
 	button.name = "Button_" + id
 	button.focus_mode = Control.FOCUS_ALL
-	button.custom_minimum_size = Vector2(0, 38 if quiet else 62)
+	button.custom_minimum_size = Vector2(0, 34 if quiet else 56)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_contents = true
 	button.disabled = disabled
-	var normal := UIStyle.padded(UIStyle.menu_button_box(primary, false, disabled, quiet), 14, top_pad, 15, top_pad)
-	var hover := UIStyle.padded(UIStyle.menu_button_box(primary, true, false, quiet), 14, top_pad, 15, top_pad)
-	var disabled_box := UIStyle.padded(UIStyle.menu_button_box(primary, false, true, quiet), 14, top_pad, 15, top_pad)
+	var normal := UIStyle.padded(UIStyle.menu_button_box(primary, false, disabled, quiet), 12, top_pad, 13, top_pad)
+	var hover := UIStyle.padded(UIStyle.menu_button_box(primary, true, false, quiet), 12, top_pad, 13, top_pad)
+	var disabled_box := UIStyle.padded(UIStyle.menu_button_box(primary, false, true, quiet), 12, top_pad, 13, top_pad)
 	var title_color := UIStyle.TEXT
 	var sub_color := UIStyle.PRIMARY_TEXT_SUB if primary else UIStyle.MUTED
 	if disabled:
@@ -487,21 +497,21 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 		sub_color = UIStyle.MENU_DISABLED_SUB
 	elif quiet:
 		title_color = UIStyle.QUIET_TEXT
-	UIStyle.apply_button(button, normal, hover, hover, disabled_box, title_color, 16, 600, false, null, null, UIStyle.MENU_DISABLED_TEXT, 12.0)
+	UIStyle.apply_button(button, normal, hover, hover, disabled_box, title_color, 15, 600, true, null, null, UIStyle.MENU_DISABLED_TEXT, 12.0)
 	if not disabled:
 		UIStyle.attach_motion(button, 0.985, 0.97)
 	_actions.add_child(button)
 
 	var content := MarginContainer.new()
 	content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	content.add_theme_constant_override("margin_left", 14)
-	content.add_theme_constant_override("margin_right", 15)
+	content.add_theme_constant_override("margin_left", 12)
+	content.add_theme_constant_override("margin_right", 13)
 	content.add_theme_constant_override("margin_top", int(top_pad))
 	content.add_theme_constant_override("margin_bottom", int(top_pad))
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(content)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 11)
 	row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(row)
@@ -511,14 +521,14 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 	if primary:
 		glyph_color = Color(1.0, 1.0, 1.0, 0.95)
 	var icon_holder := PanelContainer.new()
-	icon_holder.custom_minimum_size = Vector2(30, 30)
+	icon_holder.custom_minimum_size = Vector2(26, 26)
 	icon_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if primary:
-		icon_holder.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(Color.WHITE, 9.0))
+		icon_holder.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(Color.WHITE, 7.0))
 	else:
-		icon_holder.add_theme_stylebox_override("panel", UIStyle.flat_box(Color(1.0, 1.0, 1.0, 0.035), 9.0, Color(1.0, 1.0, 1.0, 0.08), 1.0))
-	var glyph_label := UIStyle.label(glyph, 13, glyph_color, 600)
+		icon_holder.add_theme_stylebox_override("panel", UIStyle.flat_box(Color(1.0, 1.0, 1.0, 0.03), 7.0, Color(1.0, 1.0, 1.0, 0.07), 1.0))
+	var glyph_label := UIStyle.label(glyph, 12, glyph_color, 600)
 	glyph_label.add_theme_font_override("font", UIStyle.icon_font(600))
 	glyph_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	glyph_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -532,16 +542,16 @@ func _add_action_button(id: String, label_text: String, sub_text: String, kind: 
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(col)
 
-	var title_size := 14 if quiet else 16
+	var title_size := 13 if quiet else 15
 	var title_weight := 500 if (quiet or disabled) else 600
-	var title_label := UIStyle.label(label_text, title_size, title_color, title_weight, false, false, 0.16 if not quiet else 0.0)
+	var title_label := UIStyle.label(label_text, title_size, title_color, title_weight, true)
 	col.add_child(title_label)
 	if not sub_text.is_empty():
 		col.add_child(UIStyle.label(sub_text, 12, sub_color))
 
 	# Dezenter Pfeil rechts bei aktiven Buttons.
 	if not disabled and not quiet:
-		var chevron := UIStyle.label("›", 20, UIStyle.MUTED if not primary else Color(1.0, 1.0, 1.0, 0.85), 500, true)
+		var chevron := UIStyle.label("›", 18, UIStyle.MUTED if not primary else Color(1.0, 1.0, 1.0, 0.85), 500, true)
 		chevron.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(chevron)
 
@@ -642,8 +652,8 @@ func _apply_layout() -> void:
 	_lead_row.visible = not (small_height or compact_width)
 	_foot_right.visible = not compact_width
 	_content_row.add_theme_constant_override("separation", 24 if (small_height or compact_width) else 48)
-	_actions.add_theme_constant_override("separation", 7 if small_height else 9)
-	_actions_panel.custom_minimum_size = Vector2(300.0 if compact_width else 356.0, 0.0)
+	_actions.add_theme_constant_override("separation", 6 if small_height else 8)
+	_actions_panel.custom_minimum_size = Vector2(292.0 if compact_width else 340.0, 0.0)
 
 
 func _finish_close() -> void:
@@ -654,11 +664,17 @@ func _finish_close() -> void:
 
 # --- Deko-Ebenen ----------------------------------------------------------------
 
-## Schwebende Lichtpartikel (Staub und Glut) über dem Weltraum, langsam treibend.
+## Schwebende Lichtpartikel (Staub und Glut), funkelnde Sternenkreuze und ab und zu
+## eine kleine Sternschnuppe über dem Weltraum. Alles langsam treibend und dezent.
 class MenuDust extends Control:
 	const COUNT := 56
+	const SPARKLE_COUNT := 16
 
 	var _motes: Array[Dictionary] = []
+	var _sparkles: Array[Dictionary] = []
+	var _shoot: Dictionary = {"active": false, "pos": Vector2.ZERO, "vel": Vector2.ZERO, "life": 0.0, "duration": 0.7, "length": 0.16}
+	var _shoot_timer: float = 1.8
+	var _rng := RandomNumberGenerator.new()
 	var _time: float = 0.0
 
 	func _init() -> void:
@@ -677,6 +693,16 @@ class MenuDust extends Control:
 				"warm": rng.randf() > 0.76,
 				"bright": rng.randf_range(0.035, 0.075) if bokeh else rng.randf_range(0.22, 0.7),
 			})
+		_rng.seed = 5150731
+		for i in SPARKLE_COUNT:
+			_sparkles.append({
+				"pos": Vector2(rng.randf_range(0.04, 0.96), rng.randf_range(0.05, 0.9)),
+				"size": rng.randf_range(4.0, 9.0),
+				"phase": rng.randf_range(0.0, TAU),
+				"speed": rng.randf_range(0.7, 1.9),
+				"drift": rng.randf_range(-0.004, 0.004),
+				"warm": rng.randf() > 0.68,
+			})
 
 	func _process(delta: float) -> void:
 		if not is_visible_in_tree() or size.x <= 0.0:
@@ -687,6 +713,31 @@ class MenuDust extends Control:
 			pos.x = fposmod(pos.x, 1.04) - 0.02
 			pos.y = fposmod(pos.y, 1.04) - 0.02
 			m["pos"] = pos
+		for s in _sparkles:
+			var sp: Vector2 = s["pos"]
+			sp.y -= 0.004 * delta
+			sp.x += float(s["drift"]) * delta
+			if sp.y < -0.02:
+				sp = Vector2(_rng.randf_range(0.04, 0.96), 1.02)
+			s["pos"] = sp
+		# Ab und zu eine kleine Sternschnuppe quer über den Weltraum.
+		if _shoot["active"]:
+			var life: float = float(_shoot["life"]) + delta
+			_shoot["life"] = life
+			if life >= float(_shoot["duration"]):
+				_shoot["active"] = false
+			else:
+				_shoot["pos"] = (_shoot["pos"] as Vector2) + (_shoot["vel"] as Vector2) * delta
+		else:
+			_shoot_timer -= delta
+			if _shoot_timer <= 0.0:
+				_shoot_timer = _rng.randf_range(3.2, 6.5)
+				_shoot["active"] = true
+				_shoot["life"] = 0.0
+				_shoot["duration"] = _rng.randf_range(0.55, 0.85)
+				_shoot["pos"] = Vector2(_rng.randf_range(0.10, 0.68), _rng.randf_range(0.06, 0.34))
+				_shoot["vel"] = Vector2(_rng.randf_range(0.55, 0.80), _rng.randf_range(0.26, 0.42))
+				_shoot["length"] = _rng.randf_range(0.10, 0.17)
 		queue_redraw()
 
 	func _draw() -> void:
@@ -696,6 +747,28 @@ class MenuDust extends Control:
 			var col := Color(1.0, 0.86, 0.62) if bool(m["warm"]) else Color(0.70, 0.86, 1.0)
 			col.a = float(m["bright"]) * tw
 			draw_circle(pos * size, float(m["radius"]), col)
+		if bool(_shoot["active"]):
+			var k := clampf(float(_shoot["life"]) / maxf(float(_shoot["duration"]), 0.001), 0.0, 1.0)
+			var fade := sin(k * PI)
+			var head: Vector2 = (_shoot["pos"] as Vector2) * size
+			var dir: Vector2 = (_shoot["vel"] as Vector2).normalized()
+			var tail_len: float = float(_shoot["length"]) * minf(size.x, size.y * 1.6)
+			var tail := head - dir * tail_len
+			for seg in 3:
+				var a0 := float(seg) / 3.0
+				var a1 := float(seg + 1) / 3.0
+				var seg_col := Color(0.86, 0.94, 1.0, fade * 0.75 * (1.0 - a0))
+				draw_line(head.lerp(tail, a0), head.lerp(tail, a1), seg_col, 2.6 - 1.6 * a0, true)
+			draw_circle(head, 2.4, Color(1.0, 1.0, 1.0, fade * 0.9))
+		for s in _sparkles:
+			var sp: Vector2 = (s["pos"] as Vector2) * size
+			var tw2 := 0.35 + 0.65 * pow(0.5 + 0.5 * sin(_time * float(s["speed"]) + float(s["phase"])), 2.0)
+			var scol := Color(1.0, 0.90, 0.72) if bool(s["warm"]) else Color(0.74, 0.90, 1.0)
+			scol.a = tw2 * 0.55
+			var arm: float = float(s["size"]) * (0.6 + 0.4 * tw2)
+			draw_line(sp - Vector2(arm, 0.0), sp + Vector2(arm, 0.0), scol, 1.1, true)
+			draw_line(sp - Vector2(0.0, arm), sp + Vector2(0.0, arm), scol, 1.1, true)
+			draw_circle(sp, 1.3, Color(scol.r, scol.g, scol.b, tw2 * 0.85))
 
 
 ## Dezente Eckklammern als Bilderrahmen um das Menü.

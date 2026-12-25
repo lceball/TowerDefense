@@ -378,11 +378,12 @@ func test_hud_states_and_feedback_remain_clear() -> void:
 	check_eq(hud._wave_state_label.text, "Abgeschlossen")
 	# Deaktivierte Turmknöpfe sind klar abgeschwächt, aktive voll sichtbar.
 	hud.show_tower_idle()
-	check_almost_eq(hud.get_upgrade_button().modulate.a, 0.45)
+	check(not hud._tower_buttons_box.visible, "Leerzustand zeigt keine toten Knöpfe")
 	check(hud._tower_hint.visible)
-	hud.show_tower_info("[b]Klon-Soldat[/b]", "Upgrade (70)", true, "Verkaufen (+36)", true)
+	hud.show_tower_info("[b]Klon-Soldat[/b]", "Verkaufen (+36)", true)
 	check(not hud._tower_hint.visible)
-	check_almost_eq(hud.get_upgrade_button().modulate.a, 1.0)
+	check(hud._tower_buttons_box.visible)
+	check_almost_eq(hud.get_sell_button().modulate.a, 1.0)
 	# Autostart- und Tempo-Zustände.
 	hud.set_speed(4)
 	check_eq(hud.get_speed(), 4)

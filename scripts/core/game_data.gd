@@ -33,15 +33,7 @@ const WAVE_START_BONUS_PER_WAVE := 2
 const WAVE_CLEAR_BONUS := 25
 const WAVE_CLEAR_BONUS_PER_WAVE := 5
 
-# --- Upgrades (maximal 3 Stufen) --------------------------------------------
-const MAX_LEVEL := 3
-const UPGRADE_DAMAGE_MULT := 1.5
-const UPGRADE_FIRE_RATE_MULT := 1.15
-const UPGRADE_RANGE_BONUS_PX := 14.0
-const UPGRADE_SPLASH_MULT := 1.15
-const UPGRADE_SLOW_BONUS := 0.06
-const UPGRADE_SLOW_DURATION_BONUS := 0.3
-const UPGRADE_ION_BONUS_MULT := 1.5
+# --- Basiswerte (keine Ausbau-Stufen mehr; Wachstum nur über den Skill Tree) ---
 const ION_BASE_BONUS := 2.0
 
 # --- Freie Platzierung (alte Weltpixel und Godot-Meter) ----------------------
@@ -65,9 +57,9 @@ const PATH_TILES: Array[Vector2i] = [
 	Vector2i(15, 2), Vector2i(19, 2), Vector2i(19, 13), Vector2i(23, 13),
 ]
 
-# --- Türme: zwei Klonkrieger (Blaster) und zwei Jedi (Nahkampf, später Wurf) --
-# kind "melee": Nahkampf mit Lichtschwert; ab Stufe throw_level wirft der Jedi die
-# Klinge auf bis zu throw_range mit Flächenschaden throw_splash.
+# --- Türme: zwei Klonkrieger (Blaster) und zwei Jedi (Nahkampf, Wurf per Skill) -
+# kind "melee": Nahkampf mit Lichtschwert; den Lichtschwertwurf (bis throw_range mit
+# Flächenschaden throw_splash) schaltet der Skill Tree frei (Modifikator unlock_throw).
 const TOWER_ORDER: Array[String] = ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]
 const TOWERS := {
 	"clone_trooper": {
@@ -79,10 +71,6 @@ const TOWERS := {
 		"projectile_speed": 440.0,
 		"color": "#3b8cff",
 		"desc": "Schnell, günstig, stark gegen Sturmtruppler.",
-		"upgrades": [
-			{"name": "Doppelschütze", "cost": 70},
-			{"name": "Veteranen-Trupp", "cost": 120},
-		],
 	},
 	"clone_heavy": {
 		"name": "Klon-Schwerer",
@@ -95,10 +83,6 @@ const TOWERS := {
 		"slow_duration": 2.0,
 		"color": "#ff9a2e",
 		"desc": "Ionenblaster bremst, stark gegen Fahrzeuge.",
-		"upgrades": [
-			{"name": "Ionenwerfer", "cost": 110},
-			{"name": "Schwerer Ionenblaster", "cost": 180},
-		],
 	},
 	"ahsoka": {
 		"name": "Ahsoka Tano",
@@ -108,16 +92,11 @@ const TOWERS := {
 		"damage": 26.0,
 		"fire_rate": 1.7,
 		"projectile_speed": 300.0,
-		"throw_level": 2,
 		"throw_range": 165.0,
 		"throw_splash": 42.0,
 		"armor_pierce": 0.6,
 		"color": "#4fe3c1",
-		"desc": "Nahkampf mit zwei Lichtschwertern. Ab Stufe 2 Wurf.",
-		"upgrades": [
-			{"name": "Lichtschwertwurf", "cost": 140},
-			{"name": "Meisterin der Klingen", "cost": 230},
-		],
+		"desc": "Nahkampf mit zwei Lichtschwertern. Lichtschwertwurf per Skill Tree.",
 	},
 	"anakin": {
 		"name": "Anakin Skywalker",
@@ -127,16 +106,11 @@ const TOWERS := {
 		"damage": 34.0,
 		"fire_rate": 1.25,
 		"projectile_speed": 310.0,
-		"throw_level": 2,
 		"throw_range": 175.0,
 		"throw_splash": 48.0,
 		"armor_pierce": 0.6,
 		"color": "#4f8cff",
-		"desc": "Nahkampf mit blauem Lichtschwert. Ab Stufe 2 Wurf.",
-		"upgrades": [
-			{"name": "Lichtschwertwurf", "cost": 160},
-			{"name": "Auserwählter", "cost": 250},
-		],
+		"desc": "Nahkampf mit blauem Lichtschwert. Lichtschwertwurf per Skill Tree.",
 	},
 }
 
@@ -352,36 +326,25 @@ static func enemy_color(type: String) -> Color:
 	return Color(str(def.get("color", "#ffffff")))
 
 
-# --- Turmwerte und Upgrades ---------------------------------------------------
+# --- Turmwerte (Basisausführung; Wachstum nur über den Skill Tree) -----------
 
-## Anzahl möglicher Upgrades (Stufen 2 und 3), im Original höchstens MAX_LEVEL - 1.
-static func tower_max_upgrades(type: String) -> int:
-	if not TOWERS.has(type):
-		return 0
-	var upgrades: Array = TOWERS[type]["upgrades"]
-	return mini(MAX_LEVEL - 1, upgrades.size())
-
-
-static func max_level_for(type: String) -> int:
-	return 1 + tower_max_upgrades(type)
-
-
-## Werte für Stufe 1..3 in Godot-Einheiten (Meter, Meter pro Sekunde, Sekunden).
-## Schlüssel: level, range, damage, fire_rate, projectile_speed, min_range,
-## splash, slow, slow_duration, ion_bonus, weapon_kind, melee, melee_range,
-## sabre_throw, armor_pierce.
+## Werte der Basisausführung in Godot-Einheiten (Meter, Meter pro Sekunde, Sekunden).
+## Es gibt keine Ausbaustufen außerhalb des Skill Trees mehr: jeder Turm startet mit
+## diesen Werten, Lichtschwertwurf und Schockwelle kommen ausschließlich aus Skills.
+## Schlüssel: level, range, throw_range, throw_splash, damage, fire_rate,
+## projectile_speed, min_range, splash, slow, slow_duration, ion_bonus, weapon_kind,
+## melee, melee_range, sabre_throw, armor_pierce.
 ## weapon_kind: "blaster" (Klon-Soldat), "ion" (Klon-Schwerer), "melee" (Jedi ohne
 ## Wurf) oder "sabre" (Jedi mit Lichtschwertwurf).
-static func tower_stats(type: String, level: int = 1) -> Dictionary:
+static func tower_stats(type: String, _level: int = 1) -> Dictionary:
 	if not TOWERS.has(type):
 		return {}
 	var base: Dictionary = TOWERS[type]
-	var k := clampi(level - 1, 0, tower_max_upgrades(type))
 	var stats := {
-		"level": k + 1,
-		"range": px(float(base["range"]) + UPGRADE_RANGE_BONUS_PX * k),
-		"damage": float(base["damage"]) * pow(UPGRADE_DAMAGE_MULT, k),
-		"fire_rate": float(base["fire_rate"]) * pow(UPGRADE_FIRE_RATE_MULT, k),
+		"level": 1,
+		"range": px(float(base["range"])),
+		"damage": float(base["damage"]),
+		"fire_rate": float(base["fire_rate"]),
 		"projectile_speed": px(float(base["projectile_speed"])),
 		"min_range": px(float(base.get("min_range", 0.0))),
 		"splash": 0.0,
@@ -395,43 +358,25 @@ static func tower_stats(type: String, level: int = 1) -> Dictionary:
 		"armor_pierce": 0.0,
 	}
 	if base.has("splash"):
-		stats["splash"] = px(float(base["splash"]) * pow(UPGRADE_SPLASH_MULT, k))
+		stats["splash"] = px(float(base["splash"]))
 	if base.has("slow"):
-		stats["slow"] = maxf(0.15, float(base["slow"]) - UPGRADE_SLOW_BONUS * k)
-		stats["slow_duration"] = float(base["slow_duration"]) + UPGRADE_SLOW_DURATION_BONUS * k
-		stats["ion_bonus"] = ION_BASE_BONUS * pow(UPGRADE_ION_BONUS_MULT, k)
+		stats["slow"] = float(base["slow"])
+		stats["slow_duration"] = float(base["slow_duration"])
+		stats["ion_bonus"] = ION_BASE_BONUS
 		stats["weapon_kind"] = "ion"
 	if str(base.get("kind", "")) == "melee":
 		var melee_range := px(float(base["range"]))
-		var unlock := int(base.get("throw_level", 2))
 		stats["melee"] = true
 		stats["melee_range"] = melee_range
 		stats["armor_pierce"] = float(base.get("armor_pierce", 0.0))
 		stats["min_range"] = melee_range
 		stats["splash"] = 0.0
 		stats["weapon_kind"] = "melee"
-		if k + 1 >= unlock:
-			stats["sabre_throw"] = true
-			stats["weapon_kind"] = "sabre"
-			stats["range"] = px(float(base.get("throw_range", base["range"])))
-			stats["splash"] = px(float(base.get("throw_splash", 0.0)) * pow(UPGRADE_SPLASH_MULT, k - (unlock - 1)))
-		else:
-			stats["range"] = melee_range
+		stats["range"] = melee_range
+		# Wurfweite/-radius für den Skill "Lichtschwertwurf" (Jedi bleiben bis dahin im Nahkampf).
+		stats["throw_range"] = px(float(base.get("throw_range", base["range"])))
+		stats["throw_splash"] = px(float(base.get("throw_splash", 0.0)))
 	return stats
-
-
-## Nächstes Upgrade für die aktuelle Stufe (1-basiert). Leer bei Maximalstufe.
-## Rückgabe: name, cost, next_level. Wie im Original sind höchstens MAX_LEVEL - 1
-## Upgrades kaufbar; der dritte Name in der alten config.js bleibt unerreichbar.
-static func upgrade_info(type: String, current_level: int) -> Dictionary:
-	if not TOWERS.has(type):
-		return {}
-	var owned := current_level - 1
-	if owned < 0 or owned >= tower_max_upgrades(type):
-		return {}
-	var upgrades: Array = TOWERS[type]["upgrades"]
-	var entry: Dictionary = upgrades[owned]
-	return {"name": entry["name"], "cost": int(entry["cost"]), "next_level": owned + 2}
 
 
 ## Verkaufserlös: 60 % der ausgegebenen Credits, abgerundet (Original: SELL_RATIO).
@@ -514,15 +459,6 @@ const REWARD_TEXT_DURATION := 0.9
 static func hit_damage(base_damage: float, armor: float, ion_bonus: float = 0.0) -> float:
 	var raw := base_damage * (ion_bonus if ion_bonus > 0.0 else 1.0)
 	return damage_after_armor(raw, armor)
-
-
-## Anzahl Blastergeschosse je Schuss: 1 / 2 / 3 auf Stufe 1 / 2 / 3 (Original: fireTower).
-static func blaster_shot_count(level: int) -> int:
-	if level >= 3:
-		return 3
-	if level == 2:
-		return 2
-	return 1
 
 
 ## Explosion beim Tod eines Gegners (Original: boom-Effekt in damageEnemy).

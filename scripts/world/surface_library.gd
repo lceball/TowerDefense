@@ -99,20 +99,20 @@ const PRESETS := {
 	"snow": {
 		"use_vertex_color": false, "world_space": true,
 		"detail_scale": 0.55, "panel_scale": 0.0, "panel_strength": 0.0,
-		"wear": 0.0, "grime": 0.10, "snow_amount": 0.0, "frost": 0.2, "strata": 0.0,
+		"wear": 0.0, "grime": 0.04, "snow_amount": 0.0, "frost": 0.03, "strata": 0.0,
 		"roughness_base": 0.93, "roughness_variation": 0.10, "metallic_base": 0.0,
 		"metallic_wear": 0.0, "bump_height": 0.022, "ground_grime": 0.0, "grime_height": 0.5,
-		"tint_variation": 0.09, "wear_tint": Color(0.9, 0.94, 1.0), "sparkle": 0.4, "self_light": 0.06,
+		"tint_variation": 0.025, "wear_tint": Color(0.9, 0.94, 1.0), "sparkle": 0.3, "self_light": 0.06,
 		"base_color": Color(0.78, 0.85, 0.94),
 	},
 	# --- Schneewälle an der Straße (Vertexfarben: helle Krone, blaue Flanke) -----
 	"snow_bank": {
 		"use_vertex_color": true, "vertex_color_srgb": false, "world_space": true,
 		"detail_scale": 0.9, "panel_scale": 0.0, "panel_strength": 0.0,
-		"wear": 0.0, "grime": 0.06, "snow_amount": 0.0, "frost": 0.16, "strata": 0.0,
+		"wear": 0.0, "grime": 0.02, "snow_amount": 0.0, "frost": 0.05, "strata": 0.0,
 		"roughness_base": 0.9, "roughness_variation": 0.12, "metallic_base": 0.0,
 		"metallic_wear": 0.0, "bump_height": 0.024, "ground_grime": 0.0, "grime_height": 0.4,
-		"tint_variation": 0.10, "wear_tint": Color(0.9, 0.94, 1.0), "sparkle": 0.5,
+		"tint_variation": 0.025, "wear_tint": Color(0.9, 0.94, 1.0), "sparkle": 0.4,
 	},
 	# --- Schneefelsen: Gesteinsschichten, Risse, Schneekappen ------------------
 	"rock": {
@@ -223,6 +223,11 @@ const PRESETS := {
 }
 
 
+## Aktuelle Detailstufe für neue Materialien ("high" oder "low", gesetzt von Game bei der
+## Grafikeinstellung "Oberflächenmuster"). Bestehende Materialien stellt MaterialQuality um.
+static var detail_level: String = "high"
+
+
 ## Erzeugt ein neues Detail-Material für ein Preset. overrides überschreibt einzelne
 ## Shader-Parameter (z. B. base_color, panel_scale oder snow_amount).
 static func create(preset: String, overrides: Dictionary = {}, no_fog: bool = false, double_sided: bool = false) -> ShaderMaterial:
@@ -234,6 +239,7 @@ static func create(preset: String, overrides: Dictionary = {}, no_fog: bool = fa
 	var params: Dictionary = PRESETS.get(preset, {})
 	for key in params:
 		mat.set_shader_parameter(key, params[key])
+	mat.set_shader_parameter("detail", 1.0 if detail_level == "high" else 0.0)
 	for key in overrides:
 		mat.set_shader_parameter(key, overrides[key])
 	return mat

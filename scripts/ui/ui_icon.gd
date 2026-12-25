@@ -98,6 +98,14 @@ func _draw() -> void:
 			_arc(Vector2(12, 12), 8.5, 0.0, TAU, c, 1.8)
 			_polyline([Vector2(12, 11), Vector2(12, 17)], c, 2.2)
 			_circle(Vector2(12, 7.5), 1.2, c)
+		"skill":
+			# Skill-Tree: Wurzelknoten mit zwei Abzweigen.
+			_arc(Vector2(12, 5.6), 2.5, 0.0, TAU, c, 1.8)
+			_arc(Vector2(6.2, 18.0), 2.5, 0.0, TAU, c, 1.8)
+			_arc(Vector2(17.8, 18.0), 2.5, 0.0, TAU, c, 1.8)
+			_polyline([Vector2(12, 8.1), Vector2(12, 12.2), Vector2(7.2, 15.4)], c, 1.8)
+			_polyline([Vector2(12, 12.2), Vector2(16.8, 15.4)], c, 1.8)
+			_circle(Vector2(12, 12.2), 1.25, accent_color if accent_color.a > 0.0 else c)
 		_:
 			_arc(Vector2(12, 12), 8.0, 0.0, TAU, c, 2.0)
 

@@ -414,54 +414,14 @@ static func round_polyline(points: Array[Vector2], radius: float, arc_steps: int
 	return out
 
 
-## Durchgehender Straßenstreifen entlang einer Punktfolge (XZ): keine Lücken oder
-## Überlappungen an Kurven. UV.x = 0..1 über die Breite, UV.y = Meter entlang der Strecke.
-## v_start ist der UV.y-Wert am ersten Punkt (für nahtlose Straßenanschlüsse).
-static func build_road_strip(points: Array[Vector2], half_width: float, lateral: float, y: float, color: Color = Color.WHITE, v_start: float = 0.0) -> ArrayMesh:
+## Neue Eisstraße: durchgehendes, quergewölbtes Band entlang der ganzen Strecke.
+## Neun Längsstreifen geben der Fahrbahn eine weiche Wölbung mit leicht abgerundeten
+## Rändern. UV.x = 0..1 über die Breite, UV.y = Meter entlang der Strecke.
+static func build_ice_road(points: Array[Vector2], half_width: float, y: float, crown: float) -> ArrayMesh:
 	var st := begin()
 	if points.size() < 2:
 		return commit(st)
-	var lefts: Array[Vector2] = []
-	var rights: Array[Vector2] = []
-	for i in points.size():
-		var tangent: Vector2
-		if i == 0:
-			tangent = (points[1] - points[0]).normalized()
-		elif i == points.size() - 1:
-			tangent = (points[i] - points[i - 1]).normalized()
-		else:
-			tangent = (points[i + 1] - points[i - 1]).normalized()
-		var n := Vector2(-tangent.y, tangent.x)
-		var center := points[i] + n * lateral
-		lefts.append(center - n * half_width)
-		rights.append(center + n * half_width)
-	var dist := v_start
-	for i in points.size() - 1:
-		var seg := (points[i + 1] - points[i]).length()
-		var v0 := dist
-		var v1 := dist + seg
-		var a_l := lefts[i]
-		var a_r := rights[i]
-		var b_l := lefts[i + 1]
-		var b_r := rights[i + 1]
-		var p_la := Vector3(a_l.x, y, a_l.y)
-		var p_ra := Vector3(a_r.x, y, a_r.y)
-		var p_lb := Vector3(b_l.x, y, b_l.y)
-		var p_rb := Vector3(b_r.x, y, b_r.y)
-		add_tri(st, p_la, p_ra, p_rb, color, UP, Vector2(0.0, v0), Vector2(1.0, v0), Vector2(1.0, v1))
-		add_tri(st, p_la, p_rb, p_lb, color, UP, Vector2(0.0, v0), Vector2(1.0, v1), Vector2(0.0, v1))
-		dist = v1
-	return commit(st)
-
-
-## Quergewölbte Fahrbahn: mehrere Längsstreifen über die Breite, leichte Wölbung in
-## der Mitte und abgesenkte Ränder. UV.x = 0..1 über die Breite, UV.y = Meter.
-## v_start ist der UV.y-Wert am ersten Punkt (für nahtlose Straßenanschlüsse).
-static func build_road_camber(points: Array[Vector2], half_width: float, y: float, crown: float, color: Color = Color.WHITE, v_start: float = 0.0) -> ArrayMesh:
-	var st := begin()
-	if points.size() < 2:
-		return commit(st)
-	var fracs: Array[float] = [-1.0, -0.80, -0.45, 0.0, 0.45, 0.80, 1.0]
+	var fracs: Array[float] = [-1.0, -0.86, -0.62, -0.32, 0.0, 0.32, 0.62, 0.86, 1.0]
 	var rows: Array = []
 	for i in points.size():
 		var tangent: Vector2
@@ -474,11 +434,11 @@ static func build_road_camber(points: Array[Vector2], half_width: float, y: floa
 		var n := Vector2(-tangent.y, tangent.x)
 		var row: Array[Vector3] = []
 		for u in fracs:
-			var lifted := y + crown * (1.0 - u * u) - 0.022 * smoothstep(0.70, 1.0, absf(u))
+			var lifted := y + crown * (1.0 - u * u) - 0.024 * smoothstep(0.80, 1.0, absf(u))
 			var q := points[i] + n * (u * half_width)
 			row.append(Vector3(q.x, lifted, q.y))
 		rows.append(row)
-	var dist := v_start
+	var dist := 0.0
 	for i in points.size() - 1:
 		var seg := (points[i + 1] - points[i]).length()
 		var v0 := dist
@@ -490,20 +450,23 @@ static func build_road_camber(points: Array[Vector2], half_width: float, y: floa
 			var p10: Vector3 = rows[i][b + 1]
 			var p01: Vector3 = rows[i + 1][b]
 			var p11: Vector3 = rows[i + 1][b + 1]
-			add_tri(st, p00, p10, p11, color, UP, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1))
-			add_tri(st, p00, p11, p01, color, UP, Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1))
+			add_tri(st, p00, p10, p11, Color.WHITE, UP, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1))
+			add_tri(st, p00, p11, p01, Color.WHITE, UP, Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1))
 		dist = v1
 	return commit(st)
 
 
-## Scharf geschnittene, geschobene Schneewälle längs der Straße: steile Innenkante,
-## ebene Krone und abfallende Außenflanke, durchgehend entlang der runden Kurven.
+## Flache, gerundete Schneewälle längs der Straße: weicher Profilbogen von der
+## Fahrbahnkante bis zur Außenflanke, durchgehend entlang der runden Kurven.
+## Niedrige, kompakte Form, damit neben der Straße frei gebaut werden kann.
+## Die Innenkante steckt 0,10 m unter der Fahrbahn (kein Spalt, kein Z-Flackern an
+## der Kante); die Außenkante bleibt 1,37 m neben der Mitte.
 ## Vertexfarben: hell auf der Krone, bläulich an den Flanken.
-static func build_plowed_banks(points: Array[Vector2], half_width: float, side: float, color_top: Color, color_side: Color) -> ArrayMesh:
+static func build_road_banks(points: Array[Vector2], half_width: float, side: float, color_top: Color, color_side: Color, height: float = 0.13) -> ArrayMesh:
 	var st := begin()
 	if points.size() < 2:
 		return commit(st)
-	var offsets: Array[float] = [0.005, 0.14, 0.27, 0.52, 0.80]
+	var profile: Array[float] = [-0.10, 0.02, 0.14, 0.28, 0.42]
 	var count := points.size()
 	var rows: Array = []
 	var dirs: Array[Vector3] = []
@@ -522,14 +485,14 @@ static func build_plowed_banks(points: Array[Vector2], half_width: float, side: 
 			tangent = (points[i + 1] - points[i - 1]).normalized()
 		var n := Vector2(-tangent.y, tangent.x) * side
 		dirs.append(Vector3(n.x, 0.0, n.y))
-		var crest := 0.205 + 0.028 * sin(dist * 0.85 + 0.6) + 0.014 * sin(dist * 2.15 + 1.3)
-		var heights: Array[float] = [0.012, crest * 0.74, crest, crest * 0.50, -0.012]
+		var crest := height * (1.0 + 0.14 * sin(dist * 0.85 + 0.6) + 0.07 * sin(dist * 2.15 + 1.3))
+		var heights: Array[float] = [-0.010, crest * 0.62, crest, crest * 0.58, -0.012]
 		var row: Array[Vector3] = []
-		for k in offsets.size():
-			var q := points[i] + n * (half_width + offsets[k])
+		for k in profile.size():
+			var q := points[i] + n * (half_width + profile[k])
 			row.append(Vector3(q.x, heights[k], q.y))
 		rows.append(row)
-	var band_col: Array[Color] = [color_side.lerp(color_top, 0.55), color_top, color_top.lerp(color_side, 0.30), color_side]
+	var band_col: Array[Color] = [color_side.lerp(color_top, 0.55), color_top, color_top.lerp(color_side, 0.28), color_side]
 	for i in count - 1:
 		var n_avg := (dirs[i] + dirs[i + 1]).normalized()
 		var v0 := dists[i]
@@ -540,9 +503,9 @@ static func build_plowed_banks(points: Array[Vector2], half_width: float, side: 
 				0:
 					nn = (UP * 0.55 - n_avg * 0.83).normalized()
 				1:
-					nn = (UP + n_avg * 0.22).normalized()
+					nn = (UP + n_avg * 0.25).normalized()
 				2:
-					nn = (UP * 0.90 + n_avg * 0.42).normalized()
+					nn = (UP * 0.88 + n_avg * 0.47).normalized()
 				_:
 					nn = (UP * 0.55 + n_avg * 0.83).normalized()
 			var u0 := float(b) / 4.0

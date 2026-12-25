@@ -34,6 +34,9 @@ uniform float tint_variation = 0.22;
 uniform vec3 wear_tint : source_color = vec3(0.34, 0.37, 0.42);
 uniform float sparkle = 0.0;
 uniform float micro_amount = 1.0;
+// detail = 0 (Leistungsmodus "Oberflächenmuster: Niedrig"): überspringt Kacheln, Fugen,
+// Abnutzung, Schmutz, Frost, Rauheitsvariation und Funken; Schneekappen bleiben.
+uniform float detail = 1.0;
 uniform float self_light = 0.0;
 uniform vec4 hit_color : source_color = vec4(0.5, 0.74, 1.0, 1.0);
 uniform float hit_energy = 0.0;
@@ -95,15 +98,18 @@ void fragment() {
 	// --- Grobe Farbkacheln: jede 3D-Zelle bekommt einen festen, abgestuften Ton --
 	float block = max(panel_scale > 0.001 ? panel_scale : 1.25, 0.02);
 	vec3 q = floor(p * block + vec3(panel_seed * 0.37, panel_seed * 0.61, panel_seed * 0.23));
-	float patch = hash13(q + floor(an_world * 2.0 + 0.5));
-	float patch_fade = clamp(1.0 - (pxs * block - 0.35) * 0.9, 0.0, 1.0);
-	patch = mix(0.5, patch, patch_fade);
-	float qtone = floor(min(patch, 0.999) * 4.0) / 3.0 - 0.5;
+	float qtone = 0.0;
+	if (detail > 0.5) {
+		float patch = hash13(q + floor(an_world * 2.0 + 0.5));
+		float patch_fade = clamp(1.0 - (pxs * block - 0.35) * 0.9, 0.0, 1.0);
+		patch = mix(0.5, patch, patch_fade);
+		qtone = floor(min(patch, 0.999) * 4.0) / 3.0 - 0.5;
+	}
 	paint *= 1.0 + qtone * tint_variation * 1.6;
 
 	// --- Plattenraster: harte Tonwechsel und dunkle Fugen pro Platte -----------
 	float seam = 0.0;
-	if (panel_scale > 0.001) {
+	if (detail > 0.5 && panel_scale > 0.001) {
 		vec3 an = world_space ? an_world : an_local;
 		vec3 w = pow(abs(an), vec3(8.0));
 		w /= max(w.x + w.y + w.z, 0.0001);
@@ -120,7 +126,7 @@ void fragment() {
 
 	// --- Gesteinsschichten / Planken: harte, leicht gewellte Bänder --------------
 	float band = 0.0;
-	if (strata > 0.001) {
+	if (detail > 0.5 && strata > 0.001) {
 		float wob = (hash12(floor(p.xz * 1.3 + panel_seed)) - 0.5) * 0.8;
 		float bh = p.y * 3.0 + p.x * 0.30 + wob;
 		float band_id = floor(bh);
@@ -132,7 +138,7 @@ void fragment() {
 	}
 
 	// --- Abnutzung: abgeplatzte Farbe in harten Flecken --------------------------
-	if (wear > 0.001) {
+	if (detail > 0.5 && wear > 0.001) {
 		float wr = clamp(wear, 0.0, 1.0);
 		float chip_rnd = hash13(q + vec3(17.0, 3.0, 9.0));
 		float chip_amt = wr * (0.16 + seam * 0.30 + (panel_scale > 0.001 ? 0.08 : 0.0));
@@ -142,7 +148,7 @@ void fragment() {
 	}
 
 	// --- Schmutz: dunkle Flächen, unten stärker ---------------------------------
-	if (grime > 0.001) {
+	if (detail > 0.5 && grime > 0.001) {
 		float gm = clamp(grime, 0.0, 1.0);
 		float blot = step(1.0 - gm * 0.28, hash13(q * 0.71 + 11.0));
 		float low = 1.0 - smoothstep(0.0, max(grime_height, 0.001), v_world_pos.y + 0.2);
@@ -151,7 +157,7 @@ void fragment() {
 
 	// --- Frost: helle Eiskacheln auf oberen Flächen ------------------------------
 	float up_w = clamp(an_world.y, 0.0, 1.0);
-	if (frost > 0.001) {
+	if (detail > 0.5 && frost > 0.001) {
 		float fr = clamp(frost, 0.0, 1.0);
 		float fr_cell = step(1.0 - fr * 0.32, hash13(q + 23.0)) * step(0.15, up_w);
 		paint = mix(paint, vec3(0.80, 0.89, 0.98), fr_cell * 0.55);
@@ -169,7 +175,7 @@ void fragment() {
 	paint = mix(paint, vec3(0.93, 0.965, 1.0) * snow_tone, snow_mask);
 
 	// --- Schneematsch am Fuß -----------------------------------------------------
-	if (ground_grime > 0.001) {
+	if (detail > 0.5 && ground_grime > 0.001) {
 		float gy = v_world_pos.y + (hash13(q + 51.0) - 0.5) * 0.25;
 		float g = clamp(ground_grime, 0.0, 1.0) * (1.0 - smoothstep(0.0, max(grime_height, 0.001), gy));
 		paint = mix(paint, paint * 0.45 + vec3(0.07, 0.10, 0.15), g * 0.70);
@@ -177,7 +183,7 @@ void fragment() {
 
 	// --- Ausgabe ----------------------------------------------------------------
 	float rq = hash13(q + 61.0);
-	float rough = clamp(roughness_base + (rq - 0.5) * roughness_variation, 0.05, 1.0);
+	float rough = clamp(roughness_base + (detail > 0.5 ? (rq - 0.5) * roughness_variation : 0.0), 0.05, 1.0);
 	rough = mix(rough, 0.9, snow_mask * 0.9);
 	rough = mix(rough, 0.95, seam * 0.5 * panel_strength);
 	float metal = clamp(metallic_base, 0.0, 1.0);
@@ -189,7 +195,7 @@ void fragment() {
 
 	vec3 em = paint * self_light;
 	// Eiskristall-Funken auf Schneekappen.
-	if (sparkle > 0.001 && snow_mask > 0.05) {
+	if (detail > 0.5 && sparkle > 0.001 && snow_mask > 0.05) {
 		vec3 sc = floor(p * 28.0);
 		float sr = hash13(sc + panel_seed);
 		float tw = 0.5 + 0.5 * sin(TIME * (2.0 + sr * 4.0) + sr * 60.0);

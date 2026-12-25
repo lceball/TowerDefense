@@ -555,7 +555,7 @@ func test_game_menu_campaign_battle_music_and_ambience() -> void:
 	check_eq(audio.get_music_state(), "combat", "Kampfmusik bei laufender Welle")
 
 
-func test_game_tower_build_upgrade_sell_and_error_sounds() -> void:
+func test_game_tower_build_skill_sell_and_error_sounds() -> void:
 	_make_game()
 	_begin_battle()
 	var audio := _game.audio
@@ -574,11 +574,18 @@ func test_game_tower_build_upgrade_sell_and_error_sounds() -> void:
 	check_eq(audio.get_loop_event(key), "sabre_hum_ahsoka")
 	_game.set_selected_tower(tower)
 	check_eq(audio.get_played_count("ui_select"), 1, "Turm auswählen")
-	_game._on_upgrade_pressed()
-	check_eq(tower.get_level(), 2, "Turm auf Stufe 2")
-	check_eq(audio.get_played_count("event_tower_upgrade"), 1)
-	check_eq(_step_attempts("sabre_ignite_ahsoka"), 2, "Lichtschwert zündet beim Upgrade (Cooldown nur bei Sofort-Wiederholung)")
-	check_eq(audio.get_loop_count(), 1, "Brummen läuft mit neuer Tonhöhe weiter")
+	# Kein Upgrade-Knopf mehr: Der Lichtschwertwurf kommt aus dem Skill Tree.
+	tower.add_xp(60.0)
+	check(_game.open_skill_tree(tower), "Skill Tree öffnet sich")
+	_game.get_skill_tree_panel().unlock_requested.emit("ahsoka_b1")
+	check(tower.get_progress().has_skill("ahsoka_b1"), "Lichtschwertwurf als Skill freigeschaltet")
+	check_eq(audio.get_played_count("ui_open"), 1, "Skill Tree öffnet mit Ton")
+	check_eq(audio.get_played_count("ui_confirm"), 1, "Skill-Freischaltung spielt Bestätigungston")
+	_game.close_skill_tree()
+	check_eq(audio.get_played_count("ui_close"), 1, "Skill Tree schließt mit Ton")
+	check_eq(audio.get_played_count("event_tower_upgrade"), 0, "altes Upgrade-Ereignis wird nicht mehr ausgelöst")
+	check_eq(_step_attempts("sabre_ignite_ahsoka"), 1, "kein erneutes Zünden durch den Skill")
+	check_eq(audio.get_loop_count(), 1, "Brummen läuft nach dem Skill weiter")
 	_game._on_sell_pressed()
 	check_eq(audio.get_played_count("event_tower_sell"), 1)
 	check_eq(audio.get_played_count("sabre_retract_ahsoka"), 1, "Lichtschwert deaktiviert beim Verkauf")
@@ -677,12 +684,13 @@ func test_game_jedi_swings_throws_and_footsteps_are_synced() -> void:
 	check_eq(_step_attempts("hit_sabre"), 2, "auch Anakins Treffer klingt (Cooldown nur bei Sofort-Wiederholung)")
 	check_eq(audio.get_played_count("sabre_swing_anakin"), 0)
 	check(audio.get_delayed_count() >= 1, "Anakins Hieb ist eingeplant")
-	# Ahsoka Stufe 2 wirft aus der Distanz.
+	# Ahsoka wirft aus der Distanz, sobald der Skill Lichtschwertwurf freigeschaltet ist.
 	var ahsoka2 := _place(Vector2(-4.0, -3.0), "ahsoka")
-	check(ahsoka2.upgrade())
+	ahsoka2.add_xp(60.0)
+	check(ahsoka2.unlock_skill("ahsoka_b1"), "Lichtschwertwurf freischalten")
 	ahsoka2.position = boss.global_position + Vector3(6.0, 0.0, 0.0)
 	_game._on_tower_fired(Vector3.ZERO, boss, 1.0, ahsoka2)
-	check_eq(audio.get_played_count("sabre_throw_ahsoka"), 1, "Lichtschwertwurf ab Stufe 2")
+	check_eq(audio.get_played_count("sabre_throw_ahsoka"), 1, "Lichtschwertwurf über den Skill Tree")
 	# Schritte: Sturmtruppler (4 Varianten), AT-ST, AT-AT – an Fußkontakte gekoppelt.
 	var trooper := _game.spawn_enemy("stormtrooper", 1)
 	var before_snow := _step_attempts("step_snow")

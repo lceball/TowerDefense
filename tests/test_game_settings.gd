@@ -60,12 +60,12 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["sound"]["mute_music"], false)
 	check_eq(data["sound"]["mute_ambience"], false)
 	check(not data["sound"].has("effects"), "Altschlüssel effects entfällt")
-	check_eq(data["keys"].size(), 16)
+	check_eq(data["keys"].size(), 15, "fünfzehn Aktionen: 'upgrade' entfällt seit Runde 5")
 	check_eq(data["keys"]["clone_trooper"], KEY_1)
 	check_eq(data["keys"]["clone_heavy"], KEY_2)
 	check_eq(data["keys"]["ahsoka"], KEY_3)
 	check_eq(data["keys"]["anakin"], KEY_4)
-	check_eq(data["keys"]["upgrade"], KEY_U)
+	check(not data["keys"].has("upgrade"), "Turm verbessern (U) gibt es nicht mehr")
 	check_eq(data["keys"]["wave"], KEY_SPACE)
 	check_eq(data["keys"]["auto_start"], KEY_A)
 	check_eq(data["keys"]["speed_up"], KEY_EQUAL)
@@ -95,11 +95,14 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["a11y"]["ui_scale"], 100)
 	check_eq(data["a11y"]["reduce_motion"], false)
 	check_eq(data["a11y"]["high_contrast"], false)
-	check_eq(GameSettings.ACTIONS.size(), 16)
+	check_eq(GameSettings.ACTIONS.size(), 15)
 	check_eq(GameSettings.ACTIONS[0]["id"], "clone_trooper")
 	check_eq(GameSettings.ACTIONS[1]["id"], "clone_heavy")
 	check_eq(GameSettings.ACTIONS[2]["id"], "ahsoka")
 	check_eq(GameSettings.ACTIONS[3]["id"], "anakin")
+	check_eq(GameSettings.ACTIONS[4]["id"], "wave")
+	for action in GameSettings.ACTIONS:
+		check(str(action["id"]) != "upgrade", "keine Upgrade-Aktion mehr in ACTIONS")
 
 
 func test_option_lists_match_original() -> void:
@@ -346,7 +349,7 @@ func test_apply_sets_audio_buses_input_map_and_emits_changed() -> void:
 	check(InputMap.has_action("eb_wave"), "Aktion für Welle muss angelegt sein")
 	check_eq(InputMap.action_get_events("eb_wave").size(), 1)
 	check_eq((InputMap.action_get_events("eb_wave")[0] as InputEventKey).keycode, KEY_W)
-	check_eq(InputMap.action_get_events("eb_upgrade").size(), 1)
+	check(not InputMap.has_action("eb_upgrade"), "Aktion 'eb_upgrade' entfällt seit Runde 5")
 	var master := AudioServer.get_bus_index("Master")
 	check(AudioServer.is_bus_mute(master), "Master muss stumm sein")
 	check_almost_eq(db_to_linear(AudioServer.get_bus_volume_db(master)), 0.5, 0.02)
@@ -546,10 +549,11 @@ func test_key_labels_match_german_original_names() -> void:
 
 func test_key_conflict_and_bindable_rules() -> void:
 	var keys: Dictionary = GameSettings.defaults()["keys"]
-	var conflict := GameSettings.find_key_conflict(keys, "clone_heavy", KEY_U)
-	check_eq(conflict.get("id", ""), "upgrade")
-	check_eq(conflict.get("label", ""), "Turm verbessern")
-	check(GameSettings.find_key_conflict(keys, "upgrade", KEY_U).is_empty(), "eigene Taste ist kein Konflikt")
+	var conflict := GameSettings.find_key_conflict(keys, "clone_heavy", KEY_SPACE)
+	check_eq(conflict.get("id", ""), "wave")
+	check_eq(conflict.get("label", ""), "Welle starten")
+	check(GameSettings.find_key_conflict(keys, "wave", KEY_SPACE).is_empty(), "eigene Taste ist kein Konflikt")
+	check(GameSettings.find_key_conflict(keys, "clone_heavy", KEY_U).is_empty(), "U ist seit Runde 5 frei")
 	check(not GameSettings.is_bindable_keycode(KEY_ESCAPE))
 	check(not GameSettings.is_bindable_keycode(KEY_SHIFT))
 	check(not GameSettings.is_bindable_keycode(KEY_CTRL))

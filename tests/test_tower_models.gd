@@ -85,15 +85,19 @@ func _build_in_game(point: Vector2, type: String) -> Tower:
 	return _game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower
 
 
-func _make_tower(type: String, lvl: int = 1) -> Tower:
+## Erzeugt einen Turm; unlock_throw >= 2 schaltet bei Jedi den Wurf-Skill frei
+## (es gibt keine Ausbaustufen mehr, das Modell folgt dem Skill-Tree-Fortschritt).
+func _make_tower(type: String, unlock_throw: int = 1) -> Tower:
 	var tower := TOWER_SCENE.instantiate() as Tower
 	tower.configure(type)
 	root.add_child(tower)
 	tower.position = Vector3(0, 0, 2)
 	tower.set_physics_process(false)
 	_extra.append(tower)
-	for i in lvl - 1:
-		tower.upgrade()
+	if unlock_throw >= 2 and (type == "ahsoka" or type == "anakin"):
+		tower.add_xp(60.0)
+		var node_id := "ahsoka_b1" if type == "ahsoka" else "anakin_c1"
+		check(tower.unlock_skill(node_id), "%s: Lichtschwertwurf-Skill freischalten" % type)
 	return tower
 
 
@@ -213,62 +217,97 @@ func test_tower_models_have_distinct_type_specific_geometry_and_materials() -> v
 	check(changed, "Glühen pulsiert")
 
 
-func test_upgrade_raises_level_stats_and_changes_model() -> void:
+func test_skill_nodes_change_stats_and_visual_tier() -> void:
 	_tower.configure("clone_trooper")
 	check_eq(_tower.level, 1)
 	var start_range := _tower.attack_range
 	var start_damage := _tower.damage
 	var start_rate := _tower.fire_rate
-	check_eq(_tower.get_visual().get_barrels().size(), 1, "Stufe 1: ein Klon")
-	check(_tower.upgrade(), "Upgrade auf Stufe 2")
-	check_eq(_tower.level, 2)
+	check_eq(_tower.get_visual().get_barrels().size(), 1, "Basisausführung: ein Klon")
+	check_eq(_tower.get_shot_count(), 1)
+	# Sturmfeuer-Zweig: Schneller Finger, Doppelschütze, Feuerwand (4 Punkte, Stufe 5).
+	_tower.add_xp(450.0)
+	check(_tower.unlock_skill("ct501_b1"), "Schneller Finger freischalten")
+	check(_tower.unlock_skill("ct501_b2"), "Doppelschütze freischalten")
+	check_eq(_tower.get_shot_count(), 2, "Doppelschütze: zwei Schüsse je Salve")
+	check_eq(_tower.get_visual().level, 1, "Ausführung bleibt bis zum Capstone bei 1")
+	check_eq(_tower.get_visual().get_barrels().size(), 1, "weiterhin ein Klon")
+	check_almost_eq(_tower.damage, start_damage, 0.001)
+	check_almost_eq(_tower.fire_rate, start_rate * 1.10, 0.001)
+	check(_tower.unlock_skill("ct501_b3"), "Feuerwand freischalten")
+	check(not _tower.unlock_skill("ct501_b4"), "zu wenig Punkte für den Capstone")
+	# Dauerfeuer (Capstone, 3 P.) braucht 7 Punkte: Stufe 8.
+	_tower.add_xp(730.0)
+	check(_tower.unlock_skill("ct501_b4"), "Dauerfeuer (Capstone) freischalten")
+	check_eq(_tower.visual_tier(), 2)
 	check_eq(_tower.get_visual().level, 2)
-	check_eq(_tower.get_visual().get_barrels().size(), 2, "Doppelschütze: zwei Klone")
-	check_almost_eq(_tower.damage, start_damage * GameData.UPGRADE_DAMAGE_MULT, 0.001)
-	check_almost_eq(_tower.fire_rate, start_rate * GameData.UPGRADE_FIRE_RATE_MULT, 0.001)
-	check_almost_eq(_tower.attack_range, start_range + GameData.UPGRADE_RANGE_BONUS_PX * GameData.PX, 0.001)
-	check(_tower.upgrade(), "Upgrade auf Stufe 3")
-	check_eq(_tower.level, 3)
-	check_eq(_tower.get_visual().get_barrels().size(), 3, "Veteranen-Trupp: drei Klone")
-	check(not _tower.upgrade(), "Stufe 3 ist die Maximalstufe")
-	check_eq(_tower.level, 3)
-	check(_tower.get_upgrade_info().is_empty(), "kein weiteres Upgrade")
+	check_eq(_tower.get_visual().get_barrels().size(), 2, "Ausführung 2: zwei Klone")
+	check_eq(_tower.get_shot_count(), 3, "Dauerfeuer: drei Schüsse je Salve")
+	check_almost_eq(_tower.damage, start_damage * 1.06, 0.001)
+	check_almost_eq(_tower.fire_rate, start_rate * 1.20, 0.001)
+	check_almost_eq(_tower.attack_range, start_range * 1.06, 0.001, "Feuerwand: Reichweite +6 %")
+	# Schockmunition (Meister, 2 P.) braucht 9 Punkte: Stufe 10.
+	_tower.add_xp(720.0)
+	check(_tower.unlock_skill("ct501_b5"), "Schockmunition (Meister) freischalten")
+	check_eq(_tower.visual_tier(), 3)
+	check_eq(_tower.get_visual().level, 3)
+	check_eq(_tower.get_visual().get_barrels().size(), 3, "Ausführung 3: drei Klone")
 
 	var heavy := _make_tower("clone_heavy")
 	check_almost_eq(heavy.min_range, 0.0, 0.001)
-	check(heavy.upgrade() and heavy.upgrade())
-	check_eq(heavy.level, 3)
+	check_almost_eq(float(heavy.stats["ion_bonus"]), GameData.ION_BASE_BONUS, 0.001, "Ionenbonus der Basisausführung")
+	check_almost_eq(heavy.attack_range, GameData.px(150.0), 0.001)
+	check_eq(heavy.get_visual().level, 1)
+	# Ionenwerfer (Capstone, Abzweig) ist ein Skill-Knoten im Ionensturm-Zweig.
+	heavy.add_xp(1180.0)
+	for sid in ["ct212_b1", "ct212_b2", "ct212_b3", "ct212_b6"]:
+		check(heavy.unlock_skill(sid), "Klon-Schwerer: %s freischalten" % sid)
+	check_eq(heavy.visual_tier(), 2)
 	check_eq(heavy.get_visual().get_barrels().size(), 1, "Klon-Schwerer behält einen schweren Blaster")
-	check_almost_eq(float(heavy.stats["ion_bonus"]), GameData.ION_BASE_BONUS * pow(GameData.UPGRADE_ION_BONUS_MULT, 2), 0.001)
+	check_almost_eq(float(heavy.stats["ion_bonus"]), GameData.ION_BASE_BONUS * 1.4, 0.001, "Ionenwerfer: Ionenbonus +40 % (Obergrenze)")
 
-	# Jedi: Stufe 1 nur Nahkampf, ab Stufe 2 Lichtschwertwurf mit Flächenschaden.
+	# Jedi: Basis nur Nahkampf; Lichtschwertwurf ist ein Knoten (Ahsoka b1, Anakin c1).
 	var ahsoka := _make_tower("ahsoka")
 	check(ahsoka.stats["melee"] == true)
-	check(ahsoka.stats["sabre_throw"] == false, "Stufe 1 wirft nicht")
-	check_almost_eq(float(ahsoka.stats["splash"]), 0.0, 0.001, "Stufe 1 hat keinen Flächenschaden")
+	check(ahsoka.stats["sabre_throw"] == false, "Basisausführung wirft nicht")
+	check_almost_eq(float(ahsoka.stats["splash"]), 0.0, 0.001, "Basisausführung hat keinen Flächenschaden")
 	check_almost_eq(ahsoka.attack_range, GameData.px(78.0), 0.001)
 	check_almost_eq(ahsoka.min_range, GameData.px(78.0), 0.001, "Nahkampfreichweite ist die Mindestreichweite")
 	var melee_start := float(ahsoka.stats["melee_range"])
 	var vertices_before := _vertex_count(ahsoka.get_visual(), "Head/HeadSolid")
-	check(ahsoka.upgrade(), "Lichtschwertwurf freischalten")
-	check(ahsoka.stats["sabre_throw"] == true, "Stufe 2 wirft das Lichtschwert")
+	ahsoka.add_xp(60.0)
+	check(ahsoka.unlock_skill("ahsoka_b1"), "Lichtschwertwurf freischalten")
+	check(ahsoka.stats["sabre_throw"] == true, "Der Skill schaltet den Wurf frei")
 	check_eq(str(ahsoka.stats["weapon_kind"]), "sabre")
-	check_almost_eq(ahsoka.attack_range, GameData.px(165.0), 0.001, "Wurfreichweite ab Stufe 2")
+	check_almost_eq(ahsoka.attack_range, GameData.px(165.0), 0.001, "Wurfreichweite")
 	check_almost_eq(ahsoka.min_range, melee_start, 0.001, "Nahkampfreichweite bleibt")
 	check_almost_eq(float(ahsoka.stats["splash"]), GameData.px(42.0), 0.001)
-	check_almost_eq(ahsoka.damage, 26.0 * 1.5, 0.001)
-	check(ahsoka.upgrade(), "Stufe 3")
-	check_almost_eq(float(ahsoka.stats["splash"]), GameData.px(42.0) * GameData.UPGRADE_SPLASH_MULT, 0.001)
-	check_almost_eq(ahsoka.attack_range, GameData.px(165.0), 0.001, "Wurfreichweite wächst nicht weiter")
-	check(not ahsoka.upgrade())
-	check(_vertex_count(ahsoka.get_visual(), "Head/HeadSolid") > vertices_before, "Upgrade verändert das Modell sichtbar")
+	check_almost_eq(ahsoka.damage, 26.0, 0.001, "Basis-Schaden bleibt 26")
+	check_eq(ahsoka.get_visual().level, 1, "Wurf-Skill ändert die Ausführung nicht")
+	# Pfad bis Sturmwurf (Capstone, 7 Punkte): Ausführung 2.
+	ahsoka.add_xp(1120.0)
+	for sid in ["ahsoka_b2", "ahsoka_b3", "ahsoka_b4"]:
+		check(ahsoka.unlock_skill(sid), "Ahsoka: %s freischalten" % sid)
+	check_eq(ahsoka.visual_tier(), 2)
+	check_almost_eq(float(ahsoka.stats["splash"]), GameData.px(42.0) * 1.5, 0.001, "Sturmwurf: +50 % Radius")
+	check(_vertex_count(ahsoka.get_visual(), "Head/HeadSolid") > vertices_before, "Capstone verändert das Modell sichtbar")
+	# Wirbeljäger (Meister, 2 P.) braucht 9 Punkte.
+	ahsoka.add_xp(720.0)
+	check(ahsoka.unlock_skill("ahsoka_b5"), "Wirbeljäger (Meister) freischalten")
+	check_eq(ahsoka.visual_tier(), 3)
 
 	var anakin := _make_tower("anakin")
 	var anakin_before := _vertex_count(anakin.get_visual(), "Head/HeadSolid")
-	check(anakin.upgrade())
+	anakin.add_xp(1900.0)
+	check(anakin.unlock_skill("anakin_c1"), "Klingenwurf freischalten")
 	check(anakin.stats["sabre_throw"] == true)
 	check_almost_eq(anakin.attack_range, GameData.px(175.0), 0.001)
-	check(_vertex_count(anakin.get_visual(), "Head/HeadSolid") > anakin_before, "Anakins Umhang erscheint ab Stufe 2")
+	check_almost_eq(float(anakin.stats["splash"]), GameData.px(48.0), 0.001)
+	check_eq(anakin.get_visual().level, 1)
+	for sid in ["anakin_c2", "anakin_c3", "anakin_c4"]:
+		check(anakin.unlock_skill(sid), "Anakin: %s freischalten" % sid)
+	check_eq(anakin.visual_tier(), 2)
+	check(_vertex_count(anakin.get_visual(), "Head/HeadSolid") > anakin_before, "Anakins Ausführung 2 ergänzt sichtbare Ausrüstung")
 
 
 func test_jedi_melee_only_at_level_one_and_finds_targets_in_reach() -> void:
@@ -378,8 +417,10 @@ func test_towers_fire_at_their_rates_with_multiple_muzzles() -> void:
 	var clone_shots := [0]
 	var clone_origins: Array[Vector3] = []
 	_tower.configure("clone_trooper")
-	_tower.upgrade()
-	_tower.upgrade()
+	# Sturmfeuer-Meisterpfad (9 Punkte, Stufe 10): Ausführung 3 mit drei Klonen.
+	_tower.add_xp(1900.0)
+	for sid in ["ct501_b1", "ct501_b2", "ct501_b3", "ct501_b4", "ct501_b5"]:
+		check(_tower.unlock_skill(sid), "Klon-Soldat: %s freischalten" % sid)
 	check_eq(_tower.get_visual().get_muzzles().size(), 3)
 	_tower.fire_requested.connect(func(origin: Vector3, _t: Enemy, _d: float) -> void:
 		clone_shots[0] += 1
@@ -388,11 +429,12 @@ func test_towers_fire_at_their_rates_with_multiple_muzzles() -> void:
 	_spawn_enemy_at(6.5)
 	for i in 180:
 		_tower.advance(1.0 / 60.0)
-	var clone_rate := float(GameData.tower_stats("clone_trooper", 3)["fire_rate"])
-	# Stufe 3: drei Klone feuern je Salve ein Geschoss.
-	check_eq(clone_shots[0] % 3, 0, "Klon-Soldat Stufe 3 feuert je Salve drei Geschosse")
+	var clone_rate := _tower.fire_rate
+	# Ausführung 3: drei Klone feuern je Salve ein Geschoss (Dauerfeuer: 3 Schüsse je Salve).
+	check_eq(_tower.get_shot_count(), 3)
+	check_eq(clone_shots[0] % 3, 0, "Klon-Soldat Ausführung 3 feuert je Salve drei Geschosse")
 	var cycles: int = int(clone_shots[0]) / 3
-	check(cycles >= int(clone_rate * 3.0) - 1 and cycles <= int(clone_rate * 3.0) + 1, "Klon-Soldat Stufe 3 feuert mit erhöhter Rate")
+	check(cycles >= int(clone_rate * 3.0) - 1 and cycles <= int(clone_rate * 3.0) + 1, "Klon-Soldat Ausführung 3 feuert mit erhöhter Rate")
 	check(clone_origins[0].distance_to(clone_origins[1]) > 0.05, "mehrere Klone feuern nacheinander")
 	check(clone_origins[1].distance_to(clone_origins[2]) > 0.05, "drei Klone feuern nacheinander")
 
@@ -437,8 +479,9 @@ func test_selection_reveals_range_ring_fill_and_minimum_range() -> void:
 	check_not_null(mat)
 	check_eq(mat.shading_mode, BaseMaterial3D.SHADING_MODE_UNSHADED)
 	check_eq(mat.blend_mode, BaseMaterial3D.BLEND_MODE_MIX, "gestrichelter Reichweitenring")
-	_tower.upgrade()
-	check_almost_eq(_tower.get_range_ring_radius(), _tower.attack_range, 0.001, "Ring wächst mit dem Wurf-Upgrade")
+	_tower.add_xp(60.0)
+	check(_tower.unlock_skill("ahsoka_b1"), "Lichtschwertwurf freischalten")
+	check_almost_eq(_tower.get_range_ring_radius(), _tower.attack_range, 0.001, "Ring wächst mit dem Wurf-Skill")
 	check_almost_eq(_tower.get_range_ring_radius(), GameData.px(165.0), 0.001)
 	_tower.set_selected(false)
 	check(not _tower.is_range_visible(), "nach Abwahl kein Ring")
@@ -467,16 +510,17 @@ func test_jedi_melee_only_at_level_one_and_sabre_throw_in_game() -> void:
 	jedi.set_think_phase(0.0)
 	jedi.advance(1.0 / 60.0)
 	check_almost_eq(enemy.health, 100.0 - 26.0, 0.001, "Ahsoka trifft im Nahkampf sofort mit 26 Schaden")
-	check_eq(_game.projectile_pool.active_count(), 0, "Stufe 1 wirft kein Lichtschwert")
+	check_eq(_game.projectile_pool.active_count(), 0, "Basisausführung wirft kein Lichtschwert")
 	var fx := _game.get_combat_fx()
 	check_eq(fx.hits_played, 1, "Nahkampftreffer erzeugt einen Treffereffekt")
 
-	check(jedi.upgrade(), "Auf Stufe 2 aufwerten")
+	jedi.add_xp(60.0)
+	check(jedi.unlock_skill("ahsoka_b1"), "Lichtschwertwurf über den Skill Tree freischalten")
 	enemy.progress = 5.0  # 4,7 m vom Turm entfernt: in Wurfreichweite, außerhalb des Nahkampfs
 	jedi._attack_cooldown = 0.0
 	jedi.set_think_phase(0.0)
 	jedi.advance(1.0 / 60.0)
-	check_eq(_game.projectile_pool.active_count(), 1, "Stufe 2 wirft das Lichtschwert")
+	check_eq(_game.projectile_pool.active_count(), 1, "Mit Lichtschwertwurf-Skill wirft Ahsoka")
 	var shot: Projectile = null
 	for node in _game.projectile_pool.get_node("Projectiles").get_children():
 		var p := node as Projectile
@@ -491,7 +535,7 @@ func test_jedi_melee_only_at_level_one_and_sabre_throw_in_game() -> void:
 			break
 		shot.advance(1.0 / 60.0)
 	check(not shot.is_active(), "Lichtschwert kommt an")
-	check_almost_eq(enemy.health, 74.0 - 39.0, 0.001, "Wurf Stufe 2: 39 Schaden")
+	check_almost_eq(enemy.health, 74.0 - 26.0, 0.001, "Wurf: 26 Basisschaden")
 	check_eq(fx.explosions_played, 1)
 	check_eq(fx.get_last_explosion().get_kind(), "sabre", "Lichtschwert-Einschlag statt Granatenexplosion")
 	check_eq(fx.scorches_played, 0, "kein Brandfleck")
@@ -561,64 +605,57 @@ func test_clicking_tower_selects_it_and_tower_dock_shows_info() -> void:
 	check(tower.is_range_visible(), "Reichweitenanzeige erscheint bei Auswahl")
 	var info := _game.hud.get_tower_info_text()
 	check(info.contains("Klon-Schwerer"), "Name im Turm-Dock")
-	check(info.contains("Stufe 1"), "Stufe im Turm-Dock")
-	check(info.contains("★☆☆"), "Sterne zeigen die Stufe")
+	check(info.contains("★ Basisausführung"), "Basisausführung im Turm-Dock")
+	check(not info.contains("Stufe"), "keine Ausbaustufen mehr im Turm-Dock")
 	check(info.contains("Schaden: 8"), "Schaden")
 	check(info.contains("RW: 150"), "Reichweite in Originalpixeln wie auf der Baukarte")
 	check(info.contains("Feuerrate: 1 / s"), "Feuerrate")
 	check(info.contains("Tempo: 55% für 2 s"), "Verlangsamung")
 	check(info.contains("×2 gegen Panzer"), "Bonus gegen Panzerung")
 	check(info.contains("Verkauf: +66"), "Verkaufserlös 60 % von 110")
-	var upgrade_button := _game.hud.get_upgrade_button()
+	check(not _game.hud.has_method("get_upgrade_button"), "kein Upgrade-Knopf mehr")
+	var skill_button := _game.hud.get_skill_button()
 	var sell_button := _game.hud.get_sell_button()
-	check(not upgrade_button.disabled, "Upgrade ist mit 190 Credits bezahlbar")
-	check_eq(upgrade_button.text, "Upgrade: Ionenwerfer (110)")
+	check(not skill_button.disabled, "Skill-Tree-Knopf ist bei Auswahl aktiv")
+	check_eq(skill_button.text, "SKILL TREE")
 	check(not sell_button.disabled)
 	check_eq(sell_button.text, "Verkaufen (+66)")
 
 
-func test_upgrade_button_spends_credits_and_updates_model_hud_and_ring() -> void:
+func test_skill_unlock_spends_points_and_updates_model_hud_and_ring() -> void:
 	_start_game()
 	_game.economy.earn(100)
 	var tower := _build_in_game(FREE_POINTS[0], "clone_heavy")
 	_game.set_selected_tower(tower)
-	var upgrade_button := _game.hud.get_upgrade_button()
-	check_eq(upgrade_button.text, "Upgrade: Ionenwerfer (110)")
-	upgrade_button.pressed.emit()
-	check_eq(tower.get_level(), 2)
-	check_eq(_game.economy.resources, 300 - 110 - 110)
-	check_eq(tower.spent, 220)
-	check_eq(tower.get_visual().level, 2)
-	check_almost_eq(tower.attack_range, GameData.px(164.0), 0.001)
-	check_almost_eq(tower.get_range_ring_radius(), tower.attack_range, 0.001, "Reichweitenring wächst mit")
-	check_eq(_game.hud.get_toast_text(), "Ionenwerfer – Stufe 2 erreicht!")
+	check(not _game.hud.has_method("get_upgrade_button"), "kein Upgrade-Knopf mehr")
+	var skill_button := _game.hud.get_skill_button()
+	check(not skill_button.disabled, "Skill-Tree-Knopf ist aktiv")
+	check_eq(skill_button.text, "SKILL TREE")
+	# 7 Skillpunkte (Stufe 8) für den Pfad bis Ionenwerfer (Capstone, Stufe 4).
+	tower.add_xp(1180.0)
+	_game._refresh_tower_dock()
+	check_eq(_game.hud.get_skill_button().text, "SKILL TREE · 7")
+	check_eq(_game.economy.resources, 190, "Skills kosten keine Credits")
+	check(_game.open_skill_tree(tower), "Skill Tree öffnet sich")
+	var panel := _game.get_skill_tree_panel()
+	for sid in ["ct212_b1", "ct212_b2", "ct212_b3", "ct212_b6"]:
+		panel.unlock_requested.emit(sid)
+	_game.close_skill_tree()
+	check(tower.get_progress().has_skill("ct212_b6"), "Ionenwerfer freigeschaltet")
+	check_eq(tower.visual_tier(), 2)
+	check_eq(tower.get_visual().level, 2, "Capstone hebt die Ausführung auf 2")
+	check_almost_eq(tower.damage, 8.0 * 1.06, 0.001, "Resonanzspule: Schaden +6 %")
+	check_almost_eq(float(tower.stats["ion_bonus"]), 2.8, 0.001, "Ionenwerfer-Pfad: Ionenbonus ×1,4 (Obergrenze)")
+	check_almost_eq(tower.get_range_ring_radius(), tower.attack_range, 0.001, "Reichweitenring bleibt synchron")
 	var info := _game.hud.get_tower_info_text()
-	check(info.contains("★★☆"), "zwei Sterne für Stufe 2")
-	check(info.contains("Ionenwerfer"), "Upgradename erscheint")
-	check(info.contains("Schaden: 12"), "Schaden ×1,5")
-	check(info.contains("RW: 164"), "+14 Pixel Reichweite")
-	check(info.contains("×3 gegen Panzer"), "Ionenbonus ×1,5")
-	check(info.contains("Verkauf: +132"), "60 % von 220")
-	check_eq(upgrade_button.text, "Upgrade: Schwerer Ionenblaster (180)")
-	check(upgrade_button.disabled, "80 Credits reichen nicht für das nächste Upgrade")
-	_game._on_upgrade_pressed()
-	check_eq(tower.get_level(), 2, "ohne genug Credits kein Upgrade")
-	check_eq(_game.hud.get_toast_text(), "Nicht genug Credits für Schwerer Ionenblaster.")
-	_game.economy.earn(100)
-	check(not upgrade_button.disabled, "mit 180 Credits ist das Upgrade wieder wählbar")
-	upgrade_button.pressed.emit()
-	check_eq(tower.get_level(), 3)
-	check_eq(_game.economy.resources, 0)
-	check_eq(tower.spent, 400)
-	check_eq(_game.hud.get_toast_text(), "Schwerer Ionenblaster – Stufe 3 erreicht!")
-	info = _game.hud.get_tower_info_text()
-	check(info.contains("★★★") and info.contains("Stufe 3") and info.contains("Schaden: 18") and info.contains("RW: 178"), "Stufe 3 im Turm-Dock")
-	check_eq(upgrade_button.text, "Maximale Stufe erreicht")
-	check(upgrade_button.disabled)
-	check_eq(_game.hud.get_sell_button().text, "Verkaufen (+240)")
-	_game._on_upgrade_pressed()
-	check_eq(_game.hud.get_toast_text(), "Maximale Stufe erreicht.")
-	check_eq(tower.get_level(), 3)
+	check(info.contains("★ Basisausführung"), "Ausbaustufen gibt es nur im Skill Tree")
+	check(info.contains("×2.8 gegen Panzer"), "Ionenbonus erscheint im Dock")
+	check(info.contains("Schaden: 8.5"), "tatsächlicher Schaden 8,48 wird gerundet angezeigt")
+	check(info.contains("Verkauf: +66"), "Verkauf bleibt 60 % der Baukosten")
+	check_eq(_game.hud.get_skill_button().text, "SKILL TREE", "alle Punkte verbraucht")
+	_game._on_sell_pressed()
+	check_eq(_game.towers_root.get_child_count(), 0)
+	check_eq(_game.economy.resources, 190 + 66, "Verkauf erstattet 60 % der Baukosten")
 
 
 func test_sell_button_refunds_sixty_percent_and_frees_the_spot() -> void:
@@ -626,20 +663,19 @@ func test_sell_button_refunds_sixty_percent_and_frees_the_spot() -> void:
 	_game.economy.earn(50)
 	var tower := _build_in_game(FREE_POINTS[0], "clone_trooper")  # 60
 	_game.set_selected_tower(tower)
-	_game.hud.get_upgrade_button().pressed.emit()  # +70 → ausgegeben 130
-	check_eq(tower.get_level(), 2)
-	check_eq(_game.economy.resources, 250 - 60 - 70)
+	check_eq(tower.spent, 60, "Bauen kostet 60 Credits")
+	check_eq(_game.economy.resources, 250 - 60)
 	check(not _game.can_place_at(FREE_POINTS[0]), "unter dem Turm ist kein Platz frei")
 	var sell_button := _game.hud.get_sell_button()
-	check_eq(sell_button.text, "Verkaufen (+78)")
+	check_eq(sell_button.text, "Verkaufen (+36)")
 	sell_button.pressed.emit()
-	check_eq(_game.economy.resources, 120 + 78, "60 % von 130 Credits zurück")
-	check_eq(_game.hud.get_toast_text(), "Turm verkauft: +78 Credits")
+	check_eq(_game.economy.resources, 190 + 36, "60 % von 60 Credits zurück")
+	check_eq(_game.hud.get_toast_text(), "Turm verkauft: +36 Credits")
 	check(_game.can_place_at(FREE_POINTS[0]), "Platz ist nach dem Verkauf wieder frei")
 	check_null(_game.get_selected_tower())
 	check_eq(_game.hud.get_towers_value(), "0")
 	check_eq(_game.hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
-	check(_game.hud.get_upgrade_button().disabled)
+	check(not _game.hud._tower_buttons_box.visible, "im Leerzustand keine Turmknöpfe")
 	check(_game.hud.get_sell_button().disabled)
 	await tree.process_frame
 	check_eq(_game.towers_root.get_child_count(), 0, "Turm wurde entfernt")
@@ -674,11 +710,11 @@ func test_new_game_resets_selection_and_tower_dock() -> void:
 	_game.economy.earn(100)
 	var tower := _build_in_game(FREE_POINTS[0], "clone_heavy")
 	_game.set_selected_tower(tower)
-	check(_game.hud.get_upgrade_button().text.begins_with("Upgrade"))
+	check(not _game.hud.get_skill_button().disabled, "Skill-Tree-Knopf ist bei Auswahl aktiv")
 	_game.start_new_game()
 	_game.main_menu.close_instant()
 	check_null(_game.get_selected_tower())
 	check_eq(_game.hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
-	check(_game.hud.get_upgrade_button().disabled)
+	check(_game.hud.get_skill_button().disabled)
 	check(_game.hud.get_sell_button().disabled)
 	check_eq(_game.towers_root.get_child_count(), 0)

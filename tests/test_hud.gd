@@ -36,10 +36,10 @@ func test_initial_state_matches_original_defaults() -> void:
 	check_eq(_hud.get_speed(), 1)
 	check(not _hud.is_autostart_on())
 	check_eq(_hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
-	check(_hud._upgrade_button.disabled)
+	check(not _hud._tower_buttons_box.visible, "im Leerzustand keine Turmknöpfe")
 	check(_hud._sell_button.disabled)
-	check_eq(_hud._upgrade_button.text, "Upgrade")
 	check_eq(_hud._sell_button.text, "Verkaufen")
+	check(not _hud.has_method("get_upgrade_button"), "kein Upgrade-Knopf mehr")
 	check(not _hud.is_help_visible())
 	check(not _hud.is_end_overlay_visible())
 	check(not _hud.is_phase_badge_visible())
@@ -184,7 +184,7 @@ func test_build_cards_match_original_data() -> void:
 	var jedi_texts := collect_texts(_hud.get_card("ahsoka"))
 	check(jedi_texts.has("Ahsoka Tano"))
 	check(jedi_texts.has("120 Credits"))
-	check(jedi_texts.has("Nahkampf mit zwei Lichtschwertern. Ab Stufe 2 Wurf."))
+	check(jedi_texts.has("Nahkampf mit zwei Lichtschwertern. Lichtschwertwurf per Skill Tree."))
 
 
 func _find_portrait(node: Node) -> UnitPortrait:
@@ -243,19 +243,20 @@ func test_build_state_selection_availability_and_events() -> void:
 
 
 func test_tower_dock_info_and_enabled_state() -> void:
-	_hud.show_tower_info("[b]Klon-Soldat[/b] · Stufe 1\nSchaden: 9", "Upgrade: Doppelschütze (70 Credits)", true, "Verkaufen (+36)", true)
+	_hud.show_tower_info("[b]Klon-Soldat[/b] · Basisausführung\nSchaden: 9", "Verkaufen (+36)", true)
 	check(_hud.get_tower_info_text().contains("Klon-Soldat"))
-	check_eq(_hud._upgrade_button.text, "Upgrade: Doppelschütze (70 Credits)")
+	check(_hud._tower_buttons_box.visible, "Turmknöpfe erscheinen mit der Auswahl")
 	check_eq(_hud._sell_button.text, "Verkaufen (+36)")
-	check(not _hud._upgrade_button.disabled)
 	check(not _hud._sell_button.disabled)
-	check_almost_eq(_hud._upgrade_button.modulate.a, 1.0)
-	_hud.show_tower_info("x", "Maximale Stufe erreicht", false, "Verkaufen (+36)", true)
-	check(_hud._upgrade_button.disabled)
-	check_almost_eq(_hud._upgrade_button.modulate.a, 0.45)
+	check_almost_eq(_hud._sell_button.modulate.a, 1.0)
+	check_eq(_hud._skill_button.text, "SKILL TREE")
+	check(_hud._skill_button.disabled, "reiner Text-Aufruf ohne Skill-Kontext deaktiviert den Skill-Tree-Knopf")
+	_hud.show_tower_info("x", "Verkaufen (+36)", false)
+	check(_hud._sell_button.disabled)
+	check_almost_eq(_hud._sell_button.modulate.a, 0.45)
 	_hud.show_tower_idle()
 	check_eq(_hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
-	check(_hud._upgrade_button.disabled)
+	check(not _hud._tower_buttons_box.visible)
 	check(_hud._sell_button.disabled)
 
 

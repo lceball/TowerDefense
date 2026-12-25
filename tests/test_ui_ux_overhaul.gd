@@ -417,7 +417,7 @@ func test_successful_placement_deducts_credits_keeps_lock_and_closes_when_select
 
 # --- Trupp-Panel, Boss, Endbildschirme ---------------------------------------------
 
-func test_selected_unit_panel_shows_real_values_upgrade_and_sell() -> void:
+func test_selected_unit_panel_shows_real_values_skill_and_sell() -> void:
 	_begin_battle()
 	_game.economy.earn(300)
 	await _frames(2)
@@ -432,8 +432,8 @@ func test_selected_unit_panel_shows_real_values_upgrade_and_sell() -> void:
 	check(not hud._tower_idle_box.visible)
 	check_eq(hud._tower_name_label.text, "Klon-Soldat")
 	check_eq(hud.get_selected_tower_portrait_type(), "clone_trooper")
-	check(hud._tower_level_label.text.contains("Stufe 1 / 3"))
-	check(hud._tower_level_label.text.begins_with("★☆☆"))
+	check(hud._tower_level_label.text.contains("Basisausführung"), "Panel zeigt die Basisausführung")
+	check(hud._tower_level_label.text.contains("nur Skill Tree"))
 	check_eq(hud.get_tower_detail_value("Schaden"), "9")
 	check_eq(hud.get_tower_detail_value("Reichweite"), "130")
 	check_eq(hud.get_tower_detail_value("Feuerrate"), "2.2 / s")
@@ -442,25 +442,28 @@ func test_selected_unit_panel_shows_real_values_upgrade_and_sell() -> void:
 	check_eq(hud.get_tower_detail_value("Leben"), "", "keine künstlichen Lebenspunkte")
 	check(not has_text(hud._tower_active_box, "Leben"), "für Einheiten ohne HP wird kein Leben-Feld gezeigt")
 	check(not has_text(hud._tower_active_box, "RW "), "keine alte Fließtext-Zeile im neuen Panel")
-	var upgrade_button := hud.get_upgrade_button()
-	check_eq(upgrade_button.text, "Upgrade: Doppelschütze (70)")
-	check(not upgrade_button.disabled)
+	check(not hud.has_method("get_upgrade_button"), "es gibt keinen Upgrade-Knopf mehr")
+	var skill_button := hud.get_skill_button()
+	check_eq(skill_button.text, "SKILL TREE")
+	check(not skill_button.disabled, "Skill-Tree-Knopf ist aktiv")
 	var sell_button := hud.get_sell_button()
 	check_eq(sell_button.text, "Verkaufen (+36)")
 	check(not sell_button.disabled)
-	# bestehende Upgrade-Logik und Aktualisierung des Panels
-	upgrade_button.pressed.emit()
-	check_eq(tower.get_level(), 2)
-	check_eq(_game.economy.resources, 370, "200 + 300 - 60 - 70")
-	check_eq(hud.get_toast_text(), "Doppelschütze – Stufe 2 erreicht!")
-	check(hud._tower_level_label.text.contains("Stufe 2 / 3"))
-	check_eq(hud._tower_upgrade_label.text, "Doppelschütze")
-	check(hud._tower_upgrade_label.visible)
-	check_eq(hud.get_tower_detail_value("Schaden"), "13.5", "tatsächlicher Schaden der Stufe 2")
-	check_eq(hud.get_tower_detail_value("Reichweite"), "144")
-	check_eq(hud.get_tower_detail_value("Verkauf"), "+78")
-	check_eq(hud.get_upgrade_button().text, "Upgrade: Veteranen-Trupp (120)")
-	check_eq(hud.get_sell_button().text, "Verkaufen (+78)")
+	# Skill-Fortschritt: Ein Aufstieg gibt 1 Punkt; der Knoten aktualisiert Werte und Panel.
+	tower.add_xp(60.0)
+	_game._refresh_tower_dock()
+	check_eq(hud.get_skill_button().text, "SKILL TREE · 1", "verfügbarer Skillpunkt am Knopf")
+	check(hud.get_tower_skill_text().contains("Level 2/10"), "Skill-Zeile zeigt den Aufstieg")
+	skill_button.pressed.emit()
+	check(_game.is_skill_tree_open(), "Skill-Tree-Knopf öffnet den Baum")
+	_game.get_skill_tree_panel().unlock_requested.emit("ct501_a1")
+	check(tower.get_progress().has_skill("ct501_a1"), "Weites Auge freigeschaltet")
+	_game.close_skill_tree()
+	check_eq(hud._tower_spec_label.text, "Spezialisierung: Jägerblick")
+	check(hud._tower_spec_label.visible)
+	check_eq(hud.get_tower_detail_value("Reichweite"), "146", "Reichweite +12 % aus dem Skill")
+	check_eq(hud.get_tower_detail_value("Verkauf"), "+36", "Verkaufswert bleibt der Baukosten-Anteil")
+	check_eq(hud.get_skill_button().text, "SKILL TREE", "Punkt ist verbraucht")
 	# bestehende Verkaufslogik
 	hud.get_sell_button().pressed.emit()
 	check_eq(_game.towers_root.get_child_count(), 0)
@@ -468,8 +471,9 @@ func test_selected_unit_panel_shows_real_values_upgrade_and_sell() -> void:
 	check(hud._tower_idle_box.visible)
 	check(not hud._tower_active_box.visible)
 	check(has_text(hud._tower_idle_box, HUD.TOWER_IDLE_TEXT))
-	check_eq(_game.economy.resources, 448, "370 + 78 Verkaufswert")
-	check(hud.get_upgrade_button().disabled and hud.get_sell_button().disabled)
+	check_eq(_game.economy.resources, 476, "440 + 36 Verkaufswert")
+	check(not hud._tower_buttons_box.visible, "nach dem Verkauf keine Turmknöpfe")
+	check(hud.get_sell_button().disabled)
 
 
 func test_boss_bar_shows_name_live_damage_ghost_bar_and_hides_cleanly() -> void:

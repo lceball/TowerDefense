@@ -242,7 +242,7 @@ func _build_drifts() -> void:
 	# Eigener, heller Schneewerkstoff: klare Farbkacheln, leichtes Eigenglühen.
 	var material := SurfaceLibrary.create("snow", {
 		"base_color": Color(0.74, 0.82, 0.93), "detail_scale": 0.5,
-		"self_light": 0.06, "sparkle": 0.35, "tint_variation": 0.10,
+		"self_light": 0.06, "sparkle": 0.25, "tint_variation": 0.03, "frost": 0.02,
 	})
 	prism.material = material
 	var mm := MultiMesh.new()

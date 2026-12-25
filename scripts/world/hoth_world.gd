@@ -1,10 +1,12 @@
 class_name HothWorld
 extends Node3D
 const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
-## Hoth-Welt: Schneeterrain, Eisgipfel, Pfad als Schneerinne, Leuchtfeuer,
-## Echo Base, Sternenzerstörer, Snowspeeder und atmosphärische Partikel.
+## Hoth-Welt: Schneeterrain, Eisgipfel, neue durchgehende Eisstraße, Echo Base,
+## Sternenzerstörer, Snowspeeder, fernes Gefecht am Himmel und atmosphärische Partikel.
 ## Pfad und Wegpunkte bleiben dieselben wie in Schritt 1/2, damit die Gegnerlogik
 ## unverändert funktioniert. Türme werden frei auf dem Spielfeld platziert.
+## Neben der Straße stehen keine Laternen, Pfosten oder Leuchtfeuer mehr: Die
+## Fläche an der Strecke bleibt frei für Türme.
 
 const PATH_Y := 0.08
 const PATH_WIDTH := 1.8
@@ -12,7 +14,11 @@ const PATH_WIDTH := 1.8
 const ROAD_CORNER_RADIUS := 2.0
 const ROAD_ARC_STEPS := 10
 const ROAD_SHADER := preload("res://shaders/hoth_road.gdshader")
-const ROAD_DRIFT_SHADER := preload("res://shaders/hoth_road_drift.gdshader")
+const STREAK_SHADER := preload("res://shaders/space_streak.gdshader")
+const FLAK_SHADER := preload("res://shaders/fx_flak.gdshader")
+## Halbe Breite der Fahrbahn und Ende der Straße am Hangartor.
+const ROAD_HALF_WIDTH := 0.95
+const ROAD_END_X := 13.52
 const WAYPOINTS: Array[Vector3] = [
 	Vector3(-15.5, PATH_Y, -3.5),
 	Vector3(-7.0, PATH_Y, -3.5),
@@ -33,9 +39,6 @@ const HANGAR_GATE_X := 13.42
 const STAR_DESTROYER_POSITION := Vector3(430.0, 150.0, -760.0)
 const STAR_DESTROYER_ROTATION := Vector3(4.0, 190.0, -18.0)
 
-const BEACON_CYAN := Color(0.35, 0.78, 1.0)
-const BEACON_AMBER := Color(1.0, 0.65, 0.34)
-
 @onready var path: Path3D = $Path
 
 var terrain: HothTerrain
@@ -44,9 +47,15 @@ var star_destroyer: StarDestroyer
 var weather: HothWeather
 var speeders: Array[SkySpeeder] = []
 
-var _beacons: Array[Dictionary] = []
-var _entry_lights: Array[Dictionary] = []
-var _time := 0.0
+var _sky_battle: Node3D = null
+var _tracers: Array[Dictionary] = []
+var _flak: Array[Dictionary] = []
+var _battle_rng := RandomNumberGenerator.new()
+var _battle_time := 0.0
+var _tracer_timer := 0.55
+var _flak_timer := 0.95
+var _tracer_spawned := 0
+var _flak_spawned := 0
 ## Dekorationssichtweite: Sichtweite für ferne Kulisse je Stufe (0 = unbegrenzt).
 const DECOR_RANGES := {"low": 340.0, "medium": 560.0, "high": 0.0, "ultra": 0.0}
 var _decor_level: String = "high"
@@ -57,29 +66,19 @@ var _decor_nodes_updated: int = 0
 func _ready() -> void:
 	_build_path_curve()
 	_build_path_visual()
-	_build_beacons()
-	_build_entry_posts()
 	_build_terrain()
 	_build_echo_base()
 	_build_glacier_gate()
 	_build_hangar_gate()
 	_build_star_destroyer()
 	_build_speeders()
+	_build_sky_battle()
 	_build_weather()
 
 
 func _process(delta: float) -> void:
-	_time += delta
-	_pulse_lights(_beacons)
-	_pulse_lights(_entry_lights)
-
-
-func _pulse_lights(lights: Array[Dictionary]) -> void:
-	for entry in lights:
-		var mat: StandardMaterial3D = entry["material"]
-		var phase: float = entry["phase"]
-		var base_energy: float = entry["energy"]
-		mat.emission_energy_multiplier = base_energy + 0.55 * sin(_time * 2.7 + phase)
+	if _sky_battle != null and _sky_battle.visible:
+		_update_sky_battle(delta)
 
 
 func get_spawn_position() -> Vector3:
@@ -106,10 +105,6 @@ func get_environment() -> HothEnvironment:
 	return get_node_or_null("../WorldEnvironment") as HothEnvironment
 
 
-func get_beacon_count() -> int:
-	return _beacons.size()
-
-
 ## Wendet die Grafikwerte (Profil/Einzeloptionen, Schneefall, Effekte) auf Partikel,
 ## Beleuchtung und Dekorationssichtweite an.
 func apply_graphics(graphics: Dictionary, high_contrast: bool = false) -> void:
@@ -127,6 +122,9 @@ func apply_graphics(graphics: Dictionary, high_contrast: bool = false) -> void:
 func apply_decor_range(decor_level: String, space_mode: bool = false) -> void:
 	_decor_level = decor_level
 	_decor_space_mode = space_mode
+	# Das ferne Himmelsgefecht gehört zur Hoth-Karte und bleibt im Weltraum-Menü aus.
+	if _sky_battle != null:
+		_sky_battle.visible = not space_mode
 	var range_end := 0.0
 	if not space_mode:
 		range_end = float(DECOR_RANGES.get(decor_level, 0.0))
@@ -172,6 +170,17 @@ func road_centerline_2d() -> Array[Vector2]:
 	return HothGeometry.round_polyline(corners, ROAD_CORNER_RADIUS, ROAD_ARC_STEPS)
 
 
+## Straßenmittellinie für die Darstellung: sie läuft durchgehend vom Gletschertor
+## (linker Anfang) bis an das Hangartor (rechtes Ende), damit Fahrbahn und
+## Schneewälle als ein Stück ohne Nähte gebaut werden.
+func road_visual_centerline_2d() -> Array[Vector2]:
+	var corners: Array[Vector2] = [Vector2(GLACIER_GATE_ROAD_END_X, WAYPOINTS[0].z)]
+	for point in WAYPOINTS:
+		corners.append(Vector2(point.x, point.z))
+	corners.append(Vector2(ROAD_END_X, WAYPOINTS[WAYPOINTS.size() - 1].z))
+	return HothGeometry.round_polyline(corners, ROAD_CORNER_RADIUS, ROAD_ARC_STEPS)
+
+
 func _build_path_curve() -> void:
 	var curve := Curve3D.new()
 	for point in road_centerline_2d():
@@ -186,20 +195,10 @@ func path_points_2d() -> Array[Vector2]:
 	return out
 
 
-# --- Pfad als Schneerinne -------------------------------------------------------
-
-func _path_material(color: Color, roughness: float, metallic: float = 0.05, rim: float = 0.0) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = roughness
-	mat.metallic = metallic
-	mat.metallic_specular = 0.55
-	if rim > 0.0:
-		mat.rim_enabled = true
-		mat.rim = rim
-		mat.rim_tint = 0.5
-	return mat
-
+# --- Neue Eisstraße -------------------------------------------------------------
+## Die Straße besteht nur noch aus der Fahrbahn und zwei flachen Schneewällen.
+## Laternen, Pfosten, Leuchtfeuer, Markierungsplatten und lose Brocken am Rand sind
+## entfernt: Neben der Strecke ist damit alles frei für Türme.
 
 func _add_path_mesh(parent: Node3D, node_name: String, mesh: ArrayMesh, material: Material, cast_shadow: bool = false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -212,359 +211,182 @@ func _add_path_mesh(parent: Node3D, node_name: String, mesh: ArrayMesh, material
 
 
 func _build_path_visual() -> void:
-	# Dichte, stetige Mittellinie mit runden 90°-Ecken: Straße, Wälle, Markierungen,
-	# Pfosten und Felsen folgen alle derselben Linie.
-	var pts := road_centerline_2d()
+	var pts := road_visual_centerline_2d()
 	var root := Node3D.new()
 	root.name = "PathVisual"
 	add_child(root)
 
-	# Neue Fahrbahn: quergewölbtes Band aus blauweißem Packeis mit Relief, klar
-	# geschnittenen Fahrspuren, Schneepolstern und Rissen (Straßen-Shader).
+	# Durchgehende Fahrbahn vom Gletschertor bis zum Hangartor: ein einziges,
+	# quergewölbtes Band mit dem Straßen-Shader (Plattenfugen, Fahrspuren, Schnee,
+	# Rand- und Mittellinien, eingelassene Lichtbänder). Die Kante liegt 26 mm über dem
+	# ebenen Spielfeld – genug Abstand gegen Z-Flackern mit Terrain und Schneewall, und
+	# der Schneewall steckt mit seiner Innenkante 1 cm darunter (kein Zipper-Rand mehr).
 	var road_mat := ShaderMaterial.new()
 	road_mat.shader = ROAD_SHADER
-	road_mat.set_shader_parameter("road_width", 1.96)
-	_add_path_mesh(root, "IceRoad", HothGeometry.build_road_camber(pts, 0.98, 0.036, 0.020), road_mat)
-	# Dünner, windverwehter Schneeschleier über der Fahrbahn.
-	var drift_mat := ShaderMaterial.new()
-	drift_mat.shader = ROAD_DRIFT_SHADER
-	drift_mat.render_priority = 1
-	_add_path_mesh(root, "IceSheen", HothGeometry.build_road_strip(pts, 0.86, 0.0, 0.060), drift_mat)
-	# Glänzende vereiste Ränder als klare Kante zwischen Fahrbahn und Schneewall.
-	var edge_col := Color(0.74, 0.88, 0.99)
-	var edge_mat := SurfaceLibrary.create("ice_trim", {"base_color": edge_col})
-	for side in [-1.0, 1.0]:
-		_add_path_mesh(root, "EdgeLine%+.0f" % side, HothGeometry.build_road_strip(pts, 0.032, float(side) * 0.885, 0.041), edge_mat)
-	# Scharf geschobene Schneewälle: steile Innenkante, ebene Krone, Außenflanke.
+	road_mat.set_shader_parameter("road_width", ROAD_HALF_WIDTH * 2.0)
+	_add_path_mesh(root, "IceRoad", HothGeometry.build_ice_road(pts, ROAD_HALF_WIDTH, 0.050, 0.030), road_mat)
+
+	# Zwei flache, gerundete Schneewälle als saubere Kante zur Schneefläche.
 	var bank_mat := SurfaceLibrary.create("snow_bank")
 	for side in [-1.0, 1.0]:
-		var bank_mesh := HothGeometry.build_plowed_banks(pts, 0.98, float(side), Color(0.80, 0.86, 0.94), Color(0.62, 0.72, 0.86))
+		var bank_mesh := HothGeometry.build_road_banks(pts, ROAD_HALF_WIDTH, float(side), Color(0.70, 0.80, 0.93), Color(0.52, 0.66, 0.85), 0.13)
 		_add_path_mesh(root, "SnowBank%+.0f" % side, bank_mesh, bank_mat, true)
 
-	_build_path_markings(root, pts)
-	_build_road_ice_chunks(root, pts)
-	_build_path_posts(root, pts)
-	_build_path_rocks(root, pts)
-	_build_path_aprons(root, pts, road_mat, drift_mat, edge_mat, bank_mat)
+
+# --- Fernes Gefecht am Himmel ----------------------------------------------------
+## Atmosphärische Gefechtsspuren über dem Schlachtfeld: vereinzelte Leuchtspuren
+## (grün/rot) ziehen hoch über den Bergen, dazu kleine orange/cyanfarbene
+## Flak-Blitze. Reine Kulisse, keine Spielmechanik.
+
+func _build_sky_battle() -> void:
+	_sky_battle = Node3D.new()
+	_sky_battle.name = "SkyBattle"
+	add_child(_sky_battle)
+	_battle_rng.seed = 60217
+	var tracer_mesh := SphereMesh.new()
+	tracer_mesh.radius = 1.0
+	tracer_mesh.height = 2.0
+	tracer_mesh.radial_segments = 8
+	tracer_mesh.rings = 4
+	for i in 6:
+		var mat := ShaderMaterial.new()
+		mat.shader = STREAK_SHADER
+		mat.set_shader_parameter("color", Color(0.45, 1.0, 0.55, 1.0))
+		mat.set_shader_parameter("core_boost", 2.6)
+		mat.set_shader_parameter("tail_fade", 1.3)
+		var mi := MeshInstance3D.new()
+		mi.name = "Tracer%d" % i
+		mi.mesh = tracer_mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		_sky_battle.add_child(mi)
+		_tracers.append({"node": mi, "mat": mat, "active": false, "life": 0.0, "duration": 0.8, "dir": Vector3.ZERO, "speed": 0.0})
+	var flak_mesh := SphereMesh.new()
+	flak_mesh.radius = 1.0
+	flak_mesh.height = 2.0
+	flak_mesh.radial_segments = 10
+	flak_mesh.rings = 6
+	for i in 5:
+		var mat := ShaderMaterial.new()
+		mat.shader = FLAK_SHADER
+		mat.set_shader_parameter("color", Color(1.0, 0.72, 0.45, 1.0))
+		mat.set_shader_parameter("intensity", 2.4)
+		var mi := MeshInstance3D.new()
+		mi.name = "Flak%d" % i
+		mi.mesh = flak_mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		_sky_battle.add_child(mi)
+		_flak.append({"node": mi, "mat": mat, "active": false, "life": 0.0, "duration": 0.6, "size": 1.6})
 
 
-## Straßenanschlüsse an beiden Enden: links läuft die Fahrbahn in das Gletschertor,
-## rechts bis an das Hangartor von Echo Base. Der Gegnerpfad bleibt unverändert.
-func _build_path_aprons(root: Node3D, pts: Array[Vector2], road_mat: ShaderMaterial, drift_mat: ShaderMaterial, edge_mat: Material, bank_mat: Material) -> void:
-	var start_z := WAYPOINTS[0].z
-	var start_pts: Array[Vector2] = [Vector2(GLACIER_GATE_ROAD_END_X, start_z), Vector2(WAYPOINTS[0].x, start_z)]
-	# UV.y läuft über die Anschlüsse hinweg durch: der Start endet bei 0 (Beginn der
-	# Hauptstraße), der Endanschluss beginnt bei deren Gesamtlänge. So setzt das
-	# Straßenmuster an der Naht ohne Sprung fort.
-	var start_v := -_polyline_length(start_pts)
-	_add_path_mesh(root, "StartRoad", HothGeometry.build_road_camber(start_pts, 0.98, 0.036, 0.020, Color.WHITE, start_v), road_mat)
-	_add_path_mesh(root, "StartSheen", HothGeometry.build_road_strip(start_pts, 0.86, 0.0, 0.060, Color.WHITE, start_v), drift_mat)
-	for side in [-1.0, 1.0]:
-		_add_path_mesh(root, "StartEdge%+.0f" % side, HothGeometry.build_road_strip(start_pts, 0.032, float(side) * 0.885, 0.041, Color.WHITE, start_v), edge_mat)
-	# Schneewälle bis an die Torpfeiler weiterführen, damit kein Schnitt im Nichts bleibt.
-	var start_bank_pts: Array[Vector2] = [Vector2(-16.25, start_z), Vector2(WAYPOINTS[0].x, start_z)]
-	for side in [-1.0, 1.0]:
-		_add_path_mesh(root, "StartBank%+.0f" % side, HothGeometry.build_plowed_banks(start_bank_pts, 0.98, float(side), Color(0.80, 0.86, 0.94), Color(0.62, 0.72, 0.86)), bank_mat, true)
-	# Der Endanschluss setzt nur am letzten Straßenpunkt an und verlängert die Fahrbahn
-	# bis an das Hangartor. Die Punkte davor gehören bereits zur Hauptstraße und dürfen
-	# nicht erneut gebaut werden (sonst überlagern sich die Flächen).
-	var end_z := WAYPOINTS[WAYPOINTS.size() - 1].z
-	var end_pts: Array[Vector2] = [pts[pts.size() - 1], Vector2(13.52, end_z)]
-	var end_v := _polyline_length(pts)
-	_add_path_mesh(root, "ApronRoad", HothGeometry.build_road_camber(end_pts, 0.98, 0.036, 0.020, Color.WHITE, end_v), road_mat)
-	_add_path_mesh(root, "ApronSheen", HothGeometry.build_road_strip(end_pts, 0.86, 0.0, 0.060, Color.WHITE, end_v), drift_mat)
-	var end_bank_pts: Array[Vector2] = [Vector2(WAYPOINTS[WAYPOINTS.size() - 1].x, end_z), Vector2(13.5, end_z)]
-	for side in [-1.0, 1.0]:
-		_add_path_mesh(root, "EndBank%+.0f" % side, HothGeometry.build_plowed_banks(end_bank_pts, 0.98, float(side), Color(0.80, 0.86, 0.94), Color(0.62, 0.72, 0.86)), bank_mat, true)
-
-
-## Länge einer Punktfolge (XZ) in Metern.
-func _polyline_length(points: Array[Vector2]) -> float:
-	var total := 0.0
-	for i in range(1, points.size()):
-		total += points[i].distance_to(points[i - 1])
-	return total
-
-
-# --- Pfad-Details: Markierung, Leitpfosten, Eisbrocken --------------------------
-
-## Gleichmäßige Stützpunkte entlang der Pfadlinie (XZ).
-func _sample_path(pts: Array[Vector2], spacing: float, inset: float) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var carry := 0.0
-	for i in pts.size() - 1:
-		var a := pts[i]
-		var b := pts[i + 1]
-		var seg := b - a
-		var length := seg.length()
-		if length < 0.001:
+func _update_sky_battle(delta: float) -> void:
+	var dt := maxf(delta, 0.0)
+	_battle_time += dt
+	_tracer_timer -= dt
+	if _tracer_timer <= 0.0:
+		_spawn_tracer()
+		_tracer_timer = _battle_rng.randf_range(0.55, 1.45)
+	_flak_timer -= dt
+	if _flak_timer <= 0.0:
+		_spawn_flak_burst()
+		_flak_timer = _battle_rng.randf_range(0.85, 2.0)
+	for t in _tracers:
+		if not t["active"]:
 			continue
-		var dir := seg / length
-		var n := Vector2(-dir.y, dir.x)
-		var t := carry
-		var t_min := inset if i == 0 else 0.0
-		var t_max := length - (inset if i == pts.size() - 2 else 0.0)
-		while t <= t_max:
-			if t >= t_min:
-				out.append({"pos": a + dir * t, "dir": dir, "n": n})
-			t += spacing
-		carry = t - length
-	return out
-
-
-func _build_path_markings(root: Node3D, pts: Array[Vector2]) -> void:
-	var st := HothGeometry.begin()
-	var col := Color(0.84, 0.92, 0.99)
-	for s in _sample_path(pts, 2.0, 0.9):
-		var p: Vector2 = s["pos"]
-		var d: Vector2 = s["dir"]
-		var basis := Basis(Vector3.UP, atan2(d.x, d.y))
-		HothGeometry.add_box_basis(st, Vector3(p.x, 0.058, p.y), Vector3(0.070, 0.012, 0.58), col, basis)
-	_add_path_mesh(root, "RoadMarkings", HothGeometry.commit(st), SurfaceLibrary.create("ice_trim", {"base_color": col, "roughness_base": 0.30, "frost": 0.22, "sparkle": 0.35}))
-
-
-## Lose blaue Eisbrocken am Straßenrand als plastische Modell-Details.
-func _build_road_ice_chunks(root: Node3D, pts: Array[Vector2]) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9187
-	var chunk_mesh := _ice_chunk_mesh()
-	chunk_mesh.surface_set_material(0, SurfaceLibrary.create("ice_chunk", {
-		"use_vertex_color": true, "vertex_color_srgb": false, "base_color": Color(0.84, 0.93, 1.0),
-		"snow_amount": 0.45, "strata": 0.25, "sparkle": 0.5, "frost": 0.4,
-	}))
-	var transforms: Array[Transform3D] = []
-	for s in _sample_path(pts, 1.55, 0.6):
-		if rng.randf() < 0.42:
+		var life: float = float(t["life"]) + dt
+		t["life"] = life
+		var duration: float = t["duration"]
+		var node: MeshInstance3D = t["node"]
+		if life >= duration:
+			t["active"] = false
+			node.visible = false
 			continue
-		var p: Vector2 = s["pos"]
-		var n: Vector2 = s["n"]
-		var side := 1.0 if rng.randf() < 0.5 else -1.0
-		var q := p + n * (side * rng.randf_range(0.965, 1.035))
-		var sc := Vector3(rng.randf_range(0.17, 0.32), rng.randf_range(0.06, 0.11), rng.randf_range(0.14, 0.26))
-		var b := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
-		b = b.rotated(Vector3.RIGHT, rng.randf_range(-0.18, 0.18))
-		b = b.rotated(Vector3.FORWARD, rng.randf_range(-0.22, 0.22))
-		b = b.scaled(sc)
-		transforms.append(Transform3D(b, Vector3(q.x, 0.030, q.y)))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = chunk_mesh
-	mm.instance_count = transforms.size()
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "RoadIceChunks"
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	root.add_child(mmi)
-
-
-func _build_path_posts(root: Node3D, pts: Array[Vector2]) -> void:
-	var solid := HothGeometry.begin()
-	var glow := HothGeometry.begin()
-	var dark := Color(0.10, 0.12, 0.16)
-	var steel := Color(0.44, 0.50, 0.58)
-	var amber := Color(1.0, 0.62, 0.28)
-	for s in _sample_path(pts, 3.4, 1.4):
-		var p: Vector2 = s["pos"]
-		var n: Vector2 = s["n"]
-		for side in [-1.0, 1.0]:
-			var q := p + n * (float(side) * 1.80)
-			# Low-Poly-Leitpfosten: sechseckiger Fuß, facettierter Schaft mit Stahlring,
-			# kleines Reflexschild zur Fahrbahn und leuchtende Kristall-Warnkappe.
-			HothGeometry.add_cyl(solid, Vector3(q.x, 0.075, q.y), 0.075, 0.095, 0.15, 6, dark)
-			HothGeometry.add_cyl(solid, Vector3(q.x, 0.34, q.y), 0.030, 0.052, 0.52, 6, dark)
-			HothGeometry.add_cyl(solid, Vector3(q.x, 0.40, q.y), 0.068, 0.068, 0.05, 6, steel)
-			HothGeometry.add_cyl(solid, Vector3(q.x, 0.585, q.y), 0.050, 0.062, 0.06, 6, steel)
-			var plate_pos := Vector3(q.x - n.x * float(side) * 0.062, 0.31, q.y - n.y * float(side) * 0.062)
-			var plate_yaw := atan2(n.x, n.y)
-			HothGeometry.add_box_basis(solid, plate_pos, Vector3(0.024, 0.15, 0.12), steel, Basis(Vector3.UP, plate_yaw))
-			HothGeometry.add_box_basis(solid, plate_pos, Vector3(0.030, 0.055, 0.085), amber, Basis(Vector3.UP, plate_yaw))
-			HothGeometry.add_cyl(glow, Vector3(q.x, 0.635, q.y), 0.020, 0.048, 0.055, 6, amber)
-			HothGeometry.add_sphere(glow, Vector3(q.x, 0.672, q.y), 0.045, amber, 6, 3)
-	var solid_mat := SurfaceLibrary.create("post")
-	_add_path_mesh(root, "GuidePosts", HothGeometry.commit(solid), solid_mat, true)
-	var glow_mat := _path_material(Color(1.0, 0.62, 0.28), 0.4, 0.0)
-	glow_mat.emission_enabled = true
-	glow_mat.emission = Color(1.0, 0.60, 0.26)
-	glow_mat.emission_energy_multiplier = 2.0
-	_add_path_mesh(root, "GuidePostLights", HothGeometry.commit(glow), glow_mat)
-
-
-func _build_path_rocks(root: Node3D, pts: Array[Vector2]) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4417
-	var material := SurfaceLibrary.create("rock")
-	var mesh := HothGeometry.build_rock_mesh(0.23)
-	mesh.surface_set_material(0, material)
-	var transforms: Array[Transform3D] = []
-	var samples := _sample_path(pts, 2.05, 1.4)
-	for i in samples.size():
-		if rng.randf() < 0.22:
+		var pos: Vector3 = node.position + (t["dir"] as Vector3) * float(t["speed"]) * dt
+		node.position = pos
+		var k := clampf(life / duration, 0.0, 1.0)
+		node.transparency = clampf((k - 0.72) / 0.28, 0.0, 1.0) + (1.0 - smoothstep(0.0, 0.10, k)) * 0.5
+	for fl in _flak:
+		if not fl["active"]:
 			continue
-		var s: Dictionary = samples[i]
-		var p: Vector2 = s["pos"]
-		var n: Vector2 = s["n"]
-		var side := 1.0 if (i % 2 == 0) else -1.0
-		var off := rng.randf_range(1.82, 2.12)
-		var q := p + n * (side * off)
-		var sc := rng.randf_range(0.20, 0.36)
-		var b := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
-		b = b.scaled(Vector3(sc * rng.randf_range(0.9, 1.3), sc * rng.randf_range(0.7, 1.05), sc * rng.randf_range(0.9, 1.25)))
-		transforms.append(Transform3D(b, Vector3(q.x, -0.03, q.y)))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = transforms.size()
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "PathRocks"
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	root.add_child(mmi)
-
-
-# --- Leuchtfeuer an den Pfadecken -------------------------------------------------
-
-func _make_beacon(pos: Vector3, color: Color, phase: float, list: Array[Dictionary], with_base: bool = true) -> Node3D:
-	# Low-Poly-Leuchtfeuer: achteckiger Stufensockel, facettierter Mast mit Ringen und
-	# Querstreben, Kristall-Laterne im Käfig und sechseckiges Pyramidendach.
-	var beacon := Node3D.new()
-	beacon.position = pos
-	var dark := SurfaceLibrary.create("base_metal", {
-		"base_color": Color(0.26, 0.33, 0.43), "panel_scale": 3.2, "panel_seed": 1.0,
-		"metallic_base": 0.4, "roughness_base": 0.5, "snow_amount": 0.5, "grime_height": 0.35,
-	})
-	var metal := SurfaceLibrary.create("base_metal", {
-		"base_color": Color(0.56, 0.66, 0.78), "panel_scale": 0.0, "metallic_base": 0.6,
-		"roughness_base": 0.38, "snow_amount": 0.45, "frost": 0.4, "grime_height": 0.35,
-		"ground_grime": 0.35, "bump_height": 0.004,
-	})
-	var snow_mat := SurfaceLibrary.create("snow", {
-		"base_color": Color(0.76, 0.83, 0.93), "detail_scale": 1.6,
-		"self_light": 0.05, "sparkle": 0.35,
-	})
-	var lamp := StandardMaterial3D.new()
-	lamp.albedo_color = color
-	lamp.emission_enabled = true
-	lamp.emission = color
-	lamp.emission_energy_multiplier = 2.2
-	lamp.roughness = 0.3
-
-	var y0 := 0.0
-	if with_base:
-		var base_st := HothGeometry.begin()
-		HothGeometry.add_cyl(base_st, Vector3(0.0, 0.07, 0.0), 0.30, 0.35, 0.14, 8, Color.WHITE)
-		HothGeometry.add_cyl(base_st, Vector3(0.0, 0.20, 0.0), 0.22, 0.29, 0.12, 8, Color.WHITE)
-		for k in 4:
-			var ba := TAU * float(k) / 4.0 + PI * 0.25
-			HothGeometry.add_box_basis(base_st, Vector3(cos(ba) * 0.30, 0.075, sin(ba) * 0.30), Vector3(0.22, 0.15, 0.09), Color(0.80, 0.84, 0.90), Basis(Vector3.UP, PI * 0.5 - ba))
-		var base := MeshInstance3D.new()
-		base.name = "Base"
-		base.mesh = HothGeometry.commit(base_st)
-		base.material_override = dark
-		beacon.add_child(base)
-		y0 = 0.26
-
-	var pole_st := HothGeometry.begin()
-	HothGeometry.add_cyl(pole_st, Vector3(0.0, y0 + 0.575, 0.0), 0.055, 0.085, 1.15, 8, Color.WHITE)
-	HothGeometry.add_cyl(pole_st, Vector3(0.0, y0 + 0.10, 0.0), 0.12, 0.16, 0.10, 6, Color.WHITE)
-	HothGeometry.add_cyl(pole_st, Vector3(0.0, y0 + 0.62, 0.0), 0.10, 0.10, 0.07, 6, Color.WHITE)
-	HothGeometry.add_cyl(pole_st, Vector3(0.0, y0 + 1.13, 0.0), 0.13, 0.09, 0.08, 6, Color.WHITE)
-	for k in 4:
-		var pa := TAU * float(k) / 4.0 + 0.4
-		HothGeometry.add_box_basis(pole_st, Vector3(cos(pa) * 0.24, y0 + 1.12, sin(pa) * 0.24), Vector3(0.06, 0.06, 0.34), Color(0.8, 0.84, 0.9), Basis(Vector3.UP, PI * 0.5 - pa))
-	var pole := MeshInstance3D.new()
-	pole.name = "Pole"
-	pole.mesh = HothGeometry.commit(pole_st)
-	pole.material_override = metal
-	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	beacon.add_child(pole)
-
-	# Leuchtlaterne als facettierter Kristall (sechseckig, unten und oben verjüngt).
-	var ly := y0 + 1.34
-	var lamp_st := HothGeometry.begin()
-	HothGeometry.add_cyl(lamp_st, Vector3(0.0, ly - 0.11, 0.0), 0.165, 0.085, 0.14, 6, Color.WHITE)
-	HothGeometry.add_cyl(lamp_st, Vector3(0.0, ly, 0.0), 0.165, 0.165, 0.14, 6, Color.WHITE)
-	HothGeometry.add_cyl(lamp_st, Vector3(0.0, ly + 0.15, 0.0), 0.02, 0.165, 0.16, 6, Color.WHITE)
-	var lamp_mesh := MeshInstance3D.new()
-	lamp_mesh.name = "Lamp"
-	lamp_mesh.mesh = HothGeometry.commit(lamp_st)
-	lamp_mesh.material_override = lamp
-	beacon.add_child(lamp_mesh)
-
-	var cage_st := HothGeometry.begin()
-	for k in 3:
-		var ca := TAU * float(k) / 3.0 + 0.5
-		HothGeometry.add_box_basis(cage_st, Vector3(cos(ca) * 0.21, ly + 0.02, sin(ca) * 0.21), Vector3(0.045, 0.46, 0.045), Color.WHITE, Basis(Vector3.UP, 0.5 - ca))
-	HothGeometry.add_cyl(cage_st, Vector3(0.0, ly - 0.20, 0.0), 0.20, 0.20, 0.05, 6, Color.WHITE)
-	HothGeometry.add_cyl(cage_st, Vector3(0.0, ly + 0.23, 0.0), 0.18, 0.18, 0.05, 6, Color.WHITE)
-	var cage := MeshInstance3D.new()
-	cage.name = "Cage"
-	cage.mesh = HothGeometry.commit(cage_st)
-	cage.material_override = metal
-	beacon.add_child(cage)
-
-	# Pyramidendach mit Kugelspitze
-	var cap_st := HothGeometry.begin()
-	HothGeometry.add_cyl(cap_st, Vector3(0.0, y0 + 1.56, 0.0), 0.30, 0.25, 0.06, 6, Color.WHITE)
-	HothGeometry.add_cyl(cap_st, Vector3(0.0, y0 + 1.66, 0.0), 0.03, 0.30, 0.16, 6, Color.WHITE)
-	HothGeometry.add_sphere(cap_st, Vector3(0.0, y0 + 1.78, 0.0), 0.055, Color.WHITE, 6, 3)
-	var cap := MeshInstance3D.new()
-	cap.name = "Cap"
-	cap.mesh = HothGeometry.commit(cap_st)
-	cap.material_override = dark
-	beacon.add_child(cap)
-
-	# Facettierte Schneehäufchen am Fuß
-	var snow_st := HothGeometry.begin()
-	HothGeometry.add_sphere(snow_st, Vector3.ZERO, 1.0, Color.WHITE, 9, 4, Basis.IDENTITY, Vector3(0.58, 0.13, 0.46))
-	HothGeometry.add_sphere(snow_st, Vector3(0.18, 0.06, -0.16), 1.0, Color.WHITE, 7, 3, Basis.IDENTITY, Vector3(0.24, 0.09, 0.20))
-	var snow := MeshInstance3D.new()
-	snow.name = "Snow"
-	snow.mesh = HothGeometry.commit(snow_st)
-	snow.material_override = snow_mat
-	snow.position = Vector3(0.06, 0.04, 0.05)
-	beacon.add_child(snow)
-
-	list.append({"material": lamp, "phase": phase, "energy": 2.2})
-	return beacon
-
-
-func _build_beacons() -> void:
-	var root := Node3D.new()
-	root.name = "Beacons"
-	add_child(root)
-	for i in range(1, WAYPOINTS.size() - 1):
-		var prev := Vector2(WAYPOINTS[i - 1].x, WAYPOINTS[i - 1].z)
-		var corner := Vector2(WAYPOINTS[i].x, WAYPOINTS[i].z)
-		var next := Vector2(WAYPOINTS[i + 1].x, WAYPOINTS[i + 1].z)
-		var a := (prev - corner).normalized()
-		var b := (next - corner).normalized()
-		var bis := a + b
-		if bis.length() < 0.1:
+		var life2: float = float(fl["life"]) + dt
+		fl["life"] = life2
+		var dur2: float = fl["duration"]
+		var node2: MeshInstance3D = fl["node"]
+		if life2 >= dur2:
+			fl["active"] = false
+			node2.visible = false
 			continue
-		bis = bis.normalized()
-		# Abstand so, dass das Leuchtfeuer außerhalb von Rundung und Schneewall steht.
-		var pos2 := corner + bis * 2.65
-		var color := BEACON_CYAN if i % 2 == 1 else BEACON_AMBER
-		var beacon := _make_beacon(Vector3(pos2.x, 0.0, pos2.y), color, float(i) * 1.15, _beacons)
-		beacon.name = "Beacon%d" % i
-		root.add_child(beacon)
+		var k2 := clampf(life2 / dur2, 0.0, 1.0)
+		var s := 0.35 + float(fl["size"]) * sqrt(k2)
+		node2.scale = Vector3(s, s, s)
+		node2.transparency = clampf((k2 - 0.18) / 0.62, 0.0, 1.0)
 
 
-func _build_entry_posts() -> void:
-	var root := Node3D.new()
-	root.name = "EntryPosts"
-	add_child(root)
-	var red := Color(1.0, 0.42, 0.30)
-	# Rote Warnleuchten links und rechts am Eingang des Gletschertors.
-	var offsets: Array[Vector3] = [Vector3(-15.78, 0.0, -5.35), Vector3(-15.78, 0.0, -1.65)]
-	for i in offsets.size():
-		var post := _make_beacon(offsets[i], red, 0.6 + float(i) * 1.7, _entry_lights)
-		post.name = "EntryPost%d" % i
-		root.add_child(post)
+func _spawn_tracer() -> void:
+	for t in _tracers:
+		if t["active"]:
+			continue
+		var node: MeshInstance3D = t["node"]
+		var mat: ShaderMaterial = t["mat"]
+		var side := 1.0 if _battle_rng.randf() < 0.5 else -1.0
+		var start := Vector3(-side * _battle_rng.randf_range(40.0, 52.0), _battle_rng.randf_range(14.0, 27.0), _battle_rng.randf_range(-82.0, -54.0))
+		var dir := Vector3(side, _battle_rng.randf_range(-0.10, 0.10), _battle_rng.randf_range(-0.05, 0.05)).normalized()
+		if _battle_rng.randf() < 0.5:
+			mat.set_shader_parameter("color", Color(0.45, 1.0, 0.55, 1.0))
+		else:
+			mat.set_shader_parameter("color", Color(1.0, 0.42, 0.32, 1.0))
+		node.transform = Transform3D(Basis.looking_at(dir, Vector3.UP).scaled(Vector3(0.11, 0.11, 2.7)), start)
+		node.transparency = 0.0
+		node.visible = true
+		t["active"] = true
+		t["life"] = 0.0
+		t["duration"] = _battle_rng.randf_range(0.65, 1.05)
+		t["dir"] = dir
+		t["speed"] = _battle_rng.randf_range(42.0, 64.0)
+		_tracer_spawned += 1
+		return
+
+
+func _spawn_flak_burst() -> void:
+	for fl in _flak:
+		if fl["active"]:
+			continue
+		var node: MeshInstance3D = fl["node"]
+		var mat: ShaderMaterial = fl["mat"]
+		var pos := Vector3(_battle_rng.randf_range(-36.0, 36.0), _battle_rng.randf_range(11.0, 25.0), _battle_rng.randf_range(-78.0, -50.0))
+		if _battle_rng.randf() < 0.55:
+			mat.set_shader_parameter("color", Color(1.0, 0.72, 0.45, 1.0))
+		else:
+			mat.set_shader_parameter("color", Color(0.70, 0.90, 1.0, 1.0))
+		node.position = pos
+		node.scale = Vector3.ONE * 0.35
+		node.transparency = 0.0
+		node.visible = true
+		fl["active"] = true
+		fl["life"] = 0.0
+		fl["duration"] = _battle_rng.randf_range(0.45, 0.80)
+		fl["size"] = _battle_rng.randf_range(1.3, 2.4)
+		_flak_spawned += 1
+		return
+
+
+func get_sky_battle_node() -> Node3D:
+	return _sky_battle
+
+
+func get_tracer_count() -> int:
+	return _tracers.size()
+
+
+func get_spawned_tracer_total() -> int:
+	return _tracer_spawned
+
+
+func get_spawned_flak_total() -> int:
+	return _flak_spawned
 
 
 func _build_terrain() -> void:
@@ -649,44 +471,6 @@ func _add_rock_block(st: SurfaceTool, center: Vector3, size: Vector3, color: Col
 	HothGeometry.add_quad(st, corner.call(-1.0, -1.0, 1.0), corner.call(-1.0, 1.0, 1.0), corner.call(1.0, 1.0, 1.0), corner.call(1.0, -1.0, 1.0), color, bz)
 
 
-## Facettierter loser Eisbrocken (oktaeder-artig, ca. 1,1 breit, 0,96 hoch, 0,8 tief)
-## mit Eisspitzen- und Schneekappen-Flächen für den Straßenrand.
-func _ice_chunk_mesh() -> ArrayMesh:
-	var st := HothGeometry.begin()
-	var top := Vector3(0.12, 0.50, 0.08)
-	var bottom := Vector3(-0.06, -0.46, -0.04)
-	var ring: Array[Vector3] = [
-		Vector3(0.54, 0.02, 0.12), Vector3(0.04, 0.10, 0.40),
-		Vector3(-0.50, 0.04, 0.14), Vector3(-0.10, -0.06, -0.36),
-	]
-	var ice_a := Color(0.42, 0.70, 0.94)
-	var ice_b := Color(0.62, 0.84, 0.98)
-	var ice_cap := Color(0.86, 0.94, 1.0)
-	var tris: Array = []
-	for i in ring.size():
-		var a: Vector3 = ring[i]
-		var b: Vector3 = ring[(i + 1) % ring.size()]
-		tris.append([top, a, b])
-		tris.append([bottom, b, a])
-	for t in tris:
-		var va: Vector3 = t[0]
-		var vb: Vector3 = t[1]
-		var vc: Vector3 = t[2]
-		var centroid := (va + vb + vc) / 3.0
-		var cross := (vb - va).cross(vc - va)
-		if cross.length_squared() < 0.000001:
-			continue
-		var nrm := cross.normalized()
-		if nrm.dot(centroid) < 0.0:
-			nrm = -nrm
-		var hval := fposmod(sin(centroid.x * 12.9 + centroid.y * 78.2 + centroid.z * 37.7) * 43758.5453, 1.0)
-		var col := ice_a.lerp(ice_b, hval)
-		if nrm.y > 0.45:
-			col = col.lerp(ice_cap, 0.75)
-		HothGeometry.add_tri(st, va, vb, vc, col, nrm)
-	return HothGeometry.commit(st)
-
-
 # --- Gletschertor am Pfadbeginn ------------------------------------------------
 ## Natürliches Eistor über der Straße: zwei wuchtige Eis-/Felsblöcke, ein
 ## überhängender Sturz und dahinter eine dunkle Passage. Die Straße läuft sichtbar
@@ -732,6 +516,10 @@ func _build_glacier_gate() -> void:
 	_add_rock_block(st, Vector3(gx + 0.05, 6.78, z + 1.70), Vector3(2.20, 1.30, 2.80), rock_mid, -0.06, 25)
 	_add_rock_block(st, Vector3(gx - 1.05, 2.90, z - 2.95), Vector3(1.20, 4.20, 1.10), rock_light, 0.04, 26)
 	_add_rock_block(st, Vector3(gx - 1.05, 2.80, z + 2.90), Vector3(1.20, 4.00, 1.10), rock_mid, -0.05, 27)
+	# Eckblöcke an den oberen Ecken des Tores: brechen die rechteckige Öffnung auf,
+	# sodass der Mund wie ein unregelmäßiges Eistor wirkt (Durchfahrt bleibt frei).
+	_add_rock_block(st, Vector3(gx + 1.02, 4.10, z - 1.92), Vector3(1.10, 1.30, 1.15), rock_dark, 0.22, 28)
+	_add_rock_block(st, Vector3(gx + 1.02, 4.10, z + 1.92), Vector3(1.10, 1.30, 1.15), rock_mid, -0.20, 29)
 	# Zackige Eissäulen an den Flanken und auf dem Sturz (leicht geneigt).
 	var spikes: Array = [
 		[Vector3(gx + 1.25, 1.55, z - 3.45), 0.80, 3.50, 0.10, -0.08],
@@ -790,45 +578,78 @@ func _build_glacier_gate() -> void:
 		HothGeometry.add_sphere(snow_st, entry[0], 1.0, Color.WHITE, 18, 9, Basis.IDENTITY, sc)
 	_add_path_mesh(root, "GateSnow", HothGeometry.commit(snow_st), snow_mat, true)
 
-	# Dunkle Passage hinter dem Tor: Wände, Boden und Decke laufen schräg in die
-	# Tiefe und enden an einer fast schwarzen Rückwand.
-	var wall_mat := StandardMaterial3D.new()
-	wall_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	wall_mat.albedo_color = Color(0.24, 0.32, 0.45)
-	wall_mat.disable_fog = true
-	var back_mat := StandardMaterial3D.new()
-	back_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	back_mat.albedo_color = Color(0.12, 0.17, 0.27)
-	back_mat.disable_fog = true
+	# Dunkle Passage hinter dem Tor: ein sich verjüngender Eistunnel mit klaren
+	# Tiefenstufen (heller am Mund, fast schwarz am Ende), Gewölbe und zwei Eisspangen.
+	# Die Öffnung liest so als echter Tunnel statt als flache dunkle Wand (früher lag
+	# eine einzelne dunkle Rückwand direkt hinter dem Mund und wirkte wie ein schwarzes Brett).
+	var cave_mat := StandardMaterial3D.new()
+	cave_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cave_mat.vertex_color_use_as_albedo = true
+	cave_mat.albedo_color = Color.WHITE
+	cave_mat.disable_fog = true
 	var cave_x := GLACIER_GATE_CAVE_X
 	var front_x := gx + 1.42
 	var inner_half := open_half - 0.06
+	# Stationen von vorn (Mund) nach hinten: x, halbe Breite, Decke, Bandfarbe.
+	# Die ersten Bänder sind deutlich hell (Tageslicht am Mund) und dunkeln dann rasch ab;
+	# so bleibt die Tiefe auch aus 10–15 m Entfernung als Stufenfolge lesbar.
+	# Achtung: Das Unshaded-Material gibt die Vertexfarben direkt als Bildschirmfarben aus
+	# (kein Linear-nach-sRGB), deshalb sind hier bewusst kräftige Blautöne angegeben.
+	var stations: Array = [
+		[front_x, inner_half, open_top - 0.02, Color(0.62, 0.72, 0.84)],
+		[-16.36, inner_half - 0.04, open_top - 0.08, Color(0.50, 0.61, 0.75)],
+		[-16.72, inner_half - 0.11, open_top - 0.22, Color(0.40, 0.50, 0.65)],
+		[-17.08, inner_half - 0.19, open_top - 0.40, Color(0.31, 0.40, 0.55)],
+		[-17.45, inner_half - 0.28, open_top - 0.60, Color(0.22, 0.29, 0.42)],
+		[-17.85, inner_half - 0.38, open_top - 0.80, Color(0.14, 0.19, 0.29)],
+		[cave_x, inner_half - 0.44, open_top - 0.92, Color(0.08, 0.11, 0.18)],
+	]
 	var cave_st := HothGeometry.begin()
-	# Linke und rechte Innenwand (Blick in die Passage).
-	HothGeometry.add_quad(cave_st,
-		Vector3(cave_x, 0.0, z - inner_half), Vector3(front_x, 0.0, z - inner_half),
-		Vector3(front_x, open_top, z - inner_half), Vector3(cave_x, open_top, z - inner_half),
-		Color.WHITE, Vector3(0.0, 0.0, 1.0))
-	HothGeometry.add_quad(cave_st,
-		Vector3(cave_x, 0.0, z + inner_half), Vector3(cave_x, open_top, z + inner_half),
-		Vector3(front_x, open_top, z + inner_half), Vector3(front_x, 0.0, z + inner_half),
-		Color.WHITE, Vector3(0.0, 0.0, -1.0))
-	# Boden und Decke.
-	HothGeometry.add_quad(cave_st,
-		Vector3(cave_x, 0.012, z - inner_half), Vector3(front_x, 0.012, z - inner_half),
-		Vector3(front_x, 0.012, z + inner_half), Vector3(cave_x, 0.012, z + inner_half),
-		Color.WHITE, Vector3(0.0, 1.0, 0.0))
-	HothGeometry.add_quad(cave_st,
-		Vector3(cave_x, open_top - 0.02, z - inner_half), Vector3(front_x, open_top - 0.02, z - inner_half),
-		Vector3(front_x, open_top - 0.02, z + inner_half), Vector3(cave_x, open_top - 0.02, z + inner_half),
-		Color.WHITE, Vector3(0.0, -1.0, 0.0))
-	_add_path_mesh(root, "CaveWalls", HothGeometry.commit(cave_st), wall_mat)
+	for i in stations.size() - 1:
+		var a: Array = stations[i]
+		var b: Array = stations[i + 1]
+		var ax0: float = a[0]
+		var bx0: float = b[0]
+		var ah: float = a[1]
+		var bh: float = b[1]
+		var at: float = a[2]
+		var bt: float = b[2]
+		var band: Color = a[3]
+		# Linke und rechte Innenwand (leicht abgedunkelt).
+		HothGeometry.add_quad(cave_st,
+			Vector3(bx0, 0.0, z - bh), Vector3(ax0, 0.0, z - ah),
+			Vector3(ax0, at, z - ah), Vector3(bx0, bt, z - bh),
+			band.darkened(0.12), Vector3(0.0, 0.0, 1.0))
+		HothGeometry.add_quad(cave_st,
+			Vector3(bx0, 0.0, z + bh), Vector3(bx0, bt, z + bh),
+			Vector3(ax0, at, z + ah), Vector3(ax0, 0.0, z + ah),
+			band.darkened(0.12), Vector3(0.0, 0.0, -1.0))
+		# Boden (Lichtstreifen am Mund, nach hinten dunkler) und Decke (leicht heller).
+		HothGeometry.add_quad(cave_st,
+			Vector3(bx0, 0.012, z - bh), Vector3(ax0, 0.012, z - ah),
+			Vector3(ax0, 0.012, z + ah), Vector3(bx0, 0.012, z + bh),
+			band, Vector3(0.0, 1.0, 0.0))
+		HothGeometry.add_quad(cave_st,
+			Vector3(bx0, bt, z - bh), Vector3(ax0, at, z - ah),
+			Vector3(ax0, at, z + ah), Vector3(bx0, bt, z + bh),
+			band.lightened(0.10), Vector3(0.0, -1.0, 0.0))
+	# Zwei Eisspangen im Tunnel: senkrechte Streben und Deckenbalken, hell genug für die
+	# Silhouette aus der Spielkamera.
+	for rib in [[-16.42, 1.82, 4.30, Color(0.78, 0.86, 0.95)], [-16.90, 1.68, 4.02, Color(0.60, 0.71, 0.84)]]:
+		var rx: float = rib[0]
+		var rh: float = rib[1]
+		var rt: float = rib[2]
+		var rc: Color = rib[3]
+		for side in [-1.0, 1.0]:
+			HothGeometry.add_box(cave_st, Vector3(rx, rt * 0.5, z + float(side) * (rh - 0.10)), Vector3(0.26, rt, 0.20), rc)
+		HothGeometry.add_box(cave_st, Vector3(rx, rt - 0.12, z), Vector3(0.26, 0.24, (rh - 0.10) * 2.0), rc)
+	_add_path_mesh(root, "CaveWalls", HothGeometry.commit(cave_st), cave_mat)
 	var back_st := HothGeometry.begin()
 	HothGeometry.add_quad(back_st,
-		Vector3(cave_x, 0.0, z - inner_half), Vector3(cave_x, open_top, z - inner_half),
-		Vector3(cave_x, open_top, z + inner_half), Vector3(cave_x, 0.0, z + inner_half),
-		Color.WHITE, Vector3(1.0, 0.0, 0.0))
-	_add_path_mesh(root, "CaveBack", HothGeometry.commit(back_st), back_mat)
+		Vector3(cave_x, 0.0, z - inner_half + 0.42), Vector3(cave_x, open_top - 0.90, z - inner_half + 0.42),
+		Vector3(cave_x, open_top - 0.90, z + inner_half - 0.42), Vector3(cave_x, 0.0, z + inner_half - 0.42),
+		Color(0.055, 0.078, 0.125), Vector3(1.0, 0.0, 0.0))
+	_add_path_mesh(root, "CaveBack", HothGeometry.commit(back_st), cave_mat)
 
 
 # --- Hangartor am Pfadende ------------------------------------------------------
@@ -840,7 +661,9 @@ func _build_hangar_gate() -> void:
 	add_child(root)
 	var z := WAYPOINTS[WAYPOINTS.size() - 1].z
 	var gx := HANGAR_GATE_X
-	var ramp_x0 := 13.50
+	# Die Rampe beginnt 0,08 m unter dem Straßenende, damit die Fahrbahn sauber in sie
+	# einläuft (kein Spalt, keine sichtbare offene Straßenkante).
+	var ramp_x0 := 13.44
 	var ramp_x1 := ECHO_BASE_POSITION.x + 0.08
 	var ramp_y0 := 0.045
 	var ramp_y1 := 0.665
@@ -851,8 +674,11 @@ func _build_hangar_gate() -> void:
 	var steel_mat := SurfaceLibrary.colored("base_metal", Color(0.24, 0.32, 0.43), {
 		"panel_seed": 1.1, "snow_amount": 0.25, "grime_height": 0.4, "roughness_base": 0.48,
 	})
-	var paint_mat := SurfaceLibrary.colored("concrete", Color(0.95, 0.68, 0.22), {
-		"panel_seed": 4.0, "snow_amount": 0.15, "frost": 0.18, "grime": 0.25, "roughness_base": 0.55,
+	# Warnfarbe klar und sauber: kräftiges Amber mit leichtem Eigenglühen, kaum Schmutz
+	# (vorher wirkte das Gelb unter dem kühlen Licht schmutzig olivgrün).
+	var paint_mat := SurfaceLibrary.colored("concrete", Color(1.0, 0.64, 0.12), {
+		"panel_seed": 4.0, "panel_strength": 0.0, "snow_amount": 0.05, "frost": 0.03, "grime": 0.10,
+		"wear": 0.08, "tint_variation": 0.03, "sparkle": 0.0, "roughness_base": 0.55, "self_light": 0.16,
 	})
 	var snow_mat := SurfaceLibrary.colored("snow", Color(0.80, 0.86, 0.94), {
 		"self_light": 0.05, "detail_scale": 1.6, "bump_height": 0.012, "sparkle": 0.3,

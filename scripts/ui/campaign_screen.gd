@@ -185,7 +185,7 @@ func _build() -> void:
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_theme_constant_override("separation", 4)
 	col.add_child(header)
-	_eyebrow = UIStyle.label("KAMPAGNE", 11, UIStyle.EYEBROW, 600, false, true, 2.2)
+	_eyebrow = UIStyle.label("KAMPAGNE", 11, UIStyle.EYEBROW, 600, true, true, 2.2)
 	_eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header.add_child(_eyebrow)
 	_title = UIStyle.label(TEXT_PLANETS_TITLE, 34, UIStyle.TEXT_BRIGHT, 600, true, true, 3.0)

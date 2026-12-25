@@ -208,14 +208,17 @@ Runde **nicht mehr einzeln vermessen** worden:
 | `snow`, `env_detail` | CPU (SnowOverlay) + GPU (GPUParticles3D) | Overlay 0/55/130/220 Instanzen, 3D-Schnee 0/150/400/680(×Faktor); `env_detail` skaliert zusätzlich mit 0,55/0,8/1,0. |
 | `decor` | GPU (Zeichenlast fern) | `visibility_range_end` des Sternenzerstörers 340/560/0 m. |
 | `texture_filter`, `aniso` | GPU (Textursampling) | Filtermodus aller `BaseMaterial3D`; Aniso-Stärke als globale Projekteinstellung (Neustart). |
+| `enemy_anim` (Runde 25.12.2026) | CPU (Animationsposen), gemessen | Laufposen ferner Gegner nur jeden 2./3. Tick, Delta-Zeit aufsummiert; nah an der Kamera (< 22/16 m) jeder Tick. **Gemessen:** Headless 240 Gegner, 300 Ticks, Kamera fern: voll 40,6 µs, reduziert 26,8 µs (−34 %), sparsam 19,6 µs (−52 %) je Gegner-Tick; Fenster 2560×1440, volle Szene mit 240 Gegnern, VSync aus, RTX 4050 Laptop: 11,9/11,5 ms Frame (3,3 ms GPU) → 10,0/8,5 ms (2,9 ms GPU) mit `minimal`. |
+| `surface_detail` (Runde 25.12.2026) | GPU (Fragment-Shader), gemessen | `detail = 0` überspringt Kacheln, Fugen, Schichtung, Abnutzung, Schmutz, Frost, Rauheitsvariation, Funken im hardsurface-Shader. **Gemessen:** Fenster 2560×1440, volle Szene mit 240 Gegnern: Hoch 11,9/11,5 ms Frame (3,3 ms GPU), Niedrig 12,3 ms (3,8 ms GPU) – im Rahmen der Schwankung, in dieser Szene kein messbarer Gewinn (GPU nicht der Engpass). |
 | `gameplay.show_damage_numbers` u. a. | CPU (sehr gering) | reine Anzeige; Mengensteuerung im Textpool (24 Einträge). |
 
 Welche Option wie viel FPS/GPU-Zeit spart, ist **nicht gemessen** (Profil-Matrix nicht
-gefahren). Die Erwartung aus den Engine-Eigenschaften: Die stärksten GPU-Entlastungen
-liefern Schatten Aus/Niedrig, MSAA aus (FXAA/aus), niedrige Renderauflösung mit FSR,
-SSAO aus; die stärksten CPU-Entlastungen bei Extremlast liefern weniger Gegner/Draw Calls
-(Gameplay-Last, nicht über Optionen steuerbar) sowie `particles=low`, `snow=off`,
-`env_detail=low`.
+gefahren; Ausnahme: die beiden neuen Leistungsoptionen `enemy_anim` und `surface_detail`,
+oben mit ihren Messwerten). Die Erwartung aus den Engine-Eigenschaften: Die stärksten
+GPU-Entlastungen liefern Schatten Aus/Niedrig, MSAA aus (FXAA/aus), niedrige
+Renderauflösung mit FSR, SSAO aus; die stärksten CPU-Entlastungen bei Extremlast liefern
+weniger Gegner/Draw Calls (Gameplay-Last, nicht über Optionen steuerbar) sowie
+`particles=low`, `snow=off`, `env_detail=low`.
 
 ---
 

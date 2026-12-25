@@ -183,18 +183,35 @@ func test_visual_style_defines_binding_palette() -> void:
 	check(int(STYLE.POLY_BUDGET["planet"]) >= 1400, "Planeten-Budget deckt den Eisplaneten ab")
 
 
-func test_tower_upgrades_add_visible_geometry_for_every_unit() -> void:
+## Skill-Pfade bis Stufe 4 (Capstone) und Stufe 5 (Meister) je Einheit: 7 + 2 Punkte.
+const SKILL_PATHS := {
+	"ahsoka": ["ahsoka_b1", "ahsoka_b2", "ahsoka_b3", "ahsoka_b4", "ahsoka_b5"],
+	"anakin": ["anakin_c1", "anakin_c2", "anakin_c3", "anakin_c4", "anakin_c5"],
+	"clone_trooper": ["ct501_b1", "ct501_b2", "ct501_b3", "ct501_b4", "ct501_b5"],
+	"clone_heavy": ["ct212_b1", "ct212_b2", "ct212_b3", "ct212_b6", "ct212_b7"],
+}
+
+
+func test_skill_tiers_add_visible_geometry_for_every_unit() -> void:
 	for type in GameData.tower_types():
 		var counts: Array[int] = []
-		for lvl in [1, 2, 3]:
-			var tower := TOWER_SCENE.instantiate() as Tower
-			tower.configure(type)
-			root.add_child(tower)
-			tower.set_physics_process(false)
-			for i in int(lvl) - 1:
-				tower.upgrade()
-			counts.append(_head_vertex_count(tower))
-			root.remove_child(tower)
-			tower.free()
-		check(counts[1] > counts[0], "%s: Stufe 2 ergänzt sichtbare Ausrüstung (%d → %d)" % [type, counts[0], counts[1]])
-		check(counts[2] > counts[1], "%s: Stufe 3 ergänzt sichtbare Ausrüstung (%d → %d)" % [type, counts[1], counts[2]])
+		var tower := TOWER_SCENE.instantiate() as Tower
+		tower.configure(type)
+		root.add_child(tower)
+		tower.set_physics_process(false)
+		counts.append(_head_vertex_count(tower))
+		check_eq(tower.visual_tier(), 1, "%s startet in der Basisausführung" % type)
+		# 9 Skillpunkte (Stufe 10) schalten den Capstone (Stufe 4) und den Meister (Stufe 5) frei.
+		tower.add_xp(1900.0)
+		var path: Array = SKILL_PATHS[type]
+		for i in 4:
+			check(tower.unlock_skill(str(path[i])), "%s: %s muss freischaltbar sein" % [type, str(path[i])])
+		check_eq(tower.visual_tier(), 2, "%s: Capstone (Stufe 4) hebt die Ausführung auf 2" % type)
+		counts.append(_head_vertex_count(tower))
+		check(tower.unlock_skill(str(path[4])), "%s: Meister %s muss freischaltbar sein" % [type, str(path[4])])
+		check_eq(tower.visual_tier(), 3, "%s: Meister (Stufe 5) hebt die Ausführung auf 3" % type)
+		counts.append(_head_vertex_count(tower))
+		root.remove_child(tower)
+		tower.free()
+		check(counts[1] > counts[0], "%s: Ausführung 2 ergänzt sichtbare Ausrüstung (%d → %d)" % [type, counts[0], counts[1]])
+		check(counts[2] > counts[1], "%s: Ausführung 3 ergänzt sichtbare Ausrüstung (%d → %d)" % [type, counts[1], counts[2]])

@@ -155,15 +155,25 @@ func test_help_overlay_and_ingame_settings_pause_resume() -> void:
 	_game.hud.get_speed_button(1).pressed.emit()
 
 
-# --- Türme: Auswahl, Upgrade, Verkauf -------------------------------------------
+# --- Türme: Auswahl, Skill-Ausbau, Verkauf --------------------------------------
 
-func test_all_four_tower_types_build_upgrade_to_max_and_sell() -> void:
+## Skill-Pfad bis zum Meister (Stufe 5): 1 + 1 + 2 + 3 + 2 = 9 Punkte.
+const SKILL_PATHS := {
+	"clone_trooper": ["ct501_b1", "ct501_b2", "ct501_b3", "ct501_b4", "ct501_b5"],
+	"clone_heavy": ["ct212_b1", "ct212_b2", "ct212_b3", "ct212_b6", "ct212_b7"],
+	"ahsoka": ["ahsoka_b1", "ahsoka_b2", "ahsoka_b3", "ahsoka_b4", "ahsoka_b5"],
+	"anakin": ["anakin_c1", "anakin_c2", "anakin_c3", "anakin_c4", "anakin_c5"],
+}
+
+
+func test_all_four_tower_types_build_skill_upgrade_and_sell() -> void:
 	_begin_battle()
 	var points: Array[Vector2] = [Vector2(-15.0, 2.0), Vector2(-12.0, 2.0), Vector2(-9.0, 2.0), Vector2(-3.0, 2.0)]
 	_game.economy.earn(5000)
 	var types := ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]
 	var total_spent := 0
 	var total_refunded := 0
+	check(not _game.hud.has_method("get_upgrade_button"), "kein Upgrade-Knopf außerhalb des Skill Trees")
 	for i in types.size():
 		var type: String = types[i]
 		_game.hud.get_card(type).pressed.emit()
@@ -172,31 +182,41 @@ func test_all_four_tower_types_build_upgrade_to_max_and_sell() -> void:
 		var tower := _game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower
 		check_not_null(tower)
 		check_eq(tower.get_type(), type)
-		check_eq(tower.get_level(), 1)
+		check_eq(tower.get_level(), 1, "Turm startet in der Basisausführung")
+		var base := GameData.tower_stats(type, 1)
+		check_almost_eq(tower.attack_range, float(base["range"]), 0.001, "Basiswerte ohne Ausbaustufen")
+		check_almost_eq(tower.damage, float(base["damage"]), 0.001)
 		check_not_null(tower.get_visual())
 		check_not_null(tower.get_visual_head())
+		check_eq(tower.get_visual().level, 1)
 		check_eq(_game.hud.get_towers_value(), "1", "Turmzähler zeigt den gebauten Turm")
 		total_spent += int(GameData.tower(type)["cost"])
 		_game.set_selected_tower(tower)
 		check_eq(_game.get_selected_tower(), tower)
 		check(tower.is_selected())
 		check(tower.is_range_visible(), "Ausgewählter Turm zeigt seinen Reichweitenring")
-		# Auf Stufe 3 aufwerten.
-		for lvl in [2, 3]:
-			_game._on_upgrade_pressed()
-			check_eq(tower.get_level(), lvl)
-			check_almost_eq(tower.attack_range, float(GameData.tower_stats(type, lvl)["range"]), 0.001)
-			total_spent += int(GameData.tower(type)["upgrades"][lvl - 2]["cost"])
-		_game._on_upgrade_pressed()
-		check_eq(tower.get_level(), 3, "Über Stufe 3 hinaus gibt es kein Upgrade")
-		check(_game.hud.get_toast_text() == "Maximale Stufe erreicht.")
-		check(_game.hud.get_tower_info_text().contains("Stufe 3"))
-		check(_game.hud.get_tower_info_text().contains("Maximale Stufe erreicht") == false)
-		check(_game.hud.get_upgrade_button().text == "Maximale Stufe erreicht")
-		check(_game.hud.get_upgrade_button().disabled)
-		# Verkauf: 60 % der ausgegebenen Credits, Fläche wird wieder frei.
+		check(_game.hud.get_tower_info_text().contains("★ Basisausführung"))
+		check(not _game.hud.get_skill_button().disabled, "Skill-Tree-Knopf ist aktiv")
+		# Über den Skill Tree bis zum Meister (Stufe 5, 9 Punkte): Ausführung 1 → 2 → 3.
+		tower.add_xp(1900.0)
+		check(_game.open_skill_tree(tower), "Skill Tree öffnet sich")
+		var panel := _game.get_skill_tree_panel()
+		var path: Array = SKILL_PATHS[type]
+		for si in path.size():
+			panel.unlock_requested.emit(str(path[si]))
+			check(tower.get_progress().has_skill(str(path[si])), "%s: %s freigeschaltet" % [type, str(path[si])])
+			var want_tier := 2 if si == 3 else 3 if si == 4 else 1
+			check_eq(tower.visual_tier(), want_tier, "%s: Ausführung nach %d Punkten" % [type, tower.get_progress().spent_points()])
+		_game.close_skill_tree()
+		check_eq(tower.get_visual().level, 3, "Meister-Skill hebt das Modell auf Ausführung 3")
+		check_almost_eq(tower.get_range_ring_radius(), tower.attack_range, 0.001, "Reichweitenring folgt den Skillwerten")
+		check_eq(_game.hud.get_tower_skill_text().contains("Level 10/10"), true, "Panel zeigt den Skill-Fortschritt")
+		check(_game.hud.get_tower_info_text().contains("★ Basisausführung"))
+		check(_game.hud.get_skill_button().text == "SKILL TREE", "alle Punkte ausgegeben")
+		# Verkauf: 60 % der Baukosten, Fläche wird wieder frei (Skills kosten keine Credits).
 		var credits_before := _game.economy.resources
 		var refund := tower.get_sell_value()
+		check_eq(tower.spent, int(GameData.tower(type)["cost"]), "Skills erhöhen die Ausgaben nicht")
 		check_eq(refund, GameData.sell_refund(tower.spent), "Verkaufserlös sind 60 % der Ausgaben")
 		check(_game.hud.get_sell_button().text.contains("+%d" % refund))
 		_game._on_sell_pressed()
@@ -364,7 +384,6 @@ func _mouse_button(index: int, pressed: bool, position: Vector2) -> InputEventMo
 func test_invalid_inputs_are_ignored_and_never_break_state() -> void:
 	_begin_battle()
 	# Aktionen ohne Auswahl.
-	_game._on_upgrade_pressed()
 	_game._on_sell_pressed()
 	check_eq(_game.economy.resources, 200)
 	_game._handle_action("gibt_es_nicht")

@@ -161,13 +161,26 @@ func test_hit_damage_original_formula_with_ion_bonus_and_armor() -> void:
 	check_almost_eq(GameData.hit_damage(9.0, 3.0), GameData.damage_after_armor(9.0, 3.0))
 
 
-func test_ion_bonus_comes_from_upgrade_levels() -> void:
+func test_ion_bonus_base_and_skills() -> void:
+	# Runde 5: keine Ausbaustufen mehr – der Ionenbonus wächst nur über den Skill Tree.
 	check_almost_eq(float(GameData.tower_stats("clone_heavy", 1)["ion_bonus"]), 2.0)
-	check_almost_eq(float(GameData.tower_stats("clone_heavy", 2)["ion_bonus"]), 3.0)
-	check_almost_eq(float(GameData.tower_stats("clone_heavy", 3)["ion_bonus"]), 4.5)
-	check_almost_eq(float(GameData.tower_stats("clone_trooper", 3)["ion_bonus"]), 0.0)
-	check_almost_eq(float(GameData.tower_stats("ahsoka", 3)["ion_bonus"]), 0.0)
-	check_almost_eq(float(GameData.tower_stats("anakin", 3)["ion_bonus"]), 0.0)
+	check_almost_eq(float(GameData.tower_stats("clone_heavy", 2)["ion_bonus"]), 2.0, 0.001, "Stufenparameter ändert nichts mehr")
+	check_almost_eq(float(GameData.tower_stats("clone_heavy", 3)["ion_bonus"]), 2.0, 0.001, "Stufenparameter ändert nichts mehr")
+	check_eq(str(GameData.tower_stats("clone_heavy", 1)["weapon_kind"]), "ion")
+	check_almost_eq(float(GameData.tower_stats("clone_trooper", 1)["ion_bonus"]), 0.0)
+	check_almost_eq(float(GameData.tower_stats("ahsoka", 1)["ion_bonus"]), 0.0)
+	check_almost_eq(float(GameData.tower_stats("anakin", 1)["ion_bonus"]), 0.0)
+	# Skill-Pfad ct212_b1 → b2 → b3: Ionenbonus +12 % +10 % +8 % = +30 %.
+	var tower := TOWER_SCENE.instantiate() as Tower
+	tower.configure("clone_heavy")
+	root.add_child(tower)
+	tower.set_physics_process(false)
+	_extra.append(tower)
+	check_almost_eq(float(tower.stats["ion_bonus"]), 2.0, 0.001, "Basis-Ionenbonus des Klon-Schweren")
+	tower.add_xp(float(SkillTrees.xp_for_level(5)))
+	for nid in ["ct212_b1", "ct212_b2", "ct212_b3"]:
+		check(tower.unlock_skill(str(nid)), "%s freischaltbar" % str(nid))
+	check_almost_eq(float(tower.stats["ion_bonus"]), 2.6, 0.001, "Ionenbonus 2,0 × 1,30 aus den Skills")
 
 
 func test_blaster_projectile_applies_armor_and_damages_once() -> void:
@@ -388,7 +401,6 @@ func test_sabre_splash_hits_all_living_enemies_in_radius_once() -> void:
 	var credits_before := _game.economy.resources
 	var tower := TOWER_SCENE.instantiate() as Tower
 	tower.configure("ahsoka")
-	tower.upgrade()
 	root.add_child(tower)
 	tower.set_physics_process(false)
 	_extra.append(tower)
@@ -438,7 +450,6 @@ func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 	var credits_before := _game.economy.resources
 	var tower := TOWER_SCENE.instantiate() as Tower
 	tower.configure("ahsoka")
-	tower.upgrade()
 	root.add_child(tower)
 	tower.set_physics_process(false)
 	_extra.append(tower)
@@ -473,7 +484,7 @@ func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 	check_eq(_game.economy.resources, credits_after, "keine zweite Belohnung für den sterbenden Truppler")
 
 
-func test_sabre_upgraded_splash_radius_and_damage_in_game() -> void:
+func test_sabre_throw_skill_extends_splash_radius_and_damage_in_game() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
 	var center := Vector3(1.5, 0.0, -3.5)
@@ -483,22 +494,42 @@ func test_sabre_upgraded_splash_radius_and_damage_in_game() -> void:
 	borderline.set_physics_process(false)
 	var center_p := _map_progress_at(1.5, -3.5)
 	inner.progress = center_p + 0.5          # 0,5 m vom Zentrum
-	borderline.progress = center_p + 1.65    # Stufe 2 (1,575 m) verfehlt, Stufe 3 (1,811 m) trifft
+	borderline.progress = center_p + 1.65    # Basis (1,575 m) verfehlt, mit Skill b2 (1,89 m) trifft
 	inner.max_health = 200.0
 	inner.health = 200.0
 	borderline.max_health = 200.0
 	borderline.health = 200.0
-	var splash_l3 := float(GameData.tower_stats("ahsoka", 3)["splash"])
-	check(splash_l3 > 1.65, "Stufe 3: Radius 42 * 1,15 px")
-	check(splash_l3 < 1.9)
-	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), inner, 81.0, {
-		"kind": "sabre", "speed": 11.25, "level": 3, "splash": splash_l3, "land_pos": center, "travel_time": 0.2,
+	var tower := TOWER_SCENE.instantiate() as Tower
+	tower.configure("ahsoka")
+	root.add_child(tower)
+	tower.set_physics_process(false)
+	_extra.append(tower)
+	# Basisausführung: nur Nahkampf, kein Wurf.
+	check_eq(str(tower.stats["weapon_kind"]), "melee", "Ahsoka startet im Nahkampf")
+	check(not bool(tower.stats["sabre_throw"]), "Lichtschwertwurf erst per Skill")
+	check_almost_eq(float(tower.stats["splash"]), 0.0, 0.001)
+	var base_radius := float(GameData.tower_stats("ahsoka", 1)["throw_splash"])
+	check_almost_eq(base_radius, GameData.px(42.0), 0.001, "Wurfradius der Basisausführung: 42 px")
+	# Skill-Pfad: b1 Lichtschwertwurf (neu) + b2 Gebündelter Wurf (+20 % Radius, +5 % Schaden).
+	tower.add_xp(float(SkillTrees.xp_for_level(5)))
+	check(tower.unlock_skill("ahsoka_b1"), "Lichtschwertwurf freischaltbar")
+	check(tower.unlock_skill("ahsoka_b2"), "Gebündelter Wurf freischaltbar")
+	check_eq(str(tower.stats["weapon_kind"]), "sabre", "Wurf ersetzt den Nahkampf")
+	check(bool(tower.stats["sabre_throw"]))
+	var splash_skill := float(tower.stats["splash"])
+	check_almost_eq(splash_skill, base_radius * 1.20, 0.001, "Skill erweitert den Wurfradius um 20 %")
+	check(splash_skill > 1.65, "mit Skill b2 trifft der Wurf über 1,65 m hinaus")
+	check(splash_skill < 1.9)
+	var dmg := float(tower.stats["damage"])
+	check_almost_eq(dmg, 26.0 * 1.05, 0.001, "Schaden +5 % durch Skill b2")
+	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), inner, dmg, {
+		"kind": "sabre", "speed": 11.25, "level": 1, "splash": splash_skill, "land_pos": center, "travel_time": 0.2,
 		"armor_pierce": 0.6,
 	})
 	_advance_projectile(shell)
-	check_almost_eq(inner.health, 200.0 - 81.0, 0.001)
-	check_almost_eq(borderline.health, 200.0 - 81.0, 0.001, "größerer Radius der Stufe 3 trifft weiter entfernten Gegner")
-	check_almost_eq(fx.get_last_explosion().get_radius(), splash_l3, 0.001)
+	check_almost_eq(inner.health, 200.0 - dmg, 0.001)
+	check_almost_eq(borderline.health, 200.0 - dmg, 0.001, "durch Skill erweiterter Radius trifft weiter entfernten Gegner")
+	check_almost_eq(fx.get_last_explosion().get_radius(), splash_skill, 0.001)
 	check_eq(fx.get_last_explosion().get_kind(), "sabre")
 
 
@@ -515,8 +546,9 @@ func test_game_routes_tower_types_to_distinct_projectiles() -> void:
 		check(_game.place_tower_at(points[i], types[i]), "Turm %s baubar" % types[i])
 		towers.append(_game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower)
 	check_eq(towers.size(), 3)
-	# Ahsoka wirft ihr Lichtschwert erst ab Stufe 2.
-	check(towers[2].upgrade(), "Ahsoka auf Stufe 2 aufwerten")
+	# Ahsoka wirft ihr Lichtschwert erst ab dem Skill "Lichtschwertwurf" (ahsoka_b1).
+	towers[2].add_xp(float(SkillTrees.xp_for_level(2)))
+	check(towers[2].unlock_skill("ahsoka_b1"), "Lichtschwertwurf für Ahsoka freischalten")
 	var target := _game.spawn_enemy("atAt", 1, 1.0, 1.0, 0)
 	target.set_physics_process(false)
 	target.progress = 36.4

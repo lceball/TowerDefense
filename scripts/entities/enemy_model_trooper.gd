@@ -16,6 +16,8 @@ static func build(variant: int) -> Dictionary:
 	_build_arm(parts, "ArmR", Vector3(0.275, 1.425, 0.0), Vector3(0.065, -0.225, -0.10), Vector3(-0.18, -0.355, -0.075), 1.0)
 	_build_leg(parts, "LegL", "KneeL", Vector3(-0.135, 0.95, 0.0), -1.0)
 	_build_leg(parts, "LegR", "KneeR", Vector3(0.135, 0.95, 0.0), 1.0)
+	# Arktik-Ausrüstung der Hoth-Fraktion (Kapuze, Kältekragen, Heizofen, Schneebrille, Schneeschuhe).
+	EnemyModelHothKit.apply_trooper(parts, variant)
 	return {"parts": parts, "height": 1.87, "radius": 0.42, "bar_y": 2.08, "bar_scale": 0.82}
 
 

@@ -170,7 +170,8 @@ func test_definitions_expose_original_wave_counts_labels() -> void:
 	var wm := _new_original_wave_manager()
 	check(wm.uses_definitions())
 	check_eq(wm.total_waves(), 10)
-	var counts := [10, 14, 13, 18, 21, 26, 29, 36, 44, 29]
+	# Kampfsystem-Overhaul: neue Zusammensetzung mit Spähern, Schildträgern und Technikern.
+	var counts := [10, 16, 17, 21, 23, 28, 32, 40, 47, 34]
 	for i in counts.size():
 		check_eq(wm.enemy_count_for_wave(i + 1), counts[i], "wave %d" % (i + 1))
 	check_eq(wm.enemy_count_for_wave(0), 0)
@@ -245,26 +246,39 @@ func test_wave_three_mixes_stormtroopers_and_scout_walker_with_delay() -> void:
 	check_eq(wm.current_wave, 3)
 	check_eq(wm.current_wave_label(), "Scout-Fahrzeuge")
 
+	# Welle 3 (Overhaul): 10 Sturmtruppler (0,8 s), 6 Schneespäher (0,9 s, Verzögerung 1,5 s),
+	# 1 AT-ST (Verzögerung 4,5 s).
 	wm.advance(3.5)
-	check_eq(typed.size(), 5, "five stormtroopers at 0.0, 0.8, 1.6, 2.4 and 3.2 seconds")
-	for i in typed.size():
-		check_eq(typed[i], "stormtrooper")
-	wm.advance(0.5)
-	check_eq(typed.size(), 7, "at 4.0 s the sixth stormtrooper and the AT-ST appear together")
-	check_eq(typed[5], "stormtrooper", "ties keep the original group order")
-	check_eq(typed[6], "atSt", "AT-ST appears after its 4 second delay")
+	check_eq(typed.size(), 8, "5 Truppler (0,0..3,2 s) + 3 Späher (1,5 / 2,4 / 3,3 s) bis 3,5 s")
+	check_eq(typed[0], "stormtrooper")
+	check_eq(typed[1], "stormtrooper")
+	check_eq(typed[2], "scout", "erster Späher nach 1,5 s")
+	check_eq(typed[3], "stormtrooper", "Truppler bei 1,6 s")
+	check_eq(typed[4], "stormtrooper", "Truppler bei 2,4 s vor dem Späher (Gruppenreihenfolge bei Gleichstand)")
+	check_eq(typed[5], "scout", "Späher bei 2,4 s")
+	check_eq(typed[6], "stormtrooper", "Truppler bei 3,2 s")
+	check_eq(typed[7], "scout", "Späher bei 3,3 s")
+	wm.advance(1.0)
+	check_eq(typed.size(), 11, "bis 4,5 s: Truppler 4,0 s, Späher 4,2 s, AT-ST 4,5 s")
+	check_eq(typed[8], "stormtrooper")
+	check_eq(typed[9], "scout")
+	check_eq(typed[10], "atSt", "AT-ST erscheint nach seiner 4,5-s-Verzögerung")
 	wm.advance(1000.0)
-	check_eq(typed.size(), 13, "12 stormtroopers plus 1 AT-ST")
+	check_eq(typed.size(), 17, "10 Sturmtruppler + 6 Schneespäher + 1 AT-ST")
 	var troopers := 0
+	var scouts := 0
 	var walkers := 0
 	for enemy_type in typed:
 		if enemy_type == "stormtrooper":
 			troopers += 1
+		elif enemy_type == "scout":
+			scouts += 1
 		elif enemy_type == "atSt":
 			walkers += 1
-	check_eq(troopers, 12)
+	check_eq(troopers, 10)
+	check_eq(scouts, 6)
 	check_eq(walkers, 1)
-	check_eq(wm.get_enemies_remaining(), 13)
+	check_eq(wm.get_enemies_remaining(), 17)
 	_resolve_remaining(wm)
 	check(not wm.is_wave_active())
 	wm.free()
@@ -284,7 +298,7 @@ func test_boss_wave_spawns_atat_first_then_escorts() -> void:
 	check(wm.start_next_wave())
 	check_eq(wm.current_wave, 10)
 	check_eq(wm.current_wave_label(), "AT-AT")
-	check_eq(wm.get_total_to_spawn(), 29)
+	check_eq(wm.get_total_to_spawn(), 34, "Boss + 33 Begleiter (Overhaul-Zusammensetzung)")
 
 	wm.advance(0.0)
 	check_eq(typed.size(), 1)
@@ -294,20 +308,31 @@ func test_boss_wave_spawns_atat_first_then_escorts() -> void:
 	wm.advance(0.5)
 	check_eq(typed.size(), 2, "stormtroopers join at 6 seconds")
 	check_eq(typed[1], "stormtrooper")
+	wm.advance(2.0)
+	# Bis 8,0 s: AT-AT, 4 Sturmtruppler (6,0 / 6,55 / 7,1 / 7,65 s) und der erste Techniker bei 8,0 s.
+	check_eq(typed.size(), 6)
+	check_eq(typed[5], "technician", "Feldtechniker erscheint bei 8,0 s")
 	wm.advance(1000.0)
-	check_eq(typed.size(), 29)
+	check_eq(typed.size(), 34)
 	var at_at := 0
 	var troopers := 0
+	var scouts := 0
+	var shields := 0
+	var technicians := 0
 	var walkers := 0
 	for enemy_type in typed:
-		if enemy_type == "atAt":
-			at_at += 1
-		elif enemy_type == "stormtrooper":
-			troopers += 1
-		elif enemy_type == "atSt":
-			walkers += 1
+		match enemy_type:
+			"atAt": at_at += 1
+			"stormtrooper": troopers += 1
+			"scout": scouts += 1
+			"shield_bearer": shields += 1
+			"technician": technicians += 1
+			"atSt": walkers += 1
 	check_eq(at_at, 1)
-	check_eq(troopers, 24)
+	check_eq(troopers, 18)
+	check_eq(scouts, 6)
+	check_eq(shields, 2)
+	check_eq(technicians, 3)
 	check_eq(walkers, 4)
 	_resolve_remaining(wm)
 	check_eq(completed.size(), 10)

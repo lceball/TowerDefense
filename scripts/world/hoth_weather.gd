@@ -7,8 +7,16 @@ const SNOW_BASE := {"off": 0, "low": 150, "normal": 400, "high": 680}
 
 var _snow: GPUParticles3D
 var _dust: GPUParticles3D
+var _snow_pm: ParticleProcessMaterial
+var _dust_pm: ParticleProcessMaterial
 var _snow_active := 0
 var _dust_active := 0
+## Schwerer Schneesturm (dynamisches Ereignis): mehr Schnee, schnellerer Wind.
+var _storm := false
+var _snow_level := "normal"
+var _env_detail := "high"
+var _storm_snow_base := 0
+var _storm_snow_active := 0
 
 
 func _ready() -> void:
@@ -88,6 +96,7 @@ func _make_snow_system(soft_texture: Texture2D) -> GPUParticles3D:
 	pm.color = Color(1.0, 1.0, 1.0, 0.95)
 	pm.color_ramp = _fade_ramp(0.86)
 	particles.process_material = pm
+	_snow_pm = pm
 
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.085, 0.085)
@@ -140,6 +149,7 @@ func _make_dust_system(soft_texture: Texture2D) -> GPUParticles3D:
 	pm.color = Color(1.0, 1.0, 1.0, 0.85)
 	pm.color_ramp = _fade_ramp(0.7)
 	particles.process_material = pm
+	_dust_pm = pm
 
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.055, 0.055)
@@ -161,18 +171,59 @@ func _make_dust_system(soft_texture: Texture2D) -> GPUParticles3D:
 ## Übernimmt Schneemenge und Umgebungsdetailqualität (low/medium/high/ultra) aus den
 ## Einstellungen. Der Faktor skaliert nur die Optik (3D-Schnee und Eiskristallstaub).
 func apply_settings(snow_level: String, env_detail: String = "high") -> void:
-	var factor := float(GameSettings.ENV_DETAIL_SNOW_FACTOR.get(env_detail, 1.0))
-	var base: int = int(SNOW_BASE.get(snow_level, 400))
+	_snow_level = snow_level
+	_env_detail = env_detail
+	_apply_emit_counts()
+
+
+## Schwerer Schneesturm an/aus: verstärkt Schneefall und Wind (nur Optik).
+func set_storm(active: bool) -> void:
+	if _storm == active:
+		return
+	_storm = active
+	_apply_emit_counts()
+
+
+func is_storm() -> bool:
+	return _storm
+
+
+func get_storm_snow_count() -> int:
+	return _storm_snow_active
+
+
+func _apply_emit_counts() -> void:
+	if _snow == null or _dust == null:
+		return
+	var factor := float(GameSettings.ENV_DETAIL_SNOW_FACTOR.get(_env_detail, 1.0))
+	var base: int = int(SNOW_BASE.get(_snow_level, 400))
 	var snow_count := int(round(float(base) * factor))
 	var dust_count := int(round(float(base) * 0.22 * factor)) if base > 0 else 0
+	var storm_count := 0
+	if _storm and snow_count > 0:
+		storm_count = int(round(float(snow_count) * 1.9))
+		storm_count = maxi(storm_count, snow_count + 220)
+		if snow_count > 0:
+			storm_count = maxi(storm_count, 520)
+	_storm_snow_active = storm_count
 	_snow_active = snow_count
 	_dust_active = dust_count
-	_snow.amount = maxi(1, snow_count)
-	_snow.emitting = snow_count > 0
-	_snow.visible = snow_count > 0
+	_snow.amount = maxi(1, maxi(snow_count, storm_count))
+	_snow.emitting = maxi(snow_count, storm_count) > 0
+	_snow.visible = maxi(snow_count, storm_count) > 0
+	_snow.speed_scale = 2.1 if _storm else 1.0
 	_dust.amount = maxi(1, dust_count)
 	_dust.emitting = dust_count > 0
 	_dust.visible = dust_count > 0
+	_dust.speed_scale = 1.8 if _storm else 1.0
+	if _snow_pm != null:
+		_snow_pm.direction = Vector3(1.0, -0.55, 0.62) if _storm else Vector3(1.0, -0.30, 0.36)
+		_snow_pm.initial_velocity_min = 2.6 if _storm else 1.25
+		_snow_pm.initial_velocity_max = 5.2 if _storm else 3.0
+		_snow_pm.gravity = Vector3(1.5, -1.25, 0.85) if _storm else Vector3(0.55, -0.95, 0.30)
+	if _dust_pm != null:
+		_dust_pm.initial_velocity_min = 0.9 if _storm else 0.25
+		_dust_pm.initial_velocity_max = 2.4 if _storm else 0.9
 
 
 func get_snow_particles() -> GPUParticles3D:

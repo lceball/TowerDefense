@@ -6,7 +6,7 @@ extends TestCase
 const GEO := preload("res://scripts/world/hoth_geometry.gd")
 const STYLE := preload("res://scripts/world/visual_style.gd")
 const BACKDROP_SCRIPT := preload("res://scripts/world/space_backdrop.gd")
-const CAMPAIGN_SCRIPT := preload("res://scripts/ui/campaign_screen.gd")
+const CAMPAIGN_SCRIPT := preload("res://scripts/ui/galaxy_preview_art.gd")
 const TOWER_SCENE := preload("res://scenes/towers/tower_basic.tscn")
 const SETTINGS_PATH := "user://test_visual_design_settings.cfg"
 
@@ -183,18 +183,29 @@ func test_visual_style_defines_binding_palette() -> void:
 	check(int(STYLE.POLY_BUDGET["planet"]) >= 1400, "Planeten-Budget deckt den Eisplaneten ab")
 
 
-func test_tower_upgrades_add_visible_geometry_for_every_unit() -> void:
+func test_skill_tree_milestones_add_visible_geometry_for_every_unit() -> void:
+	# Die früheren Ausbau-Stufen 2/3 sind jetzt Capstone- (Knotenstufe 4) und
+	# Meister-Meilensteine (Knotenstufe 5) im Skill Tree; ohne Skills bleibt die Basisausführung.
 	for type in GameData.tower_types():
 		var counts: Array[int] = []
-		for lvl in [1, 2, 3]:
+		for target_tier in [1, 2, 3]:
 			var tower := TOWER_SCENE.instantiate() as Tower
 			tower.configure(type)
 			root.add_child(tower)
 			tower.set_physics_process(false)
-			for i in int(lvl) - 1:
-				tower.upgrade()
+			if target_tier >= 2:
+				tower.add_xp(100000.0)
+				var unlocked := 0
+				for id in SkillTrees.node_ids(type):
+					if tower.visual_tier() >= target_tier:
+						break
+					if unlocked >= 5:
+						break
+					if tower.unlock_skill(id):
+						unlocked += 1
+				check_eq(tower.visual_tier(), target_tier, "%s: Skill-Meilenstein %d erreicht" % [type, target_tier])
 			counts.append(_head_vertex_count(tower))
 			root.remove_child(tower)
 			tower.free()
-		check(counts[1] > counts[0], "%s: Stufe 2 ergänzt sichtbare Ausrüstung (%d → %d)" % [type, counts[0], counts[1]])
-		check(counts[2] > counts[1], "%s: Stufe 3 ergänzt sichtbare Ausrüstung (%d → %d)" % [type, counts[1], counts[2]])
+		check(counts[1] > counts[0], "%s: Capstone-Knoten ergänzt sichtbare Ausrüstung (%d → %d)" % [type, counts[0], counts[1]])
+		check(counts[2] > counts[1], "%s: Meister-Knoten ergänzt sichtbare Ausrüstung (%d → %d)" % [type, counts[1], counts[2]])

@@ -233,3 +233,92 @@ Die Messskripte lagen in `tmp_work/` und wurden nach Abschluss entfernt (Projekt
   und `start_wave()`.
 - Grafikprofile und Einzeloptionen: `GameSettings.apply_quality_preset(graphics, preset)`
   bzw. `quality = "custom"` mit Einzelwerten, dann `settings.apply_current()`.
+
+## 8. Phase-2-Logikmessung (26.12.2026, Headless)
+
+Keine neue GPU-Frame-Benchmark-Reihe; gemessen wurden die neuen Logikpfade der
+Phase-2-Systeme (Release-Konsole, Headless, `tmp_work/perf_phase2.gd`, danach gelöscht):
+
+| Messung | Ergebnis |
+|---|---|
+| `DynamicEventManager.advance` (900 s Spielzeit, 9000 Schritte à 0,1 s, Welle 6) | 9,51 ms gesamt = **1,06 µs/Schritt** |
+| `RouteData.wave_route_counts` für alle 10 Wellen | **0,31 ms** (wird nur beim Anzeigeaufbau berechnet) |
+| `Game._update_dynamic_events` im Leerlauf, 40 aktive Gegner | **16 µs/Aufruf** |
+| dito mit aktivem Sturm (Reichweitenfaktor), 4 Türme | **43 µs/Aufruf** |
+| dito mit aktiver Eisfläche, 40 Gegner (4-Hz-Tick, feste Zone) | **48 µs/Aufruf** |
+| Vollständiges Einsatzlage-Refresh (`_refresh_situation`) | **0,87 ms** (nur bei Ziel-/Wellen-/Ereigniswechsel) |
+
+Einordnung: Der Event-Manager und die Game-Anbindung kosten pro Frame deutlich
+weniger als 0,1 ms; die teurere Einsatzlage wird nur ereignisgesteuert neu aufgebaut,
+während Restzeit-Ticks nur ein einzelnes Label aktualisieren (0,1-s-Raster). Die
+frühere Frame-Messung (9,23 ms/Frame Schlacht) bleibt Referenz, wurde aber in dieser
+Runde nicht wiederholt.
+
+## 9. Architektur- & Performance-Runde (26.12.2026, echtes Fenster 1920×1080)
+
+**Messaufbau:** `tools/performance/bench_runtime.gd` (neu, wiederverwendbar; Aufruf über
+`tools/performance/run_bench.ps1`), echtes Fenster 1920×1080, VSync aus, `Engine.max_fps = 0`,
+4 s Messung + 2 s Warmlauf, gleiche Szenarien vorher (Ausgangsmessung vor der Runde) und
+nachher. Szenarien: `enemies100` (100 Sturmtruppler auf drei Routen), `enemies300`
+(300 Sturmtruppler), `combat` (8 Türme, 100 gemischte Gegner), `wave8` (Welle 8 + 8 Türme).
+Die historische Angabe „26,5 FPS bei 300 Gegnern“ war nicht mehr reproduzierbar.
+
+### 9.1 Vorher/Nachher
+
+| Szenario | Stand | FPS | Ø Frame | p95 | Process | Physics | Draw Calls |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `enemies100` | vorher | 96,8 | 10,33 ms | 14,20 ms | 9,72 ms | 6,54 ms | 6.623 |
+| | **nachher** | **107,3** | **9,32 ms** | 14,28 ms | 9,13 ms | 6,55 ms | **3.023** |
+| `enemies300` | vorher | **7,4** | **135,12 ms** | 144,72 ms | 20,50 ms | 19,32 ms | **18.024** |
+| | **nachher** | **29,6** | **33,78 ms** | 42,09 ms | 13,21 ms | 17,99 ms | **7.224** |
+| `combat` | vorher | 89,5 | 11,17 ms | – | 9,67 ms | 7,70 ms | ca. 5.000 |
+| | **nachher** | **102,5** | **9,76 ms** | 14,76 ms | 9,22 ms | 7,48 ms | **2.640** |
+| `wave8` | vorher | 110,0 | 9,09 ms | – | 9,15 ms | 3,00 ms | ca. 2.924 |
+| | **nachher** | 110,1 | 9,09 ms | 11,76 ms | 9,14 ms | 3,11 ms | **1.808** |
+
+`enemies100`/`combat`/`wave8` liegen nahe am Present-Limit der Referenzmaschine (~110 FPS,
+p50 ≈ 9,09 ms); die Entlastung zeigt sich dort in Draw Calls und Process-Zeit. `wave8` war
+schon vorher present-limitiert. `enemies300` ist der echte Belastungsfall: **4,0× FPS**,
+**−75 % Framezeit**, **−60 % Draw Calls**. Bestätigungslauf über `tools/performance/run_bench.ps1`
+(andere Messung, gleiche Einstellungen): 103,5 / 27,6 / 99,9 / 110,0 FPS mit identischen
+Draw Calls (3.023 / 7.224 / 2.640 / 1.808); übliche Streuung ±2 FPS bei `enemies300`.
+
+### 9.2 Durchgeführte Optimierungen
+
+1. **Draw-Call-Ursache gefunden:** Kontrollmessung mit `-NoShadow` (alle Gegner ohne
+   Schattenwurf) senkte `enemies300` von 18.024 auf 6.641 Draw Calls (135 → 87 ms). Der
+   Shadow-Pass der bis zu 17 Solid-Meshes pro Sturmtruppler war der Hauptengpass.
+2. **Gegner-Visual-LOD** (`enemy.gd`, `enemy_visual.gd`): Kamerakegel-Frustum einmal pro
+   Physik-Frame gecacht; Gegner außerhalb werden ausgeblendet und nicht animiert (Bewegung,
+   Gameplay, Pooling unverändert). Ab 20 m Kameraentfernung: `cast_shadow = OFF` und
+   Animation mit 30 Hz (Bewegung bleibt 60 Hz). `_lod_hidden`/`in_frustum` werden im
+   Benchmark mit ausgegeben (Kontrolllauf: 100/100 bzw. 300/300 sichtbar, kein Frustum-Fehler).
+   Headless (`DisplayServer.get_name() == "headless"`) ist das LOD aus.
+3. **Lebensbalken:** `_update_health_bar_position()` bricht bei unsichtbarem Balken ab.
+4. **Support-/Technikerlogik:** 10-Hz-Akkumulator in `Game._process` statt 60-Hz-Durchlauf
+   über alle aktiven Gegner (Wirkung identisch; direkte Aufrufe in Tests unverändert).
+5. **Audio-Schleifen:** `_update_audio_loops` läuft nur über aktive AT-ST/AT-AT-Schleifen
+   (`_enemy_loops`) statt über alle Gegner mit String-Formatierung.
+6. **Struktur:** `WaveBriefing` aus `Game` ausgelagert (reine Textaufbereitung, keine
+   Laufzeitwirkung); Test-Runner mit Auswahl/Zeitmessung; Werkzeuge und Karten siehe
+   `docs/architecture/ARCHITECTURE_AUDIT.md`.
+
+### 9.3 CPU-Hotspots und Einordnung
+
+- Bei `enemies300` nachher: Renderer/Shadow-Submission dominiert weiterhin (Frame 33,8 ms
+  bei 13,2 ms Process + 18,0 ms Physics). Die Physikzeit bleibt mit 300 voll animierten
+  Gegnern im Kamerabild bei ~18 ms (Posen, Bodenkontakt, PathFollow3D); weitere Entlastung
+  nur über Modellteile-Zusammenfassung (Draw Calls) oder noch stärkeres Animations-LOD
+  mit sichtbarem Qualitätsverlust – bewusst nicht ohne Auftrag umgesetzt.
+- Reguläre Spielwellen (≤ 40 Gegner) bleiben im Present-Limit (110 FPS). VSync ist im
+  Spiel standardmäßig aktiv (Ziel 60 FPS). Keine Gameplay-Werte geändert.
+- Speicher: keine neuen dauerhaften Allokationen pro Frame; LOD nutzt statische Caches und
+  zwei Flags je Gegner. Pools (`NodePool`, `ProjectilePool`) unverändert; Testlauf ohne
+  neue Leaks/Warnungen (siehe `PROJECT_STATUS.md`).
+
+### 9.4 Verbleibende Engpässe
+
+- Shadow-Pass weit sichtbarer Gegner (≥ 20 m bewusst ohne Schatten; Nahbereich voll).
+- Anzahl starrer Mesh-Teile pro Gegner (Sturmtruppler inkl. arktischer Zusatzteile) – Kandidat
+  für eine spätere Zusammenfassung starrer Teile (siehe `ARCHITECTURE_AUDIT.md` §4).
+- HUD- und Game-Dateigröße (Wartbarkeit, nicht Laufzeit).

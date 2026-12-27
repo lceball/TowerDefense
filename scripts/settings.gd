@@ -77,15 +77,18 @@ const QUALITY_PRESETS := {
 ## Faktoren für abhängige Effekte (nur Optik, nie Spielmechanik).
 const ENV_DETAIL_SNOW_FACTOR := {"low": 0.55, "medium": 0.8, "high": 1.0, "ultra": 1.0}
 const PARTICLE_FX_FACTOR := {"low": 0.4, "medium": 0.7, "high": 1.0, "ultra": 1.25}
-const GAMEPLAY_SPEEDS: Array[int] = [1, 2, 3]
+const GAMEPLAY_SPEEDS: Array[int] = [1, 2, 3, 4]
+## Vorbereitungszeit zwischen den Wellen in Sekunden (Autostart-Countdown).
+const PREP_TIME_OPTIONS: Array[int] = [5, 10, 15, 20]
+const PREP_TIME_DEFAULT := 10
 
-## Die 16 Original-Aktionen mit ihren Standardtasten (alte main.js: DEFAULT_KEYS).
+## Die Aktionen mit ihren Standardtasten. Kein Eintrag für Turm-Upgrades: Einheiten
+## entwickeln sich seit dem Skill-Tree-Overhaul nur noch über ihren Skill Tree.
 const ACTIONS: Array[Dictionary] = [
 	{"id": "clone_trooper", "label": "Klon-Soldat bauen", "desc": "Turmtyp Klon-Soldat auswählen", "key": KEY_1},
 	{"id": "clone_heavy", "label": "Klon-Schwerer bauen", "desc": "Turmtyp Klon-Schwerer auswählen", "key": KEY_2},
 	{"id": "ahsoka", "label": "Ahsoka bauen", "desc": "Turmtyp Ahsoka Tano auswählen", "key": KEY_3},
 	{"id": "anakin", "label": "Anakin bauen", "desc": "Turmtyp Anakin Skywalker auswählen", "key": KEY_4},
-	{"id": "upgrade", "label": "Turm verbessern", "desc": "Ausgewählten Turm aufwerten", "key": KEY_U},
 	{"id": "wave", "label": "Welle starten", "desc": "Nächste Angriffswelle beginnen", "key": KEY_SPACE},
 	{"id": "auto_start", "label": "Autostart umschalten", "desc": "Automatischen Wellenstart ein/aus", "key": KEY_A},
 	{"id": "speed_up", "label": "Tempo erhöhen", "desc": "Nächste Spielgeschwindigkeit", "key": KEY_EQUAL},
@@ -146,11 +149,11 @@ static func defaults() -> Dictionary:
 			"units": 80, "enemies": 75, "ui": 70, "mute": false, "mute_music": false, "mute_ambience": false,
 		},
 		"keys": keys,
-		"camera": {"sensitivity": 100, "inertia": true, "rotate_speed": 100, "zoom_speed": 100, "invert_x": false, "invert_y": false},
+		"camera": {"sensitivity": 100, "inertia": true, "rotate_speed": 100, "zoom_speed": 100, "invert_x": false, "invert_y": false, "invert_zoom": false},
 		"gameplay": {
-			"default_speed": 1, "auto_start_new": false, "pause_on_blur": true, "show_all_hp": false,
+			"default_speed": 1, "prep_time": PREP_TIME_DEFAULT, "auto_start_new": false, "pause_on_blur": true, "show_all_hp": false,
 			"show_damage_numbers": true, "screen_shake": true, "show_tooltips": true,
-			"show_hints": true, "confirm_dialogs": true,
+			"show_hints": true, "confirm_dialogs": true, "show_fps": false, "situation_expanded": false,
 		},
 		"a11y": {"ui_scale": 100, "reduce_motion": false, "high_contrast": false},
 	}
@@ -263,7 +266,7 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 		cam["rotate_speed"] = _round_step(float(cam_raw["rotate_speed"]), 5.0, 50, 200)
 	if cam_raw.has("zoom_speed"):
 		cam["zoom_speed"] = _round_step(float(cam_raw["zoom_speed"]), 5.0, 50, 200)
-	for key in ["inertia", "invert_x", "invert_y"]:
+	for key in ["inertia", "invert_x", "invert_y", "invert_zoom"]:
 		if cam_raw.has(key):
 			cam[key] = to_bool(cam_raw[key], cam[key])
 	if raw.get("gameplay") is Dictionary:
@@ -272,7 +275,11 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 			var spd := int(round(float(gp["default_speed"])))
 			if spd in GAMEPLAY_SPEEDS:
 				out["gameplay"]["default_speed"] = spd
-		for key in ["auto_start_new", "pause_on_blur", "show_all_hp", "show_damage_numbers", "screen_shake", "show_tooltips", "show_hints", "confirm_dialogs"]:
+		if gp.has("prep_time"):
+			var prep := int(round(float(gp["prep_time"])))
+			if prep in PREP_TIME_OPTIONS:
+				out["gameplay"]["prep_time"] = prep
+		for key in ["auto_start_new", "pause_on_blur", "show_all_hp", "show_damage_numbers", "screen_shake", "show_tooltips", "show_hints", "confirm_dialogs", "show_fps", "situation_expanded"]:
 			if gp.has(key):
 				out["gameplay"][key] = to_bool(gp[key], out["gameplay"][key])
 	if raw.get("a11y") is Dictionary:

@@ -164,6 +164,14 @@ func test_zoom_clamps_and_keeps_point_under_cursor() -> void:
 		_camera.zoom_at(center, -3.0)
 	check_almost_eq(_camera.get_target_distance(), CameraRig.DIST_MAX, 0.001, "Zoom-out-Grenze (0,55-fach)")
 
+	# Zoomrichtung umkehren: positiver Mausrad-Schritt zoomt dann heraus.
+	_camera.reset_view()
+	_camera.invert_zoom = true
+	_camera.zoom_at(center, 1.0)
+	check(_camera.get_target_distance() > CameraRig.HOME_DISTANCE + 1.0, "Umgekehrte Zoomrichtung zoomt mit positivem Schritt heraus")
+	_camera.invert_zoom = false
+	_camera.reset_view()
+
 
 func test_keyboard_actions_rotate_and_tilt() -> void:
 	GameSettings.apply_keys(GameSettings.defaults()["keys"])

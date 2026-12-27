@@ -27,10 +27,26 @@ var _slow_factor: float = 0.0
 var _slow_duration: float = 0.0
 var _splash: float = 0.0
 var _armor_pierce: float = 0.0
+var _vs_armored: float = 0.0
+var _vs_boss: float = 0.0
+var _special: bool = false
+var _nova: bool = false
+var _stun: float = 0.0
+var _execute_pct: float = 0.0
+## Eröffnungsbonus gegen Gegner mit vollem Leben (z. B. Kopfschuss, Eröffnungshieb).
+var _opening_pct: float = 0.0
+## Jagdbonus gegen gebremste Gegner (z. B. Wirbeljäger, Schwächenjäger).
+var _vs_slowed_pct: float = 0.0
+## Merkt sich vor dem Einschlag, ob das Ziel markiert war (501st "Kettenaufschaltung").
+var _hit_marked: bool = false
 var _sabre_color: Color = Color(0.35, 0.70, 1.0)
 var _level: int = 1
 var _tower: Tower = null
 var _age: float = 0.0
+## Zentraler Schadensauflöser des Spiels (Game). Signatur:
+## (enemy, base, ion_bonus, kind, armor_pierce, tower) -> angewandter Schaden.
+## Ohne gültigen Resolver gilt die alte Formel GameData.hit_damage + take_damage.
+var damage_resolver: Callable = Callable()
 
 # Geworfenes Lichtschwert: Bogenflug von der Hand zum Zielpunkt.
 var _ballistic: bool = false
@@ -80,6 +96,14 @@ func launch(origin: Vector3, target: Enemy, damage: float, speed: float) -> void
 	_slow_duration = 0.0
 	_splash = 0.0
 	_armor_pierce = 0.0
+	_vs_armored = 0.0
+	_vs_boss = 0.0
+	_special = false
+	_nova = false
+	_stun = 0.0
+	_execute_pct = 0.0
+	_opening_pct = 0.0
+	_vs_slowed_pct = 0.0
 	_level = 1
 	_tower = null
 	global_position = origin
@@ -106,6 +130,15 @@ func launch_shot(origin: Vector3, target: Enemy, damage: float, default_speed: f
 	_slow_duration = float(options.get("slow_duration", 0.0))
 	_splash = float(options.get("splash", 0.0))
 	_armor_pierce = clampf(float(options.get("armor_pierce", 0.0)), 0.0, 1.0)
+	_vs_armored = float(options.get("vs_armored", 0.0))
+	_vs_boss = float(options.get("vs_boss", 0.0))
+	_special = bool(options.get("special", false))
+	_nova = bool(options.get("nova", false))
+	_stun = float(options.get("stun", 0.0))
+	_execute_pct = clampf(float(options.get("execute_pct", 0.0)), 0.0, 1.0)
+	_opening_pct = clampf(float(options.get("opening_pct", 0.0)), 0.0, 1.0)
+	_vs_slowed_pct = clampf(float(options.get("vs_slowed_pct", 0.0)), 0.0, 1.0)
+	_hit_marked = false
 	_tower = options.get("tower") as Tower
 	_ballistic = _kind == "sabre"
 	_arc_height = minf(GameData.px(GameData.ARTILLERY_ARC_HEIGHT_PX), 1.05)
@@ -152,10 +185,21 @@ func advance(delta: float) -> void:
 	if distance <= step + reach or distance < 0.0001:
 		global_position = aim_point
 		var struck := _target
-		if _slow_factor > 0.0 and _slow_duration > 0.0:
-			struck.apply_slow(_slow_factor, _slow_duration)
-		var applied := GameData.hit_damage(_damage, struck.get_armor(), _ion_bonus)
-		struck.take_damage(applied)
+		# Vor dem Schaden merken: ein tödlicher Treffer entfernt die Markierung.
+		_hit_marked = struck.is_marked()
+		var applied := 0.0
+		if damage_resolver.is_valid():
+			applied = float(damage_resolver.call(struck, _damage, _ion_bonus, _kind, _armor_pierce, _tower))
+		else:
+			applied = GameData.hit_damage(_damage, struck.get_armor(), _ion_bonus)
+			struck.take_damage(applied)
+		# Bremse und Lähmung erst nach dem Schaden anwenden, damit der bedingte
+		# Skill-Bonus gegen gebremste Gegner den Zustand vor dem Treffer prüft.
+		if struck.is_alive():
+			if _slow_factor > 0.0 and _slow_duration > 0.0:
+				struck.apply_slow(_slow_factor, _slow_duration)
+			if _stun > 0.0:
+				struck.stun(_stun)
 		_active = false
 		hit.emit(struck, applied)
 		_finish()
@@ -221,6 +265,47 @@ func is_sabre() -> bool:
 
 func get_armor_pierce() -> float:
 	return _armor_pierce
+
+
+func get_vs_armored() -> float:
+	return _vs_armored
+
+
+func get_vs_boss() -> float:
+	return _vs_boss
+
+
+## True, wenn der Schuss als Spezialangriff (Volltreffer/Feuerstoß/schwerer Angriff) fliegt.
+func is_special() -> bool:
+	return _special
+
+
+## True, wenn dieser Schuss eine Schockwelle (nova) am Ziel auslöst.
+func is_nova() -> bool:
+	return _nova
+
+
+## Betäubungsdauer beim Einschlag in Sekunden (0 = keine Betäubung).
+func get_stun() -> float:
+	return _stun
+
+
+## Finisher-Bonus gegen geschwächte Gegner (0 = keiner).
+func get_execute_pct() -> float:
+	return _execute_pct
+
+
+func get_opening_pct() -> float:
+	return _opening_pct
+
+
+func get_vs_slowed_pct() -> float:
+	return _vs_slowed_pct
+
+
+## True, wenn das Ziel beim Einschlag markiert war (auch wenn es am Treffer stirbt).
+func was_target_marked() -> bool:
+	return _hit_marked
 
 
 func get_sabre_color() -> Color:

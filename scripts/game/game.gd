@@ -24,7 +24,23 @@ const PAUSE_MENU_SCRIPT := preload("res://scripts/ui/pause_menu.gd")
 const GUIDE_PANEL_SCRIPT := preload("res://scripts/ui/guide_panel.gd")
 const PLACEMENT_PREVIEW_SCRIPT := preload("res://scripts/entities/placement_preview.gd")
 const SPACE_BACKDROP_SCRIPT := preload("res://scripts/world/space_backdrop.gd")
-const CAMPAIGN_SCREEN_SCRIPT := preload("res://scripts/ui/campaign_screen.gd")
+const GALAXY_SELECTION_SCENE := preload("res://scenes/galaxy_selection.tscn")
+const SKILL_PANEL_SCRIPT := preload("res://scripts/ui/skill_tree_panel.gd")
+## Dauer der Ionenschwäche nach Ionentreffern (Sekunden, Grundlage für „Kontrollierter Angriff").
+const ION_WEAK_TIME := 3.5
+## Gegnertypen mit eigenem Ersthinweis (einmal je Schlacht, als Toast in der Warteschlange).
+const INTRO_HINT_TYPES: Array[String] = ["scout", "shield_bearer", "technician", "atAt"]
+## Synergie-Markboni (relativ; werden mit synergy_power_mult des Turms skaliert).
+const SYNERGY_CLONE_MARK_BONUS := 0.25
+const SYNERGY_SUPPORT_MARK_BONUS := 0.15
+const SYNERGY_CONTROLLED_MARK_BONUS := 0.30
+const SYNERGY_CONTROLLED_PUSH_BONUS := 0.25
+## Zusätzliche Slow-Dauer des Machtstoßes gegen ionengeschwächte Gegner (Sekunden).
+const PUSH_SLOW_DURATION_BONUS := 0.8
+## Phase 2: Takt des Eisflächen-Ereignisses (4 Hz) und dessen Verlangsamungsfaktor.
+const ICE_TICK_INTERVAL := 0.25
+## Phase 2: Reichweitenfaktor des Schneesturm-Ereignisses (Türme −20 %).
+const BLIZZARD_RANGE_MULT := 0.8
 
 @onready var map: HothWorld = $HothWorld
 @onready var camera: CameraRig = $Camera
@@ -42,7 +58,10 @@ var settings: GameSettings = GameSettings.new()
 var mode: int = Mode.MENU
 var pause_menu: CanvasLayer = null
 var guide_panel: CanvasLayer = null
-var campaign_screen: CAMPAIGN_SCREEN_SCRIPT = null
+## Neue Hologramm-Planetenauswahl (3D-Projektor). `campaign_screen` bleibt als Alias
+## auf dieselbe Instanz erhalten, damit bestehende Prüfungen weiter funktionieren.
+var galaxy_selection: GalaxySelection = null
+var campaign_screen: GalaxySelection = null
 
 var _enemy_pool: NodePool
 var _combat_fx: CombatFX = null
@@ -84,8 +103,42 @@ var _quitting: bool = false
 ## Schlachtstatistik nur für die Endbildschirme (verändert keine Spielwerte).
 var _battle_credits_earned: int = 0
 var _battle_kills: int = 0
+var _battle_enemy_deaths: int = 0
 var _battle_towers_built: int = 0
 var _last_resource_value: int = -1
+
+# --- Kampfsystem-Overhaul: Fraktion, Fortschritt, Synergien, Support, Fähigkeiten ------
+var _faction_id: String = EnemyFactionData.DEFAULT_FACTION_ID
+var _progress: CampaignProgress = null
+## Aktives Hoth-Level der Planetenkampagne (sechs Level, siehe HothLevels).
+var current_level_id: String = HothLevels.DEFAULT_LEVEL_ID
+var current_level: Dictionary = {}
+var _level_start_credits: int = STARTING_RESOURCES
+var _level_start_lives: int = STARTING_LIVES
+var _skill_panel: SkillTreePanel = null
+var _paused_for_skill_tree: bool = false
+var _synergy_state: Dictionary = {"active": {}, "by_tower": {}, "active_ids": []}
+var _active_synergy_ids: Array = []
+var _intro_hints_shown: Dictionary = {}
+var _aura_sources: Array[Enemy] = []
+var _repair_fx_timers: Dictionary = {}
+var _ability_ready_flags: Dictionary = {}
+var _refreshing_auras: bool = false
+
+# --- Phase 2: Routen, dynamische Ereignisse, Vorbereitungsfenster, Missionsziele ------
+var dynamic_events: DynamicEventManager = null
+var objectives: MissionObjectives = null
+var _prep_active: bool = false
+var _prep_completed_wave: int = 0
+var _prep_clear_bonus: int = 0
+var _battle_time: float = 0.0
+var _boss_phase_lock_left: float = 0.0
+var _active_event_zone: Dictionary = {}
+var _event_ice_slow: float = 0.65
+var _event_ice_radius: float = 3.2
+var _ice_tick_accum: float = 0.0
+var _event_ui_key: String = ""
+var _support_accum: float = 0.0
 
 
 ## Vor dem Erzeugen der Szene: Anisotropie-Stärke (globale Projekteinstellung) setzen.
@@ -114,6 +167,24 @@ func _ready() -> void:
 	add_child(_space_backdrop)
 	projectile_pool.projectile_hit.connect(_on_projectile_hit)
 	projectile_pool.projectile_exploded.connect(_on_projectile_exploded)
+	# Zentraler Schadensauflöser: Schildträger-Aura, Energieschilde, Bossphasen-Schild,
+	# Synergie-Markierungen und Ionen-Effekte laufen für alle Projektile über _apply_damage.
+	projectile_pool.damage_resolver = Callable(self, "_resolve_projectile_damage")
+	_progress = CampaignProgress.load_default()
+
+	# Phase 2: zentrale Manager für dynamische Ereignisse und Missionsziele.
+	dynamic_events = DynamicEventManager.new()
+	dynamic_events.name = "DynamicEvents"
+	add_child(dynamic_events)
+	dynamic_events.event_warned.connect(_on_event_warned)
+	dynamic_events.event_started.connect(_on_event_started)
+	dynamic_events.event_finished.connect(_on_event_finished)
+	dynamic_events.reinforcements_requested.connect(_on_event_reinforcements)
+	dynamic_events.supply_arrival.connect(_on_event_supply_arrival)
+	objectives = MissionObjectives.new()
+	objectives.changed.connect(_on_objectives_changed)
+	objectives.completed.connect(_on_objective_completed)
+	objectives.failed.connect(_on_objective_failed)
 
 	wave_manager.wave_started.connect(_on_wave_started)
 	wave_manager.enemy_spawn_requested.connect(_on_enemy_spawn_requested)
@@ -131,10 +202,12 @@ func _ready() -> void:
 	hud.sound_pressed.connect(_on_sound_pressed)
 	hud.reset_view_pressed.connect(_on_reset_view_pressed)
 	hud.pause_pressed.connect(open_pause_menu)
-	hud.upgrade_pressed.connect(_on_upgrade_pressed)
 	hud.sell_pressed.connect(_on_sell_pressed)
 	hud.new_game_pressed.connect(_on_restart_pressed)
 	hud.main_menu_pressed.connect(_return_to_menu)
+	hud.campaign_pressed.connect(_on_end_campaign_pressed)
+	hud.ability_pressed.connect(_on_ability_pressed)
+	hud.skill_tree_pressed.connect(_on_skill_tree_pressed)
 
 	main_menu.start_pressed.connect(_open_campaign)
 	main_menu.settings_pressed.connect(func() -> void: open_settings())
@@ -156,11 +229,21 @@ func _ready() -> void:
 	add_child(guide_panel)
 	guide_panel.closed.connect(_on_guide_closed)
 
-	campaign_screen = CAMPAIGN_SCREEN_SCRIPT.new()
-	campaign_screen.name = "CampaignScreen"
-	add_child(campaign_screen)
-	campaign_screen.map_selected.connect(_on_campaign_map_selected)
-	campaign_screen.back_pressed.connect(_on_campaign_back)
+	galaxy_selection = GALAXY_SELECTION_SCENE.instantiate() as GalaxySelection
+	galaxy_selection.name = "GalaxySelection"
+	add_child(galaxy_selection)
+	campaign_screen = galaxy_selection
+	galaxy_selection.mission_started.connect(_on_campaign_mission_started)
+	galaxy_selection.back_pressed.connect(_on_campaign_back)
+	galaxy_selection.set_progress(_progress)
+	_apply_galaxy_settings()
+
+	_skill_panel = SKILL_PANEL_SCRIPT.new()
+	_skill_panel.name = "SkillTreePanel"
+	add_child(_skill_panel)
+	_skill_panel.unlock_requested.connect(_on_skill_unlock_requested)
+	_skill_panel.reset_requested.connect(_on_skill_reset_requested)
+	_skill_panel.closed.connect(_on_skill_tree_closed)
 
 	settings_panel.applied.connect(_on_settings_applied)
 	settings_panel.cancelled.connect(_on_settings_cancelled)
@@ -201,29 +284,55 @@ func is_victory() -> bool:
 	return _victory
 
 
-## Öffnet nach „Spiel starten“ die Planetenauswahl über dem Hauptmenü.
+## Öffnet nach „Spiel starten“ die holografische Planetenauswahl über dem Hauptmenü.
 func _open_campaign() -> void:
-	if mode != Mode.MENU or campaign_screen == null or campaign_screen.is_open():
+	if mode != Mode.MENU or galaxy_selection == null or galaxy_selection.is_open():
 		return
 	if settings_panel.is_open() or is_guide_open():
 		return
+	_apply_galaxy_settings()
+	galaxy_selection.set_progress(_progress)
 	main_menu.close_animated()
-	campaign_screen.open()
+	galaxy_selection.open()
 	if audio != null:
 		audio.play("ui_open")
 		audio.play_music("campaign")
 
 
-## Kartenauswahl abgeschlossen: vorerst führt nur Hoth / Echo Base in die Schlacht.
+## Reicht die relevanten Anzeige-Optionen an die Hologramm-Auswahl weiter.
+func _apply_galaxy_settings() -> void:
+	if galaxy_selection == null:
+		return
+	var a11y: Dictionary = settings.data.get("a11y", {})
+	var graphics: Dictionary = settings.data.get("graphics", {})
+	galaxy_selection.set_reduce_motion(a11y.get("reduce_motion", false) == true)
+	galaxy_selection.set_glow_enabled(graphics.get("glow", true) == true)
+
+
+## Missionsstart aus der Hologramm-Auswahl: prüft Planet, Level und Freischaltung.
+func _on_campaign_mission_started(planet_id: String, level_id: String) -> void:
+	if planet_id != "hoth" or not HothLevels.has_level(level_id):
+		if galaxy_selection != null:
+			galaxy_selection.abort_start()
+		return
+	if _progress != null and not _progress.is_unlocked(planet_id, level_id):
+		if galaxy_selection != null:
+			galaxy_selection.abort_start()
+		if hud != null:
+			hud.toast("Level gesperrt – schließe zuerst das vorherige Level ab.")
+		return
+	start_new_game(level_id)
+
+
+## Kompatibilitaets-Wrapper zum frueheren Kartenauswahl-Signal.
 func _on_campaign_map_selected(planet_id: String, map_id: String) -> void:
-	if planet_id == "hoth" and map_id == "echo_base":
-		start_new_game()
+	_on_campaign_mission_started(planet_id, map_id)
 
 
-## Zurück aus der Planetenauswahl ins Hauptmenü.
+## Zurück aus der Hologramm-Auswahl ins Hauptmenü.
 func _on_campaign_back() -> void:
-	if campaign_screen != null:
-		campaign_screen.close_instant()
+	if galaxy_selection != null:
+		galaxy_selection.close_instant()
 	if mode == Mode.MENU:
 		main_menu.open(true)
 		if audio != null:
@@ -231,15 +340,28 @@ func _on_campaign_back() -> void:
 			audio.play_music("menu")
 
 
-## True, solange die Planeten- oder Kartenauswahl sichtbar ist.
+## Siegbildschirm: kehrt in den Menuezustand zurueck und oeffnet die Kampagnenkarte.
+func _on_end_campaign_pressed() -> void:
+	if mode != Mode.PLAYING:
+		return
+	if audio != null:
+		audio.play("ui_back")
+	_enter_menu(false)
+	_open_campaign()
+
+
+## True, solange die Hologramm-Planetenauswahl sichtbar ist.
 func is_campaign_open() -> bool:
-	return campaign_screen != null and campaign_screen.is_open()
+	return galaxy_selection != null and galaxy_selection.is_open()
 
 
 ## Startet eine neue Schlacht (aus dem Hauptmenü oder vom End-Overlay).
-func start_new_game() -> void:
+## level_id = "" startet das aktuelle Level (Neustart); sonst wird das Level gewechselt.
+func start_new_game(level_id: String = "") -> void:
 	if not is_inside_tree():
 		return
+	if not level_id.is_empty() and HothLevels.has_level(level_id):
+		current_level_id = level_id
 	_clear_transient_state()
 	_reset_world()
 	_set_space_mode(false)
@@ -255,18 +377,21 @@ func start_new_game() -> void:
 	main_menu.close_animated()
 	hud.hide_end_overlay()
 	hud.play_enter()
+	hud.set_situation_expanded(settings.data["gameplay"].get("situation_expanded", false) == true)
 	_speed = _default_speed()
 	hud.set_speed(_speed)
 	_refresh_all_hud()
 	_update_time_scale()
 	_update_music_state()
+	if hud != null and not current_level.is_empty():
+		hud.toast_queued("%s · %s" % [str(current_level.get("name", current_level_id)), str(current_level.get("difficulty", ""))])
 
 
-## Neustart aus Pausenmenü oder End-Overlay: eigener Startton vor der neuen Schlacht.
+## Neustart aus Pausenmenü oder End-Overlay: startet das aktuelle Level neu.
 func _on_restart_pressed() -> void:
 	if audio != null:
 		audio.play("ui_restart")
-	start_new_game()
+	start_new_game(current_level_id)
 
 
 func _enter_menu(initial: bool = false) -> void:
@@ -339,6 +464,9 @@ func _clear_transient_state() -> void:
 	_paused_for_settings = false
 	_paused_for_menu = false
 	_paused_for_guide = false
+	_paused_for_skill_tree = false
+	if _skill_panel != null:
+		_skill_panel.close_instant()
 	_reset_pointer_state()
 	if settings_panel != null:
 		settings_panel.close()
@@ -346,8 +474,8 @@ func _clear_transient_state() -> void:
 		pause_menu.close()
 	if guide_panel != null:
 		guide_panel.close()
-	if campaign_screen != null:
-		campaign_screen.close_instant()
+	if galaxy_selection != null:
+		galaxy_selection.close_instant()
 
 
 func _reset_pointer_state() -> void:
@@ -366,6 +494,7 @@ func _reset_world() -> void:
 	_last_resources_audio = -1
 	_battle_credits_earned = 0
 	_battle_kills = 0
+	_battle_enemy_deaths = 0
 	_battle_towers_built = 0
 	_last_resource_value = -1
 	if audio != null:
@@ -373,6 +502,38 @@ func _reset_world() -> void:
 		audio.release_loops_with_prefix("tower_")
 	_enemy_loops.clear()
 	_boss_health_stage.clear()
+	_intro_hints_shown.clear()
+	_repair_fx_timers.clear()
+	_aura_sources.clear()
+	_ability_ready_flags.clear()
+	_active_synergy_ids.clear()
+	_synergy_state = {"active": {}, "by_tower": {}, "active_ids": []}
+	_paused_for_skill_tree = false
+	# Phase 2: Vorbereitung, Ereignisse und Ziele für die neue Schlacht zurücksetzen.
+	_prep_active = false
+	_prep_completed_wave = 0
+	_prep_clear_bonus = 0
+	_battle_time = 0.0
+	_boss_phase_lock_left = 0.0
+	_active_event_zone = {}
+	_event_ice_slow = 0.65
+	_event_ice_radius = 3.2
+	_ice_tick_accum = 0.0
+	_support_accum = 0.0
+	if dynamic_events != null:
+		dynamic_events.reset()
+		dynamic_events.set_enabled(true)
+	if objectives != null:
+		objectives.reset()
+	if hud != null:
+		hud.hide_prep_window()
+		hud.hide_event_banner()
+		hud.set_wave_preview("", "")
+	if _skill_panel != null:
+		_skill_panel.close_instant()
+	_refreshing_auras = false
+	_faction_id = str(EnemyFactionData.faction_for_planet("hoth").get("id", EnemyFactionData.DEFAULT_FACTION_ID))
+	hud.clear_toast_queue()
 	wave_manager.abort()
 	_release_all_enemies()
 	projectile_pool.cancel_all()
@@ -392,17 +553,56 @@ func _reset_world() -> void:
 	_autostart = false
 	_auto_timer = 0.0
 	wave_manager.reset()
-	economy.reset(STARTING_RESOURCES, STARTING_LIVES)
+	if map != null:
+		map.reset_dynamic_events()
+	_apply_current_level()
+	economy.reset(_level_start_credits, _level_start_lives)
 	hud.hide_end_overlay()
 	hud.set_speed(1)
 	hud.set_autostart(false)
 	hud.show_tower_idle()
 
 
+## Lädt Routen, Wellen, Ereignisse, Ziele, Karte und Wirtschaft des aktiven Levels.
+func _apply_current_level() -> void:
+	if not HothLevels.has_level(current_level_id):
+		current_level_id = HothLevels.DEFAULT_LEVEL_ID
+	current_level = HothLevels.get_level(current_level_id)
+	_level_start_credits = int(current_level.get("start_credits", STARTING_RESOURCES))
+	_level_start_lives = int(current_level.get("lives", STARTING_LIVES))
+	RouteData.apply_level(current_level_id)
+	if map != null:
+		map.apply_level(current_level_id)
+	if dynamic_events != null:
+		dynamic_events.configure_level(current_level.get("events", {}))
+	if objectives != null:
+		objectives.configure_level(current_level.get("objectives", {}))
+	wave_manager.set_wave_definitions(current_level.get("waves", []))
+	if hud != null:
+		hud.set_level_name(str(current_level.get("short_name", current_level.get("name", "Echo Base"))))
+	if galaxy_selection != null:
+		galaxy_selection.set_progress(_progress)
+
+
+## Gesamtzahl der Wellen des aktiven Levels (Fallback: Original-Wellen).
+func _wave_total() -> int:
+	if wave_manager != null and wave_manager.uses_definitions():
+		return wave_manager.total_waves()
+	return GameData.total_waves()
+
+
+func get_current_level_id() -> String:
+	return current_level_id
+
+
+func get_current_level_def() -> Dictionary:
+	return current_level
+
+
 func _refresh_all_hud() -> void:
 	hud.set_resources(economy.resources)
 	hud.set_lives(economy.lives)
-	hud.set_wave(wave_manager.current_wave, GameData.total_waves())
+	hud.set_wave(wave_manager.current_wave, _wave_total())
 	hud.set_enemies_remaining(get_active_enemy_count())
 	hud.set_towers(towers_root.get_child_count())
 	hud.set_speed(_speed)
@@ -416,6 +616,7 @@ func _refresh_all_hud() -> void:
 	_refresh_build_state()
 	_refresh_tower_dock()
 	_refresh_wave_ready_texts()
+	_refresh_route_display()
 
 
 func _show_all_hp() -> bool:
@@ -492,7 +693,7 @@ func _apply_runtime(data: Dictionary) -> void:
 	snow.apply_graphics(graphics)
 	map.apply_graphics(graphics, a11y["high_contrast"] == true)
 	camera.set_camera_options(float(camera_data["sensitivity"]), camera_data["inertia"] == true)
-	camera.set_advanced_options(float(camera_data["rotate_speed"]), float(camera_data["zoom_speed"]), camera_data["invert_x"] == true, camera_data["invert_y"] == true)
+	camera.set_advanced_options(float(camera_data["rotate_speed"]), float(camera_data["zoom_speed"]), camera_data["invert_x"] == true, camera_data["invert_y"] == true, camera_data.get("invert_zoom", false) == true)
 	var reduce_motion: bool = a11y["reduce_motion"] == true
 	camera.set_reduce_motion(reduce_motion)
 	camera.set_shake_enabled(gameplay["screen_shake"] == true and not reduce_motion)
@@ -508,8 +709,10 @@ func _apply_runtime(data: Dictionary) -> void:
 	hud.set_hotkey_labels(_hotkey_dict(data["keys"]))
 	hud.set_show_tooltips(gameplay["show_tooltips"] == true)
 	hud.set_show_hints(gameplay["show_hints"] == true)
+	hud.set_show_fps(gameplay.get("show_fps", false) == true)
 	for enemy in get_active_enemies():
 		enemy.set_always_show_health_bar(gameplay["show_all_hp"] == true)
+	_apply_galaxy_settings()
 	_refresh_build_state()
 
 
@@ -549,6 +752,7 @@ func _on_settings_applied(next: Dictionary) -> void:
 	var next_graphics: Dictionary = clean["graphics"]
 	var display_changed := str(previous_graphics["resolution"]) != str(next_graphics["resolution"]) or str(previous_graphics["display_mode"]) != str(next_graphics["display_mode"])
 	settings_panel.close()
+	hud.set_situation_expanded(clean["gameplay"].get("situation_expanded", false) == true)
 	if audio != null:
 		audio.play("ui_confirm")
 	_paused_for_settings = false
@@ -624,7 +828,7 @@ func is_auto_paused() -> bool:
 
 
 func is_game_paused() -> bool:
-	return _paused_for_settings or _auto_paused or _paused_for_menu or _paused_for_guide
+	return _paused_for_settings or _auto_paused or _paused_for_menu or _paused_for_guide or _paused_for_skill_tree
 
 
 # --- Pausenmenü und Handbuch --------------------------------------------------
@@ -721,7 +925,7 @@ func _update_time_scale() -> void:
 
 
 func _update_pause_badge() -> void:
-	var overlay_open := is_pause_menu_open() or is_guide_open()
+	var overlay_open := is_pause_menu_open() or is_guide_open() or is_skill_tree_open()
 	var show := mode == Mode.PLAYING and not _game_over and is_game_paused() and not overlay_open
 	hud.set_pause_badge(show)
 	if show:
@@ -786,10 +990,12 @@ func _on_autostart_toggled(enabled: bool) -> void:
 		return
 	_autostart = enabled
 	if enabled:
-		_auto_timer = GameData.AUTOSTART_DELAY
+		# Nach einer abgeschlossenen Welle gilt die Vorbereitungszeit (Standard 10 s),
+		# vor Welle 1 bleibt die kurze Startpause von 2.5 s erhalten.
+		_auto_timer = prep_duration() if _prep_active else GameData.AUTOSTART_DELAY
 		if audio != null:
 			audio.play("event_autostart")
-		hud.toast("Autostart ein: nächste Welle beginnt nach 2.5 s.")
+		hud.toast("Autostart ein: nächste Welle beginnt nach %.1f s." % _auto_timer)
 	else:
 		_auto_timer = 0.0
 		hud.toast("Autostart aus.")
@@ -798,9 +1004,11 @@ func _on_autostart_toggled(enabled: bool) -> void:
 		var next_wave := wave_manager.current_wave + 1
 		if enabled:
 			_refresh_wave_ready_texts()
+			_refresh_prep_countdown()
 		else:
 			hud.set_wave_ready(next_wave, wave_manager.enemy_count_for_wave(next_wave), wave_manager.get_wave_label(next_wave), GameData.wave_start_bonus(next_wave))
 			_refresh_wave_ready_texts()
+			_refresh_prep_countdown()
 
 
 func _process(delta: float) -> void:
@@ -808,23 +1016,42 @@ func _process(delta: float) -> void:
 		update_placement_preview(Vector2.ZERO)
 		return
 	update_placement_preview(get_viewport().get_mouse_position())
-	if _paused_for_settings:
+	if _paused_for_settings or _paused_for_skill_tree:
 		_update_pause_badge()
 		return
 	if _auto_paused:
 		return
+	_battle_time += delta
+	_boss_phase_lock_left = maxf(0.0, _boss_phase_lock_left - delta)
 	_update_audio_loops()
+	# Support-/Technikerlogik in 10-Hz-Schritten (gleiche Raten, weniger Gegnerdurchläufe pro Frame).
+	_support_accum += delta
+	if _support_accum >= 0.1:
+		_update_support_units(_support_accum)
+		_support_accum = 0.0
+	_update_ability_ready_audio()
+	_refresh_ability_hud()
+	_update_dynamic_events(delta)
 	if _autostart and not wave_manager.is_wave_active() and wave_manager.has_more_waves():
 		_auto_timer = maxf(0.0, _auto_timer - delta)
 		if _auto_timer <= 0.0:
 			start_wave()
 		else:
 			_refresh_wave_ready_texts()
+			_refresh_prep_countdown()
 
 
 # --- Player input ----------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_skill_tree_open():
+		# Skill-Tree-Overlay: nur Esc/T schließen, alles andere gehört dem Overlay.
+		if event is InputEventKey and event.pressed and not event.echo:
+			var panel_key := event as InputEventKey
+			if panel_key.keycode == KEY_ESCAPE or panel_key.keycode == KEY_T:
+				close_skill_tree()
+				get_viewport().set_input_as_handled()
+		return
 	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open():
 		return
 	if event is InputEventKey:
@@ -833,6 +1060,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if key.keycode == KEY_ESCAPE:
 			_handle_escape()
+			get_viewport().set_input_as_handled()
+			return
+		if key.keycode == KEY_X:
+			_on_ability_pressed()
+			get_viewport().set_input_as_handled()
+			return
+		if key.keycode == KEY_T:
+			toggle_skill_tree()
 			get_viewport().set_input_as_handled()
 			return
 		for action in GameSettings.ACTIONS:
@@ -883,7 +1118,7 @@ func _handle_mouse_press(mouse: InputEventMouseButton) -> void:
 
 ## Bewegungen und Loslassen laufen über _input, damit ein Ziehen auch über dem HUD endet.
 func _input(event: InputEvent) -> void:
-	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open():
+	if mode != Mode.PLAYING or settings_panel.is_open() or is_pause_menu_open() or is_guide_open() or is_skill_tree_open():
 		return
 	if event is InputEventMouseMotion:
 		_handle_mouse_motion(event as InputEventMouseMotion)
@@ -965,6 +1200,9 @@ func _handle_mouse_release(button: InputEventMouseButton) -> void:
 
 
 func _handle_escape() -> void:
+	if is_skill_tree_open():
+		close_skill_tree()
+		return
 	if is_guide_open() or is_pause_menu_open():
 		return
 	if _game_over:
@@ -983,7 +1221,7 @@ func _handle_escape() -> void:
 	elif hud.is_help_visible():
 		hud.set_help_visible(false)
 	else:
-		open_settings()
+		open_pause_menu()
 
 
 func _handle_action(id: String) -> void:
@@ -994,8 +1232,6 @@ func _handle_action(id: String) -> void:
 	match id:
 		"clone_trooper", "clone_heavy", "ahsoka", "anakin":
 			_on_build_type_requested(id)
-		"upgrade":
-			_on_upgrade_pressed()
 		"wave":
 			_on_wave_button_pressed()
 		"auto_start":
@@ -1087,12 +1323,27 @@ func _tower_positions() -> Array[Vector2]:
 
 
 ## Grund für eine ungültige Baufläche an point (x, z); leer = frei bebaubar.
+## Phase 2: Der Mindestabstand gilt zu allen drei Angriffsrouten (Hauptweg, Nordrinne,
+## Südschneise), jeweils einzeln geprüft (keine Phantom-Verbindung zwischen Routen).
 func placement_reason(point: Vector2) -> String:
-	var corners: Array[Vector2] = map.path_points_2d()
 	var base := map.get_echo_base()
 	var base_point := Vector2(base.position.x, base.position.z) if base != null else GameData.base_point_world()
-	var blockers: Array[Rect2] = [ECHO_BASE_BLOCKER]
-	return PlacementRules.check(point, _tower_positions(), corners, base_point, GameData.BOARD_HALF, blockers)
+	var blockers: Array[Rect2] = []
+	var blocker_raw: Variant = current_level.get("base_blocker", ECHO_BASE_BLOCKER)
+	if blocker_raw is Rect2:
+		blockers.append(blocker_raw)
+	else:
+		blockers.append(ECHO_BASE_BLOCKER)
+	for raw_rect in current_level.get("build_blocked", []):
+		if raw_rect is Rect2:
+			blockers.append(raw_rect)
+	var tower_positions := _tower_positions()
+	for route_id in RouteData.ORDER:
+		var corners: Array[Vector2] = map.route_points_2d(route_id)
+		var reason := PlacementRules.check(point, tower_positions, corners, base_point, GameData.BOARD_HALF, blockers)
+		if not reason.is_empty():
+			return reason
+	return ""
 
 
 ## True, wenn auf dem Spielfeld an point (x, z) ein Turm gebaut werden darf.
@@ -1138,6 +1389,8 @@ func start_wave() -> bool:
 	var started := wave_manager.start_next_wave()
 	if started:
 		_auto_timer = 0.0
+		_prep_active = false
+		hud.hide_prep_window()
 	return started
 
 
@@ -1215,11 +1468,21 @@ func place_tower_at(point: Vector2, type: String) -> bool:
 		return false
 	var tower := TOWER_SCENE.instantiate() as Tower
 	tower.configure(type)
+	tower.set_event_range_mult(_current_event_range_mult())
 	towers_root.add_child(tower)
 	tower.position = Vector3(point.x, 0.0, point.y)
 	tower.rotation.y = atan2(point.x, point.y)
 	tower.set_think_phase(float(towers_root.get_child_count() % 6) * 0.017)
 	tower.fire_requested.connect(_on_tower_fired.bind(tower))
+	tower.ability_started.connect(_on_ability_started)
+	tower.ability_tick.connect(_on_ability_tick)
+	tower.ability_finished.connect(_on_ability_finished)
+	tower.progress_changed.connect(_on_tower_progress_changed)
+	tower.skills_changed.connect(_on_tower_skills_changed)
+	tower.level_up.connect(_on_tower_level_up)
+	_ability_ready_flags[tower.get_instance_id()] = true
+	_refresh_support_auras()
+	_recompute_synergies()
 	_set_selected_tower_quiet(null)
 	if economy.resources < cost:
 		_build_type = ""
@@ -1237,38 +1500,6 @@ func place_tower_at(point: Vector2, type: String) -> bool:
 	return true
 
 
-## Wertet den ausgewählten Turm auf, wenn genug Credits vorhanden sind.
-func _on_upgrade_pressed() -> void:
-	if mode != Mode.PLAYING or _game_over or _selected_tower == null or not is_instance_valid(_selected_tower):
-		return
-	var tower := _selected_tower
-	var up: Dictionary = tower.get_upgrade_info()
-	if up.is_empty():
-		hud.toast("Maximale Stufe erreicht.")
-		AudioManager.play_ui("ui_error")
-		return
-	var cost := int(up["cost"])
-	if economy.resources < cost or not economy.spend(cost):
-		hud.toast("Nicht genug Credits für %s." % str(up["name"]))
-		AudioManager.play_ui("ui_error")
-		return
-	if not tower.upgrade():
-		economy.earn(cost)
-		return
-	tower.spent += cost
-	hud.toast("%s – Stufe %d erreicht!" % [str(up["name"]), tower.get_level()])
-	_refresh_tower_dock()
-	if audio != null:
-		var tpos := tower.global_position
-		audio.play("event_tower_upgrade", tpos)
-		var utype := tower.get_type()
-		if utype == "ahsoka" or utype == "anakin":
-			var sabre_pos := tpos + Vector3(0.0, 1.6, 0.0)
-			var is_ahsoka := utype == "ahsoka"
-			audio.update_loop("tower_%d" % tower.get_instance_id(), sabre_pos, 1.0 + 0.05 * float(tower.get_level() - 1))
-			audio.play("sabre_ignite_ahsoka" if is_ahsoka else "sabre_ignite_anakin", sabre_pos)
-
-
 ## Verkauft den ausgewählten Turm und erstattet 60 % der ausgegebenen Credits.
 func _on_sell_pressed() -> void:
 	if mode != Mode.PLAYING or _game_over or _selected_tower == null or not is_instance_valid(_selected_tower):
@@ -1278,9 +1509,13 @@ func _on_sell_pressed() -> void:
 	var sold_pos := tower.global_position
 	var sold_type := tower.get_type()
 	var sold_id := tower.get_instance_id()
+	_ability_ready_flags.erase(sold_id)
 	set_selected_tower(null)
 	towers_root.remove_child(tower)
 	tower.queue_free()
+	# Fortschritt (TowerProgress) ist an die Instanz gebunden und wird mit ihr verworfen.
+	_refresh_support_auras()
+	_recompute_synergies()
 	if audio != null:
 		if sold_type == "ahsoka" or sold_type == "anakin":
 			audio.release_loop("tower_%d" % sold_id)
@@ -1342,7 +1577,7 @@ func _set_selected_tower_quiet(tower: Tower) -> void:
 	_selected_tower = tower
 
 
-## Füllt das Turm-Dock: Name, Sterne/Stufe, Werte, Upgrade- und Verkaufsknopf.
+## Füllt das Turm-Dock: Name, Basiswerte, Skill-Fortschritt, Skill-Tree- und Verkaufsknopf.
 func _refresh_tower_dock() -> void:
 	if _selected_tower == null or not is_instance_valid(_selected_tower):
 		_selected_tower = null
@@ -1350,15 +1585,8 @@ func _refresh_tower_dock() -> void:
 		return
 	var tower := _selected_tower
 	var def: Dictionary = GameData.tower(tower.get_type())
-	var st: Dictionary = tower.stats if not tower.stats.is_empty() else GameData.tower_stats(tower.get_type(), tower.level)
-	var lvl := tower.level
-	var max_lvl := GameData.max_level_for(tower.get_type())
-	var stars := "★".repeat(lvl) + "☆".repeat(maxi(0, max_lvl - lvl))
-	var html := "[b]%s[/b]  [color=#f5d142]%s Stufe %d[/color]" % [str(def["name"]), stars, lvl]
-	if lvl > 1:
-		var upgrades: Array = def["upgrades"]
-		if lvl - 2 < upgrades.size():
-			html += "\n[color=#9fb4cc]%s[/color]" % str(upgrades[lvl - 2]["name"])
+	var st: Dictionary = tower.stats if not tower.stats.is_empty() else GameData.tower_stats(tower.get_type(), 1)
+	var html := "[b]%s[/b]  [color=#f5d142]★ Basisausführung[/color]" % str(def["name"])
 	if bool(st.get("melee", false)):
 		if bool(st.get("sabre_throw", false)):
 			html += "\n[color=#9fb4cc]Lichtschwertwurf freigeschaltet[/color]"
@@ -1381,19 +1609,8 @@ func _refresh_tower_dock() -> void:
 	if float(st.get("ion_bonus", 0.0)) > 0.0:
 		html += " · ×%s gegen Panzer" % _fmt_stat(float(st["ion_bonus"]))
 	html += "\nAbschüsse: %d · Verkauf: +%d" % [tower.kills, tower.get_sell_value()]
-	var up: Dictionary = tower.get_upgrade_info()
-	var upgrade_text := "Maximale Stufe erreicht"
-	var upgrade_enabled := false
-	if not up.is_empty():
-		upgrade_text = "Upgrade: %s (%d)" % [str(up["name"]), int(up["cost"])]
-		upgrade_enabled = economy.resources >= int(up["cost"])
 	var sell_text := "Verkaufen (+%d)" % tower.get_sell_value()
 	var range_text := ("%d–%d" % [min_px, range_px]) if min_px > 0 else str(range_px)
-	var current_upgrade_name := ""
-	if lvl > 1:
-		var upgrades: Array = def["upgrades"]
-		if lvl - 2 < upgrades.size():
-			current_upgrade_name = str(upgrades[lvl - 2]["name"])
 	var ability_parts: Array[String] = []
 	if bool(st.get("melee", false)):
 		if bool(st.get("sabre_throw", false)):
@@ -1410,10 +1627,6 @@ func _refresh_tower_dock() -> void:
 		"html": html,
 		"type": tower.get_type(),
 		"name": str(def["name"]),
-		"level": lvl,
-		"max_level": max_lvl,
-		"stars": stars,
-		"upgrade_name": current_upgrade_name,
 		"damage": _fmt_stat(float(st["damage"])),
 		"range": range_text,
 		"fire_rate": _fmt_stat(float(st["fire_rate"])),
@@ -1421,6 +1634,25 @@ func _refresh_tower_dock() -> void:
 		"sell": "+%d" % tower.get_sell_value(),
 		"ability": " · ".join(ability_parts),
 	}
+	# Individueller Skill-Fortschritt genau dieser Einheit (Level, XP, Punkte, Spezialisierung).
+	var progress := tower.get_progress()
+	if progress != null:
+		info["skill_line"] = progress.summary_line()
+		info["skill_points"] = progress.available_points()
+		info["specialization"] = progress.specialization_name()
+		info["skill_used"] = progress.spent_points()
+		info["skill_total"] = progress.unlocked.size()
+	# Aktive Spezialfähigkeit und Synergien für das Trupp-Panel.
+	if tower.has_ability():
+		info["has_ability"] = true
+		info["ability_name"] = tower.get_ability_name()
+		info["ability_state"] = tower.get_ability_block_reason()
+		info["ability_cooldown_left"] = tower.get_ability_cooldown_left()
+		info["ability_cooldown_total"] = tower.get_ability_cooldown()
+	else:
+		info["has_ability"] = false
+	var summary := SynergyData.panel_summary(tower.get_type(), tower.get_instance_id(), _synergy_state)
+	info["synergy_html"] = str(summary.get("text", ""))
 	# Lebenspunkte nur anzeigen, wenn der Einheitentyp tatsächlich einen Wert besitzt.
 	if st.has("hp"):
 		info["health"] = _fmt_stat(float(st["hp"]))
@@ -1428,7 +1660,7 @@ func _refresh_tower_dock() -> void:
 		info["health"] = _fmt_stat(float(st["health"]))
 	elif st.has("max_health"):
 		info["health"] = _fmt_stat(float(st["max_health"]))
-	hud.show_tower_selection(info, upgrade_text, upgrade_enabled, sell_text, true)
+	hud.show_tower_selection(info, sell_text, true)
 
 
 func _fmt_stat(value: float) -> String:
@@ -1453,10 +1685,12 @@ func _refresh_wave_ready_texts() -> void:
 		hud.set_wave_info("Autostart: Welle %d%s beginnt in %.1f s" % [next_wave, label_paren, remaining])
 	else:
 		hud.set_phase_badge("Bereit · Nächste Welle %d%s" % [next_wave, label_colon])
+	if _prep_active:
+		hud.update_prep_countdown(_auto_timer if _autostart else 0.0, _autostart)
 
 
 func _update_wave_progress() -> void:
-	hud.set_wave(wave_manager.current_wave, GameData.total_waves())
+	hud.set_wave(wave_manager.current_wave, _wave_total())
 	hud.set_enemies_remaining(get_active_enemy_count())
 	if wave_manager.is_wave_active():
 		hud.update_wave_progress(wave_manager.get_spawned_count(), wave_manager.get_total_to_spawn(), wave_manager.wave_progress(), wave_manager.current_wave_label())
@@ -1468,13 +1702,18 @@ func _create_enemy() -> Node:
 	enemy.death_finished.connect(_on_enemy_death_finished)
 	enemy.reached_goal.connect(_on_enemy_reached_goal)
 	enemy.health_changed.connect(_on_enemy_health_changed)
+	enemy.boss_phase_changed.connect(_on_boss_phase_changed)
+	enemy.shield_state_changed.connect(_on_enemy_shield_state_changed)
 	return enemy
 
 
 ## Erzeugt einen Gegner des angegebenen Originaltyps aus dem Pool.
 ## variant = -1 wählt beim Sturmtruppler automatisch jeden fünften als Kommandanten.
-func spawn_enemy(type: String, wave_number: int = 1, health_multiplier: float = 1.0, speed_multiplier: float = 1.0, variant: int = -1) -> Enemy:
-	var enemy := _enemy_pool.acquire() as Enemy
+func spawn_enemy(type: String, wave_number: int = 1, health_multiplier: float = 1.0, speed_multiplier: float = 1.0, variant: int = -1, route: String = RouteData.DEFAULT_ROUTE) -> Enemy:
+	var route_id := RouteData.normalize(route)
+	var route_path := map.get_route_path(route_id)
+	# Pool-Wiederverwendung: Gegner wird direkt an die Path3D seiner Route gehängt.
+	var enemy := _enemy_pool.acquire_in(route_path) as Enemy
 	var chosen_variant := variant
 	if chosen_variant < 0:
 		if type == "stormtrooper":
@@ -1482,14 +1721,37 @@ func spawn_enemy(type: String, wave_number: int = 1, health_multiplier: float = 
 			_trooper_spawn_counter += 1
 		else:
 			chosen_variant = 0
-	enemy.configure(type, chosen_variant)
+	enemy.configure(type, chosen_variant, _faction_id, route_id)
 	enemy.set_always_show_health_bar(_show_all_hp())
 	var hp_scale := health_multiplier
 	if is_equal_approx(hp_scale, 1.0) and wave_number > 1:
 		hp_scale = GameData.enemy_health_multiplier(wave_number, enemy.is_boss())
-	enemy.activate(hp_scale, speed_multiplier)
+	var speed_scale := speed_multiplier
+	var boss_cfg: Dictionary = current_level.get("boss", {})
 	if enemy.is_boss():
+		# Bosswerte je Level (Level 1 = 1.0): Leben, Tempo und Schildpool.
+		hp_scale *= float(boss_cfg.get("hp_mult", 1.0))
+		speed_scale *= float(boss_cfg.get("speed_mult", 1.0))
+	else:
+		hp_scale *= float(current_level.get("enemy_hp_mult", 1.0))
+		speed_scale *= float(current_level.get("enemy_speed_mult", 1.0))
+	enemy.activate(hp_scale, speed_scale)
+	if enemy.is_boss():
+		var shield_mult := float(boss_cfg.get("shield_mult", 1.0))
+		if not is_equal_approx(shield_mult, 1.0):
+			enemy.boss_shield_max *= shield_mult
+			enemy.boss_shield_pool = enemy.boss_shield_max
 		_show_boss_bar(enemy)
+		_boss_phase_lock_left = DynamicEventManager.BOSS_PHASE_LOCK
+		if objectives != null:
+			objectives.on_boss_spawned(_battle_time)
+	if INTRO_HINT_TYPES.has(type) and not _intro_hints_shown.has(type):
+		_intro_hints_shown[type] = true
+		var hint := str(EnemyFactionData.INTRO_HINTS.get(type, ""))
+		if not hint.is_empty():
+			hud.toast_queued(hint)
+	# Aura-Quellen sofort aktualisieren (auch für direkte Schadensaufrufe in Tests).
+	_update_support_units(0.0)
 	if audio != null:
 		var etype := enemy.get_type()
 		if etype == "atSt" or etype == "atAt":
@@ -1501,6 +1763,8 @@ func spawn_enemy(type: String, wave_number: int = 1, health_multiplier: float = 
 			_boss_health_stage[enemy.get_instance_id()] = 4
 			audio.play("event_boss_appear")
 			_update_music_state()
+	if enemy.is_boss():
+		hud.set_boss_phase(1)
 	_update_wave_progress()
 	return enemy
 
@@ -1530,18 +1794,21 @@ func _on_resources_changed(value: int) -> void:
 
 func _on_lives_changed(value: int) -> void:
 	hud.set_lives(value)
+	if objectives != null:
+		objectives.on_lives_changed(value)
 
 
 func _on_wave_started(wave: int, _enemy_count: int) -> void:
 	# Original: Startbonus 10 + 2 je bereits gespielter Welle, sofort beim Wellenstart.
 	economy.earn(GameData.wave_start_bonus(wave))
-	hud.set_wave(wave, GameData.total_waves())
+	hud.set_wave(wave, _wave_total())
 	hud.set_wave_running(wave)
 	hud.set_phase_badge("")
 	var label := wave_manager.current_wave_label()
 	if not label.is_empty():
 		hud.toast("Welle %d: %s" % [wave, label])
 	_update_wave_progress()
+	_refresh_route_display()
 	if audio != null:
 		audio.play("event_wave_start")
 		_update_music_state()
@@ -1557,25 +1824,38 @@ func _on_enemy_spawn_requested(_wave: int, health_multiplier: float, speed_multi
 func _on_enemy_type_spawn_requested(wave: int, enemy_type: String) -> void:
 	if _game_over or mode != Mode.PLAYING:
 		return
-	spawn_enemy(enemy_type, wave, 1.0, 1.0)
+	# Route kommt aus der Spawn-Queue des WaveManagers (Wellendaten oder Verstärkung).
+	spawn_enemy(enemy_type, wave, 1.0, 1.0, -1, wave_manager.get_last_spawn_route())
 
 
 func _on_wave_completed(wave: int) -> void:
 	_update_wave_progress()
 	# Original: Abschlussbonus 25 + 5 je Wellennummer, auch nach der letzten Welle.
-	economy.earn(GameData.wave_clear_bonus(wave))
+	var clear_bonus := GameData.wave_clear_bonus(wave)
+	economy.earn(clear_bonus)
 	if wave_manager.uses_definitions() and wave >= wave_manager.total_waves():
+		_prep_active = false
+		_auto_timer = 0.0
+		hud.hide_prep_window()
 		_finish_battle(true)
 		return
 	if audio != null:
 		audio.play("event_wave_clear")
 		_update_music_state()
 	var next_wave := wave + 1
-	hud.set_wave(wave, GameData.total_waves())
+	hud.set_wave(wave, _wave_total())
 	hud.set_wave_ready(next_wave, wave_manager.enemy_count_for_wave(next_wave), wave_manager.get_wave_label(next_wave), GameData.wave_start_bonus(next_wave))
+	# Phase 2: taktisches Vorbereitungsfenster mit Countdown (Autostart) oder manuellem Start.
+	_prep_active = true
+	_prep_completed_wave = wave
+	_prep_clear_bonus = clear_bonus
 	if _autostart:
-		_auto_timer = GameData.AUTOSTART_DELAY
+		_auto_timer = prep_duration()
+	else:
+		_auto_timer = 0.0
+	_start_prep_window()
 	_refresh_wave_ready_texts()
+	_refresh_route_display()
 
 
 func _on_tower_fired(origin: Vector3, target: Enemy, damage: float, tower: Tower) -> void:
@@ -1597,7 +1877,7 @@ func _on_tower_fired(origin: Vector3, target: Enemy, damage: float, tower: Tower
 				else:
 					# Anakin holt weiter aus: der Hieb setzt kurz nach dem Angriffsstart ein.
 					audio.play_delayed("sabre_swing_anakin", origin, 80)
-			_resolve_sabre_melee(tower, target, st)
+			_resolve_sabre_melee(tower, target, st, damage)
 			return
 		if kind != "sabre":
 			return
@@ -1615,6 +1895,13 @@ func _on_tower_fired(origin: Vector3, target: Enemy, damage: float, tower: Tower
 			"sabre_color": _sabre_color_for(type),
 			"land_pos": aim["land_pos"],
 			"travel_time": aim["travel_time"],
+			"vs_armored": tower.get_mod("vs_armored_pct", 0.0),
+			"vs_boss": tower.get_mod("vs_boss_pct", 0.0),
+			"execute_pct": tower.get_mod("execute_pct", 0.0),
+			"opening_pct": tower.get_mod("opening_pct", 0.0),
+			"vs_slowed_pct": tower.get_mod("vs_slowed_pct", 0.0),
+			"special": tower.was_strike_attack(),
+			"nova": tower.was_nova_attack(),
 		}
 		projectile_pool.fire_typed(origin, target, damage, throw_options)
 		return
@@ -1629,10 +1916,28 @@ func _on_tower_fired(origin: Vector3, target: Enemy, damage: float, tower: Tower
 	var options := {"kind": kind, "level": tower.get_level(), "tower": tower}
 	if st.has("projectile_speed"):
 		options["speed"] = float(st["projectile_speed"])
+	# Skill-Modifikatoren für Projektile: Panzerbrechen, Schaden gegen Panzer/Bosse,
+	# Volltreffer-Kennzeichnung (Spezialangriff) und ggf. Markierungs-Bremse (501st).
+	options["armor_pierce"] = float(st.get("armor_pierce", 0.0))
+	options["vs_armored"] = tower.get_mod("vs_armored_pct", 0.0)
+	options["vs_boss"] = tower.get_mod("vs_boss_pct", 0.0)
+	options["special"] = tower.was_strike_attack()
+	options["nova"] = tower.was_nova_attack()
+	options["execute_pct"] = tower.get_mod("execute_pct", 0.0)
+	options["opening_pct"] = tower.get_mod("opening_pct", 0.0)
+	options["vs_slowed_pct"] = tower.get_mod("vs_slowed_pct", 0.0)
+	# 501st-Meisterfähigkeit "Schockmunition": jeder N-te Blasterschuss betäubt.
+	options["stun"] = tower.get_mod("stun_duration", 0.0) if tower.was_stun_attack() else 0.0
 	if kind == "ion":
 		options["ion_bonus"] = float(st.get("ion_bonus", 0.0))
 		options["slow"] = float(st.get("slow", 0.0))
 		options["slow_duration"] = float(st.get("slow_duration", 0.0))
+	else:
+		var mark_slow := tower.get_mod("mark_slow_add", 0.0)
+		var mark_slow_duration := tower.get_mod("mark_slow_duration", 0.0)
+		if mark_slow > 0.0 and mark_slow_duration > 0.0:
+			options["slow"] = clampf(1.0 - mark_slow, 0.05, 1.0)
+			options["slow_duration"] = mark_slow_duration
 	projectile_pool.fire_typed(origin, target, damage, options)
 
 
@@ -1644,26 +1949,73 @@ func _sabre_color_for(type: String) -> Color:
 
 
 ## Sofortiger Nahkampftreffer mit dem Lichtschwert: Panzerung zählt nur teilweise.
-func _resolve_sabre_melee(tower: Tower, target: Enemy, st: Dictionary) -> void:
+## base_damage enthält bereits Volltreffer- und Wut-Multiplikatoren des Turms.
+func _resolve_sabre_melee(tower: Tower, target: Enemy, st: Dictionary, base_damage: float = -1.0) -> void:
+	var dmg := base_damage if base_damage >= 0.0 else tower.damage
+	var center := target.global_position
 	var pierce := clampf(float(st.get("armor_pierce", 0.0)), 0.0, 1.0)
-	var applied := GameData.hit_damage(tower.damage, target.get_armor() * (1.0 - pierce))
-	target.take_damage(applied)
+	var critical := tower.was_strike_attack()
 	var impact := _combat_impact_point(target)
-	_combat_fx.play_hit(impact, false, 1.25, _sabre_color_for(tower.get_type()))
+	var sabre_color := _sabre_color_for(tower.get_type())
+	var dealt := _apply_damage(target, dmg, "melee", tower, {"armor_pierce": pierce})
+	_combat_fx.play_hit(impact, false, 1.6 if critical else 1.25, sabre_color)
 	if audio != null:
 		audio.play("hit_sabre", impact)
+	if critical and _show_damage_numbers() and dealt > 0.0:
+		_combat_fx.play_damage_number(center + Vector3(0.0, target.health_bar_height * 0.85 + 0.25, 0.0), dealt, sabre_color.lightened(0.35), true)
+	# Kontrolle: Rückstoß und Lähmung (jeder N-te Nahkampfangriff).
+	if target.is_alive() and tower.was_knock_attack():
+		var knock_distance := tower.get_mod("knock_distance", 0.0)
+		if knock_distance > 0.0:
+			target.push_back(knock_distance)
+	if target.is_alive() and tower.was_stun_attack():
+		var stun_duration := tower.get_mod("stun_duration", 0.0)
+		if stun_duration > 0.0:
+			target.stun(stun_duration)
+			_combat_fx.play_hit(impact, true, 1.05, Color(0.70, 0.58, 1.0))
+	# Neue Attacke Schockwelle (Machtstoß, Machtbeben, Flächenladung): Fläche am Ziel.
+	if tower.was_nova_attack():
+		_apply_nova(tower, target, center)
+	# Wirbelsturm: weitere Ziele im Umkreis des getroffenen Ziels.
+	var cleave_targets := int(roundf(tower.get_mod("cleave_targets", 0.0)))
+	if cleave_targets > 0:
+		var cleave_frac := tower.get_mod("cleave_frac", 0.0)
+		var cleave_radius := tower.get_mod("cleave_radius", 2.0)
+		var cleave_slow := tower.get_mod("cleave_slow_add", 0.0)
+		var cleave_slow_duration := tower.get_mod("cleave_slow_duration", 0.0)
+		var cleave_kills := 0
+		var cleave_kill_xp := 0
+		for other in _nearest_enemies(center, target, cleave_radius, cleave_targets):
+			if not other.is_alive():
+				continue
+			_apply_damage(other, dmg * cleave_frac, "melee", tower, {"armor_pierce": pierce, "secondary": true})
+			_combat_fx.play_hit(_combat_impact_point(other), false, 0.85, sabre_color)
+			# Ahsoka-Meisterfähigkeit "Sog des Sturms": Wirbelziele werden gebremst.
+			if other.is_alive() and cleave_slow > 0.0 and cleave_slow_duration > 0.0:
+				other.apply_slow(clampf(1.0 - cleave_slow, 0.05, 1.0), cleave_slow_duration)
+			if not other.is_alive():
+				cleave_kills += 1
+				cleave_kill_xp += SkillTrees.kill_xp(other.get_type())
+		if cleave_kills > 0:
+			_credit_kill(tower, cleave_kills, cleave_kill_xp)
 	if not target.is_alive():
-		_credit_kill(tower, 1)
+		_credit_kill(tower, 1, SkillTrees.kill_xp(target.get_type()))
 
 
 ## Treffer eines zielsuchenden Projektils: Schaden ist bereits im Projektil angewendet.
-func _on_projectile_hit(projectile: Projectile, target: Enemy, _damage: float) -> void:
+## damage = tatsächlich verlorene Lebenspunkte (inkl. Zielmarkierung, ohne Überkill).
+func _on_projectile_hit(projectile: Projectile, target: Enemy, damage: float) -> void:
 	if _game_over or target == null or not is_instance_valid(target):
 		return
+	# Vor dem Treffer gemerkt: Kettenaufschaltung löst auch aus, wenn das Ziel stirbt.
+	var target_was_marked := projectile.was_target_marked() or target.is_marked()
 	var kind := projectile.get_kind()
 	var ion := kind == "ion"
+	var special := projectile.is_special()
 	var impact := _combat_impact_point(target)
-	_combat_fx.play_hit(impact, ion, 1.3 if ion else 1.0)
+	var center := target.global_position
+	var hit_color := Color(1.0, 0.80, 0.36) if special and not ion else (Color(0.45, 0.88, 1.0) if special else Color(0.0, 0.0, 0.0, 0.0))
+	_combat_fx.play_hit(impact, ion, 1.55 if special else (1.3 if ion else 1.0), hit_color)
 	if audio != null:
 		if kind == "sabre":
 			audio.play("hit_sabre", impact)
@@ -1675,12 +2027,53 @@ func _on_projectile_hit(projectile: Projectile, target: Enemy, _damage: float) -
 					audio.play("hit_blaster_atst", impact)
 				"atAt":
 					audio.play("hit_blaster_atat", impact)
+				"scout":
+					audio.play("hit_scout", impact)
+				"shield_bearer":
+					audio.play("hit_shield", impact)
 				_:
 					audio.play("hit_blaster_trooper", impact)
-	if _show_damage_numbers():
-		_combat_fx.play_damage_number(target.global_position + Vector3(0.0, target.health_bar_height * 0.85 + 0.25, 0.0), _damage, Color(0.55, 0.85, 1.0) if ion else Color(1.0, 0.97, 0.9))
+	if _show_damage_numbers() and damage > 0.0:
+		var number_color := Color(1.0, 0.82, 0.38) if special else (Color(0.55, 0.85, 1.0) if ion else Color(1.0, 0.97, 0.9))
+		_combat_fx.play_damage_number(center + Vector3(0.0, target.health_bar_height * 0.85 + 0.25, 0.0), damage, number_color, special)
+	var tower := projectile.get_tower()
+	if tower != null and not is_instance_valid(tower):
+		tower = null
+	var kill_xp_total := 0
 	if not target.is_alive():
-		_credit_kill(projectile.get_tower(), 1)
+		kill_xp_total += SkillTrees.kill_xp(target.get_type())
+	if tower != null:
+		# Zielmarkierung (501st): Blastertreffer markieren das Ziel für alle Türme.
+		var mark_bonus := tower.get_mod("mark_bonus", 0.0)
+		var mark_duration := tower.get_mod("mark_duration_add", 0.0)
+		if kind != "sabre" and mark_bonus > 0.0 and mark_duration > 0.0 and target.is_alive():
+			target.apply_mark(mark_bonus, mark_duration)
+			tower.add_xp(float(SkillTrees.SUPPORT_XP_MARK))
+		# Unterstützungs-XP für Ionentreffer (Verlangsamung).
+		if kind == "ion":
+			tower.add_xp(float(SkillTrees.SUPPORT_XP_SLOW))
+		# 501st "Schockmunition": sichtbarer violetter Trefferblitz (Betäubung wirkt im Projektil).
+		if projectile.get_stun() > 0.0:
+			_combat_fx.play_hit(impact, true, 1.05, Color(0.70, 0.58, 1.0))
+		if kind != "sabre":
+			# 212th: Schwerer Angriff (Volltreffer-Schuss) trifft zusätzlich den Umkreis.
+			if special:
+				_apply_special_splash(tower, target, center)
+			# 212th: Ionenentladung um das getroffene Ziel.
+			if ion:
+				_apply_ion_splash(tower, target, center)
+				# 212th "Kettenblitz": Überschlag auf einen weiteren Gegner.
+				_apply_ion_chain(tower, target, center)
+			# 501st/212th: Durchschlag auf einen weiteren Gegner in der Nähe.
+			_apply_pierce(tower, projectile, target, center)
+			# Neue Attacke Schockwelle (Schrapnellschuss, Ionen-Nova): Fläche am Ziel.
+			if projectile.is_nova():
+				_apply_nova(tower, target, center)
+	if not target.is_alive():
+		_credit_kill(tower, 1, kill_xp_total)
+		# 501st "Kettenaufschaltung": Markierung springt beim Tod auf Gegner in der Nähe.
+		if target_was_marked and tower != null:
+			_spread_mark_from(tower, center, target)
 
 
 ## Einschlag eines geworfenen Lichtschwerts: Schaden für jeden lebenden Gegner im Radius.
@@ -1688,17 +2081,40 @@ func _on_projectile_hit(projectile: Projectile, target: Enemy, _damage: float) -
 func _on_projectile_exploded(projectile: Projectile, position: Vector3) -> void:
 	if _game_over:
 		return
+	var tower := projectile.get_tower()
+	if tower != null and not is_instance_valid(tower):
+		tower = null
 	var splash := projectile.get_splash()
 	var hits := Combat.splash_targets(get_active_enemies(), position, splash)
-	var armor_factor := 1.0 - clampf(projectile.get_armor_pierce(), 0.0, 1.0)
+	var armor_pierce := clampf(projectile.get_armor_pierce(), 0.0, 1.0)
+	# Kontroll-Effekte des Wurfs aus dem Skill Tree (Machtband/Machtbruch).
+	var splash_slow := tower.get_mod("splash_slow_add", 0.0) if tower != null else 0.0
+	var splash_slow_duration := tower.get_mod("splash_slow_duration", 0.0) if tower != null else 0.0
+	var splash_stun := tower.get_mod("splash_stun", 0.0) if tower != null else 0.0
+	var splash_knock := tower.get_mod("splash_knock", 0.0) if tower != null else 0.0
 	var kills := 0
+	var kills_xp := 0
+	var number_color := Color(1.0, 0.82, 0.45) if not projectile.is_sabre() else projectile.get_sabre_color().lightened(0.35)
+	var blast_kind := "sabre" if projectile.is_sabre() else "artillery"
 	for enemy in hits:
-		var applied := GameData.hit_damage(projectile.get_damage(), enemy.get_armor() * armor_factor)
-		enemy.take_damage(applied)
-		if _show_damage_numbers():
-			_combat_fx.play_damage_number(enemy.global_position + Vector3(0.0, enemy.health_bar_height * 0.85 + 0.25, 0.0), applied, Color(1.0, 0.82, 0.45) if not projectile.is_sabre() else projectile.get_sabre_color().lightened(0.35), true)
 		if not enemy.is_alive():
+			continue
+		var dealt := _apply_damage(enemy, projectile.get_damage(), blast_kind, tower, {"armor_pierce": armor_pierce})
+		if _show_damage_numbers() and dealt > 0.0:
+			_combat_fx.play_damage_number(enemy.global_position + Vector3(0.0, enemy.health_bar_height * 0.85 + 0.25, 0.0), dealt, number_color, true)
+		if enemy.is_alive():
+			if splash_slow > 0.0 and splash_slow_duration > 0.0:
+				enemy.apply_slow(clampf(1.0 - splash_slow, 0.05, 1.0), splash_slow_duration)
+			if splash_stun > 0.0:
+				enemy.stun(splash_stun)
+			if splash_knock > 0.0:
+				enemy.push_back(splash_knock)
+		else:
 			kills += 1
+			kills_xp += SkillTrees.kill_xp(enemy.get_type())
+	# Neue Attacke Schockwelle (Machtbeben) auch beim Wurf-Einschlag.
+	if projectile.is_nova() and tower != null:
+		_apply_nova(tower, null, position)
 	if projectile.is_sabre():
 		_combat_fx.play_sabre_explosion(position, maxf(splash, 0.8), projectile.get_sabre_color())
 		camera.add_shake(0.05, 0.2)
@@ -1710,28 +2126,40 @@ func _on_projectile_exploded(projectile: Projectile, position: Vector3) -> void:
 		if audio != null:
 			audio.play("explosion_artillery", position)
 	if kills > 0:
-		_credit_kill(projectile.get_tower(), kills)
+		_credit_kill(tower, kills, kills_xp)
 
 
 func _combat_impact_point(enemy: Enemy) -> Vector3:
 	return enemy.global_position + Vector3(0.0, clampf(enemy.health_bar_height * 0.45, 0.6, 2.0), 0.0)
 
 
-func _credit_kill(tower: Tower, count: int) -> void:
+## Verbucht Abschüsse auf den Turm und vergibt die Abschluss-XP (kill_xp_total) genau einmal.
+func _credit_kill(tower: Tower, count: int, kill_xp_total: int = 0) -> void:
 	if count <= 0 or tower == null or not is_instance_valid(tower):
 		return
 	tower.kills += count
 	_battle_kills += count
+	# Anakin-Meisterfähigkeit "Kriegsrausch": Abschüsse nähren den Rausch (bei anderen Türmen wirkungslos).
+	tower.add_kill_frenzy(count)
+	if kill_xp_total > 0:
+		tower.add_xp(float(kill_xp_total))
 	if _selected_tower == tower:
 		_refresh_tower_dock()
 
 
 func _on_enemy_died(enemy: Enemy) -> void:
 	# Belohnung und Todeseffekte genau einmal (died feuert einmal je Gegner).
+	_battle_enemy_deaths += 1
 	economy.earn(enemy.reward)
 	var death_pos := enemy.global_position
 	var death_type := enemy.get_type()
 	var was_boss := enemy.is_boss()
+	if objectives != null:
+		var boss_elapsed := -1.0
+		if was_boss and objectives.get_boss_spawn_time() >= 0.0:
+			boss_elapsed = maxf(0.0, _battle_time - objectives.get_boss_spawn_time())
+		objectives.on_enemy_killed(death_type, was_boss, boss_elapsed)
+	_repair_fx_timers.erase(enemy.get_instance_id())
 	if audio != null:
 		_release_enemy_loop(enemy)
 		match death_type:
@@ -1740,13 +2168,20 @@ func _on_enemy_died(enemy: Enemy) -> void:
 				audio.play_delayed("enemy_death_atst", death_pos, 110)
 			"atAt":
 				# Mehrstufige AT-AT-Explosion (3 s), synchron zu den CombatFX-Sekundärexplosionen.
+				if was_boss:
+					audio.play("boss_destroy", death_pos)
 				audio.play("enemy_death_atat", death_pos)
+			"scout":
+				audio.play("enemy_death_scout", death_pos)
+			"shield_bearer", "technician":
+				audio.play("explosion_trooper", death_pos, {"volume_db": -3.0})
+				audio.play_delayed("enemy_death_trooper", death_pos, 60, {"volume_db": -4.0})
 			_:
 				audio.play("explosion_trooper", death_pos)
 				audio.play_delayed("enemy_death_trooper", death_pos, 60, {"volume_db": -3.0})
 	if enemy.is_boss():
 		hud.hide_boss_bar()
-		camera.add_shake(0.30, 0.55)
+		camera.add_shake(0.42, 0.85)
 	elif enemy.get_type() == "atSt":
 		camera.add_shake(0.06, 0.24)
 	_combat_fx.play_death(enemy)
@@ -1764,6 +2199,8 @@ func _on_enemy_died(enemy: Enemy) -> void:
 
 
 func _on_enemy_death_finished(enemy: Enemy) -> void:
+	# Vor der Pool-Freigabe Routen-/Pfadbezüge und Visualzustand zurücksetzen.
+	enemy.deactivate()
 	_enemy_pool.release(enemy)
 
 
@@ -1792,12 +2229,18 @@ func _on_enemy_reached_goal(enemy: Enemy) -> void:
 	var damage := enemy.damage_to_base
 	camera.add_shake(0.16, 0.3)
 	var goal_boss := enemy.is_boss()
+	if objectives != null:
+		objectives.on_breach()
+		if goal_boss:
+			objectives.on_boss_breached()
+	_repair_fx_timers.erase(enemy.get_instance_id())
 	if audio != null:
 		_release_enemy_loop(enemy)
 		_boss_health_stage.erase(enemy.get_instance_id())
 		audio.play("event_base_breach")
 	if enemy.is_boss():
 		hud.hide_boss_bar()
+	enemy.deactivate()
 	_enemy_pool.release(enemy)
 	economy.lose_lives(damage)
 	if not _game_over:
@@ -1817,6 +2260,35 @@ func _finish_battle(victory: bool) -> void:
 	_game_over = true
 	_victory = victory
 	_auto_timer = 0.0
+	_prep_active = false
+	hud.hide_prep_window()
+	hud.hide_event_banner()
+	_clear_dynamic_event_state()
+	close_skill_tree()
+	# Optionale Missionsziele abschließen (siegabhängige Ziele prüfen, offene verfehlen).
+	if objectives != null:
+		objectives.finalize(victory)
+	var objectives_done := objectives.completed_count() if objectives != null else 0
+	var objectives_total := objectives.total_count() if objectives != null else 0
+	var medals := objectives.medals() if objectives != null else 0
+	var rating := objectives.get_rating() if objectives != null else ""
+	var rating_score := objectives.rating_score() if objectives != null else 0
+	if victory and _progress != null:
+		# Levelabschluss dauerhaft vermerken (Speichern nur, wenn erlaubt).
+		var achieved := {}
+		if objectives != null:
+			for state in objectives.get_all_states():
+				if str((state as Dictionary).get("status", "")) == MissionObjectives.STATUS_COMPLETED:
+					achieved[str((state as Dictionary)["id"])] = true
+		_progress.complete("hoth", current_level_id, {
+			"best_wave": maxi(1, wave_manager.current_wave),
+			"lives_left": economy.lives,
+			"objectives": achieved,
+			"medals": medals,
+			"rating": rating,
+			"rating_score": rating_score,
+		})
+		_progress.save_default()
 	set_selected_tower(null)
 	_build_type = ""
 	if _placement_preview != null:
@@ -1842,9 +2314,16 @@ func _finish_battle(victory: bool) -> void:
 		hud.show_wave_stopped()
 	_refresh_build_state()
 	var stats := {
+		"total_waves": _wave_total(),
+		"level_name": str(current_level.get("short_name", current_level.get("name", "Echo Base"))),
 		"credits_earned": _battle_credits_earned,
 		"kills": _battle_kills,
 		"towers": towers_root.get_child_count(),
+		"objectives_done": objectives_done,
+		"objectives_total": objectives_total,
+		"medals": medals,
+		"rating": rating,
+		"objective_lines": objectives.objective_lines() if objectives != null else [],
 	}
 	hud.show_end_overlay(victory, maxi(1, wave_manager.current_wave), economy.lives, stats)
 	_update_time_scale()
@@ -1857,6 +2336,8 @@ func _release_all_enemies() -> void:
 			_release_enemy_loop(enemy)
 			enemy.deactivate()
 		_enemy_pool.release(node)
+	_repair_fx_timers.clear()
+	_aura_sources.clear()
 	hud.hide_boss_bar()
 
 
@@ -1867,6 +2348,7 @@ func _release_enemy_loop(enemy: Enemy) -> void:
 		if audio != null:
 			audio.release_loop(key)
 		_enemy_loops.erase(key)
+	_repair_fx_timers.erase(enemy.get_instance_id())
 
 
 ## Aktualisiert räumliche Schleifen (Jedi-Brummen, Gegnermotoren) und die
@@ -1875,14 +2357,13 @@ func _update_audio_loops() -> void:
 	if audio == null:
 		return
 	audio.update_camera(camera.global_position)
-	for node in _enemy_pool.active_nodes():
-		var enemy := node as Enemy
-		if enemy == null or not enemy.is_alive():
+	# Nur aktive Motor-Schleifen aktualisieren (statt alle Gegner pro Frame zu durchlaufen).
+	for key in _enemy_loops:
+		var enemy := instance_from_id(int(str(key).substr(6))) as Enemy
+		if enemy == null or not is_instance_valid(enemy) or not enemy.is_alive():
 			continue
-		var key := "enemy_%d" % enemy.get_instance_id()
-		if _enemy_loops.has(key):
-			var ratio := enemy.get_current_speed() / maxf(enemy.move_speed, 0.01)
-			audio.update_loop(key, enemy.global_position, clampf(0.85 + 0.15 * ratio, 0.6, 1.15))
+		var ratio := enemy.get_current_speed() / maxf(enemy.move_speed, 0.01)
+		audio.update_loop(str(key), enemy.global_position, clampf(0.85 + 0.15 * ratio, 0.6, 1.15))
 	for child in towers_root.get_children():
 		var tower := child as Tower
 		if tower == null:
@@ -1925,3 +2406,1176 @@ func _stop_towers() -> void:
 		var tower := child as Tower
 		if tower != null:
 			tower.set_physics_process(false)
+
+
+# =====================================================================================
+#  Kampfsystem-Overhaul: Fraktion, Schaden, Support, Fähigkeiten, Synergien, Skill Trees
+# =====================================================================================
+
+func get_enemy_faction_id() -> String:
+	return _faction_id
+
+
+func get_progress() -> CampaignProgress:
+	return _progress
+
+
+func get_skill_panel() -> SkillTreePanel:
+	return _skill_panel
+
+
+func get_skill_tree_panel() -> SkillTreePanel:
+	return _skill_panel
+
+
+func get_synergy_state() -> Dictionary:
+	return _synergy_state
+
+
+func get_active_synergies() -> Array:
+	return _synergy_state.get("active_ids", [])
+
+
+## True, wenn irgendein Türme-Paar die Synergie `id` gerade bildet.
+func is_synergy_active(id: String) -> bool:
+	var active: Dictionary = _synergy_state.get("active", {})
+	return active.has(id) and not (active[id] as Array).is_empty()
+
+
+func _flat_dist_sq(a: Vector3, b: Vector3) -> float:
+	var dx := a.x - b.x
+	var dz := a.z - b.z
+	return dx * dx + dz * dz
+
+
+# --- Zentraler Schadenspfad -----------------------------------------------------------
+
+## Resolver für Projektil-Treffer (ProjectilePool.damage_resolver).
+func _resolve_projectile_damage(enemy: Enemy, base: float, ion_bonus: float, kind: String, armor_pierce: float, tower: Tower) -> float:
+	if enemy == null or not is_instance_valid(enemy) or _game_over:
+		return 0.0
+	return _apply_damage(enemy, base, kind, tower, {"ion_bonus": ion_bonus, "armor_pierce": armor_pierce})
+
+
+## Einziger Schadenspfad für Projektile, Nahkampf, Flächenschaden und Fähigkeiten.
+## Reihenfolge: Ion-Bonus → Synergie-Markierung → bedingte Skill-Multiplikatoren
+## (vs_armored, vs_boss, execute, opening, vs_slowed – je einmal) → Panzerung (flach) →
+## Schildträger-Aura (nicht stapelnd, nie für den Schildträger selbst) → persönlicher
+## Energieschild → Boss-Verteidigungsschild (Phase 2) → enemy.take_damage (inkl.
+## Zielmarkierung, gibt tatsächlich verlorene LP zurück) → Schadens-XP →
+## Ioneneffekte/Markierungen (nicht bei Sekundärschaden).
+## Rückgabe: tatsächlich an die Lebenspunkte übergebener Schaden (ohne Überkill).
+func _apply_damage(enemy: Enemy, base: float, kind: String, tower: Tower, opts: Dictionary = {}) -> float:
+	if enemy == null or not is_instance_valid(enemy) or not enemy.is_alive() or _game_over:
+		return 0.0
+	var ion_bonus := float(opts.get("ion_bonus", 0.0))
+	var pierce := clampf(float(opts.get("armor_pierce", 0.0)), 0.0, 1.0)
+	var secondary := bool(opts.get("secondary", false))
+	var has_tower := tower != null and is_instance_valid(tower)
+	var tower_type := tower.get_type() if has_tower else ""
+	var syn_ids := _tower_synergy_ids(tower) if has_tower else []
+	var syn_power := _tower_synergy_power(tower) if has_tower else 1.0
+	var raw := base
+	if ion_bonus > 0.0:
+		raw *= ion_bonus
+	var is_ion := kind == "ion" or ion_bonus > 0.0
+	# --- Synergie-Markierungen (begrenzt; nur mit aktiver Synergie des Turms) --------
+	if kind == "blaster" and tower_type == "clone_trooper" and syn_ids.has("clone_coordination") and enemy.has_ion_mark():
+		raw *= 1.0 + SYNERGY_CLONE_MARK_BONUS * syn_power
+	if kind == "blaster" and (tower_type == "clone_trooper" or tower_type == "clone_heavy") and syn_ids.has("support_link") and enemy.has_sabre_mark():
+		raw *= 1.0 + SYNERGY_SUPPORT_MARK_BONUS * syn_power
+	if tower_type == "anakin" and syn_ids.has("controlled_attack") and enemy.is_ion_weak():
+		raw *= 1.0 + (SYNERGY_CONTROLLED_MARK_BONUS + (SYNERGY_CONTROLLED_PUSH_BONUS if kind == "push" else 0.0)) * syn_power
+	# --- Bedingte Skill-Multiplikatoren (jeweils nur einmal, aus den Mods des Turms) ---
+	if has_tower:
+		var vs_armored := tower.get_mod("vs_armored_pct", 0.0)
+		if vs_armored > 0.0 and enemy.get_armor() > 0.0:
+			raw *= 1.0 + vs_armored
+		var vs_boss := tower.get_mod("vs_boss_pct", 0.0)
+		if vs_boss > 0.0 and enemy.is_boss():
+			raw *= 1.0 + vs_boss
+		# Finisher (Meisterfähigkeit): Bonusschaden gegen Gegner unter 35 % Leben.
+		var execute_pct := tower.get_mod("execute_pct", 0.0)
+		if execute_pct > 0.0 and enemy.health / maxf(enemy.max_health, 1.0) <= SkillTrees.EXECUTE_THRESHOLD:
+			raw *= 1.0 + execute_pct
+		# Eröffnungsbonus gegen Gegner mit vollem Leben (z. B. Kopfschuss, Eröffnungshieb).
+		var opening_pct := tower.get_mod("opening_pct", 0.0)
+		if opening_pct > 0.0 and enemy.health >= enemy.max_health - 0.001:
+			raw *= 1.0 + opening_pct
+		# Jagdbonus gegen Gegner, die schon vor diesem Treffer gebremst waren.
+		var vs_slowed := tower.get_mod("vs_slowed_pct", 0.0)
+		if vs_slowed > 0.0 and enemy.get_slow_factor() < 0.999:
+			raw *= 1.0 + vs_slowed
+	# --- Panzerung (flach, wie GameData.hit_damage; Durchdringung senkt sie anteilig) ---
+	var through := maxf(1.0, raw - enemy.get_armor() * (1.0 - pierce))
+	var impact := _combat_impact_point(enemy)
+	# --- Schildträger-Aura -----------------------------------------------------------------
+	var aura := _aura_reduction_for(enemy)
+	if aura > 0.0:
+		through *= 1.0 - aura
+	# --- Persönlicher Energieschild des Schildträgers -------------------------------------
+	if enemy.get_behavior() == "shield":
+		var personal := enemy.absorb_personal_shield(through, GameData.SHIELD_ION_DRAIN_MULT if is_ion else 1.0)
+		if float(personal.get("absorbed", 0.0)) > 0.0:
+			through = float(personal.get("through", through))
+			_combat_fx.play_hit(impact, true, 0.9, Color(0.45, 0.82, 1.0))
+			if audio != null:
+				audio.play("hit_shield", impact)
+		if bool(personal.get("overloaded", false)):
+			_combat_fx.play_hit(impact, true, 1.8, Color(0.55, 0.92, 1.0))
+			camera.add_shake(0.05, 0.18)
+	# --- Boss-Verteidigungsschild (Phase 2) -------------------------------------------------
+	if enemy.is_boss():
+		var boss_res := enemy.absorb_boss_shield(through, GameData.BOSS_SHIELD_ION_DRAIN_MULT if is_ion else 1.0)
+		if float(boss_res.get("absorbed", 0.0)) > 0.0:
+			through = float(boss_res.get("through", through))
+			_combat_fx.play_hit(impact, true, 1.1, Color(0.42, 0.80, 1.0))
+		if bool(boss_res.get("broke", false)):
+			_on_boss_shield_broken(enemy)
+	# --- Lebenspunkte (Zielmarkierung wirkt in take_damage; Rückgabe = tatsächlicher Verlust) ---
+	var applied := maxf(0.0, through)
+	var dealt: float = enemy.take_damage(applied)
+	if dealt > 0.0 and has_tower:
+		# Erfahrung für tatsächlich zugefügten Schaden (0,10 XP je HP, kein Überkill).
+		tower.add_xp(dealt * SkillTrees.XP_PER_DAMAGE)
+	if enemy.is_alive() and not secondary:
+		if is_ion:
+			enemy.apply_ion_weak(ION_WEAK_TIME)
+			if enemy.get_behavior() == "technician":
+				enemy.interrupt_actions(GameData.REPAIR_INTERRUPT_TIME, 0.0)
+		if has_tower:
+			if tower_type == "ahsoka" and syn_ids.has("support_link") and (kind == "melee" or kind == "sabre" or kind == "whirl"):
+				enemy.apply_sabre_mark(GameData.SABRE_MARK_DURATION)
+			if tower_type == "clone_heavy" and is_ion and (syn_ids.has("clone_coordination") or syn_ids.has("support_link")):
+				enemy.apply_ion_mark(GameData.ION_MARK_DURATION)
+	return dealt
+
+
+## Nächstgelegene lebende Gegner im Radius (ohne exclude), nach Entfernung sortiert.
+func _nearest_enemies(center: Vector3, exclude: Enemy, radius: float, max_count: int) -> Array[Enemy]:
+	var result: Array[Enemy] = []
+	if radius <= 0.0 or max_count <= 0:
+		return result
+	var found: Array = []
+	var radius_sq := radius * radius
+	for enemy in get_active_enemies():
+		if enemy == exclude or not enemy.is_alive():
+			continue
+		var off := enemy.global_position - center
+		off.y = 0.0
+		var d := off.length_squared()
+		if d <= radius_sq:
+			found.append([d, enemy])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	for i in mini(max_count, found.size()):
+		result.append(found[i][1] as Enemy)
+	return result
+
+
+## 212th "Schwerer Angriff": Flächenschaden um das getroffene Ziel.
+func _apply_special_splash(tower: Tower, target: Enemy, center: Vector3) -> void:
+	var radius := tower.get_mod("splash_on_special_radius", 0.0)
+	var frac := tower.get_mod("splash_on_special_frac", 0.0)
+	if radius <= 0.0 or frac <= 0.0:
+		return
+	var armor_pierce := clampf(float(tower.stats.get("armor_pierce", 0.0)), 0.0, 1.0)
+	for other in _nearest_enemies(center, target, radius, 64):
+		if not other.is_alive():
+			continue
+		_apply_damage(other, tower.damage * frac, "splash", tower, {"armor_pierce": armor_pierce, "secondary": true})
+		var impact := _combat_impact_point(other)
+		_combat_fx.play_hit(impact, false, 1.0, Color(1.0, 0.76, 0.38))
+		if _show_damage_numbers():
+			_combat_fx.play_damage_number(other.global_position + Vector3(0.0, other.health_bar_height * 0.85 + 0.25, 0.0), tower.damage * frac, Color(1.0, 0.82, 0.45))
+		if not other.is_alive():
+			_credit_kill(tower, 1, SkillTrees.kill_xp(other.get_type()))
+
+
+## 212th "Ionenentladung": Ionenentladung mit Schaden und Bremse um das getroffene Ziel.
+func _apply_ion_splash(tower: Tower, target: Enemy, center: Vector3) -> void:
+	var radius := tower.get_mod("ion_splash_radius", 0.0)
+	var frac := tower.get_mod("ion_splash_frac", 0.0)
+	if radius <= 0.0:
+		return
+	var slow_add := tower.get_mod("ion_splash_slow_add", 0.0)
+	var slow_duration := tower.get_mod("ion_splash_slow_duration", 0.0)
+	var armor_pierce := clampf(float(tower.stats.get("armor_pierce", 0.0)), 0.0, 1.0)
+	for other in _nearest_enemies(center, target, radius, 64):
+		if not other.is_alive():
+			continue
+		if frac > 0.0:
+			_apply_damage(other, tower.damage * frac, "ion", tower, {"armor_pierce": armor_pierce, "secondary": true})
+			if not other.is_alive():
+				_credit_kill(tower, 1, SkillTrees.kill_xp(other.get_type()))
+		if other.is_alive() and slow_add > 0.0 and slow_duration > 0.0:
+			other.apply_slow(clampf(1.0 - slow_add, 0.05, 1.0), slow_duration)
+		_combat_fx.play_hit(_combat_impact_point(other), true, 0.9, Color(0.35, 0.85, 1.0))
+
+
+## 212th-Meisterfähigkeit "Kettenblitz": Ein Ionentreffer springt auf einen weiteren
+## Gegner im Umkreis von ion_chain_radius über. Ziele innerhalb der Ionenentladung
+## (ion_splash_radius) sind ausgenommen, weil die Entladung sie bereits getroffen hat.
+func _apply_ion_chain(tower: Tower, target: Enemy, center: Vector3) -> void:
+	if tower == null or not is_instance_valid(tower):
+		return
+	var chain_radius := tower.get_mod("ion_chain_radius", 0.0)
+	var chain_targets := int(roundf(tower.get_mod("ion_chain_targets", 0.0)))
+	var chain_frac := tower.get_mod("ion_chain_frac", 0.0)
+	if chain_radius <= 0.0 or chain_targets <= 0 or chain_frac <= 0.0:
+		return
+	var splash_radius := tower.get_mod("ion_splash_radius", 0.0)
+	var slow_add := tower.get_mod("ion_chain_slow_add", 0.0)
+	var slow_duration := tower.get_mod("ion_chain_slow_duration", 0.0)
+	var armor_pierce := clampf(float(tower.stats.get("armor_pierce", 0.0)), 0.0, 1.0)
+	var candidates: Array[Enemy] = []
+	for other in _nearest_enemies(center, target, chain_radius, 64):
+		if not other.is_alive():
+			continue
+		if splash_radius > 0.0:
+			var off := other.global_position - center
+			off.y = 0.0
+			if off.length() <= splash_radius:
+				continue
+		candidates.append(other)
+		if candidates.size() >= chain_targets:
+			break
+	for other in candidates:
+		var other_pos := other.global_position
+		_apply_damage(other, tower.damage * chain_frac, "ion", tower, {"armor_pierce": armor_pierce, "secondary": true})
+		var impact := _combat_impact_point(other)
+		_combat_fx.play_hit(impact, true, 1.15, Color(0.35, 0.85, 1.0))
+		if _show_damage_numbers() and other.last_damage_taken > 0.0:
+			_combat_fx.play_damage_number(other_pos + Vector3(0.0, other.health_bar_height * 0.85 + 0.25, 0.0), other.last_damage_taken, Color(0.55, 0.85, 1.0), true)
+		if other.is_alive() and slow_add > 0.0 and slow_duration > 0.0:
+			other.apply_slow(clampf(1.0 - slow_add, 0.05, 1.0), slow_duration)
+		if not other.is_alive():
+			_credit_kill(tower, 1, SkillTrees.kill_xp(other.get_type()))
+
+
+## 501st-Meisterfähigkeit "Kettenaufschaltung": Stirbt ein markierter Gegner, werden alle
+## Gegner im Umkreis von mark_spread_radius für mark_spread_duration markiert.
+func _spread_mark_from(tower: Tower, center: Vector3, dead_enemy: Enemy) -> void:
+	if tower == null or not is_instance_valid(tower):
+		return
+	var radius := tower.get_mod("mark_spread_radius", 0.0)
+	var mark_bonus := tower.get_mod("mark_bonus", 0.0)
+	var duration := tower.get_mod("mark_spread_duration", 0.0)
+	if radius <= 0.0 or mark_bonus <= 0.0 or duration <= 0.0:
+		return
+	for other in _nearest_enemies(center, dead_enemy, radius, 64):
+		if other.is_alive():
+			other.apply_mark(mark_bonus, duration)
+
+
+## 501st/212th: Schuss durchschlägt weitere Gegner in der Nähe (PIERCE_RADIUS).
+func _apply_pierce(tower: Tower, projectile: Projectile, target: Enemy, center: Vector3) -> void:
+	var pierce_targets := int(roundf(tower.get_mod("pierce_targets", 0.0)))
+	var pierce_frac := tower.get_mod("pierce_frac", 0.0)
+	if pierce_targets <= 0 or pierce_frac <= 0.0:
+		return
+	var armor_pierce := clampf(projectile.get_armor_pierce(), 0.0, 1.0)
+	var ion_bonus := projectile.get_ion_bonus() if projectile.get_kind() == "ion" else 0.0
+	for other in _nearest_enemies(center, target, SkillTrees.PIERCE_RADIUS, pierce_targets):
+		if not other.is_alive():
+			continue
+		var other_pos := other.global_position
+		var pierced_was_marked := other.is_marked()
+		_apply_damage(other, projectile.get_damage() * pierce_frac, "pierce", tower, {"armor_pierce": armor_pierce, "ion_bonus": ion_bonus, "secondary": true})
+		_combat_fx.play_hit(_combat_impact_point(other), projectile.get_kind() == "ion", 0.9, Color(0.0, 0.0, 0.0, 0.0))
+		if _show_damage_numbers() and other.last_damage_taken > 0.0:
+			_combat_fx.play_damage_number(other_pos + Vector3(0.0, other.health_bar_height * 0.85 + 0.25, 0.0), other.last_damage_taken, Color(1.0, 0.92, 0.72))
+		if not other.is_alive():
+			_credit_kill(tower, 1, SkillTrees.kill_xp(other.get_type()))
+			if pierced_was_marked:
+				_spread_mark_from(tower, other_pos, other)
+
+
+## Neue Attacke Schockwelle: Flächenschaden (Anteil des Turmschadens) und optionale
+## Lähmung rund um den Einschlagpunkt. Das Primärziel ist ausgenommen, wenn source
+## gesetzt ist (es hat den Haupttreffer bereits erhalten); die Lähmung trifft alle.
+func _apply_nova(tower: Tower, source: Enemy, center: Vector3) -> void:
+	if tower == null or not is_instance_valid(tower):
+		return
+	var radius := tower.get_mod("nova_radius", 0.0)
+	var frac := tower.get_mod("nova_frac", 0.0)
+	if radius <= 0.0 or frac <= 0.0:
+		return
+	var stun_s := tower.get_mod("nova_stun", 0.0)
+	var pierce := clampf(float(tower.stats.get("armor_pierce", 0.0)), 0.0, 1.0)
+	var hits := Combat.splash_targets(get_active_enemies(), center, radius)
+	var kills := 0
+	var kills_xp := 0
+	for enemy in hits:
+		if stun_s > 0.0 and enemy.is_alive():
+			enemy.stun(stun_s)
+		if enemy == source or not enemy.is_alive():
+			continue
+		_apply_damage(enemy, tower.damage * frac, "nova", tower, {"armor_pierce": pierce, "secondary": true})
+		_combat_fx.play_hit(_combat_impact_point(enemy), true, 1.15, Color(0.72, 0.62, 1.0))
+		if not enemy.is_alive():
+			kills += 1
+			kills_xp += SkillTrees.kill_xp(enemy.get_type())
+	_combat_fx.play_artillery_explosion(center, maxf(radius * 0.6, 0.7))
+	camera.add_shake(0.05, 0.18)
+	if audio != null:
+		audio.play("explosion_artillery", center)
+	if kills > 0:
+		_credit_kill(tower, kills, kills_xp)
+
+
+func _aura_reduction_for(enemy: Enemy) -> float:
+	if _aura_sources.is_empty() or enemy.get_behavior() == "shield":
+		return 0.0
+	var r2 := GameData.SHIELD_AURA_RADIUS * GameData.SHIELD_AURA_RADIUS
+	var pos := enemy.global_position
+	for src in _aura_sources:
+		if src == null or not is_instance_valid(src) or not src.is_alive():
+			continue
+		if src.get_shield_state() == "disabled":
+			continue
+		if _flat_dist_sq(src.global_position, pos) <= r2:
+			return GameData.SHIELD_AURA_REDUCTION
+	return 0.0
+
+
+func _enemies_in_radius(enemies: Array[Enemy], origin: Vector3, radius: float) -> Array[Enemy]:
+	var out: Array[Enemy] = []
+	for e in enemies:
+		if e == null or not is_instance_valid(e) or not e.is_alive():
+			continue
+		var p := e.global_position
+		var dx := p.x - origin.x
+		var dz := p.z - origin.z
+		var reach := radius + e.get_radius()
+		if dx * dx + dz * dz <= reach * reach:
+			out.append(e)
+	return out
+
+
+func _on_boss_shield_broken(enemy: Enemy) -> void:
+	if enemy == null or not is_instance_valid(enemy):
+		return
+	var pos := enemy.global_position + Vector3(0.0, 1.6, 0.0)
+	_combat_fx.play_hit(pos, true, 2.4, Color(0.45, 0.85, 1.0))
+	_combat_fx.play_sabre_explosion(enemy.global_position, 2.2, Color(0.45, 0.85, 1.0))
+	camera.add_shake(0.10, 0.25)
+	if audio != null:
+		audio.play("shield_overload", pos)
+	hud.toast_queued("AT-AT-Schild zusammengebrochen – Angriffsfenster!")
+
+
+## Signal: Bossphasenwechsel (2 = Verteidigungssystem, 3 = kritischer Zustand).
+func _on_boss_phase_changed(enemy: Enemy, phase: int) -> void:
+	if enemy == null or not is_instance_valid(enemy) or _game_over:
+		return
+	# Keine dynamischen Ereignisse mitten im Bossphasenwechsel (Fairness-Regel).
+	_boss_phase_lock_left = DynamicEventManager.BOSS_PHASE_LOCK
+	var pos := enemy.global_position + Vector3(0.0, 2.0, 0.0)
+	hud.set_boss_phase(phase)
+	match phase:
+		2:
+			if audio != null:
+				audio.play("boss_phase_shield", pos)
+			_combat_fx.play_sabre_explosion(enemy.global_position, 2.4, Color(0.42, 0.80, 1.0))
+			_combat_fx.play_hit(pos, true, 2.2, Color(0.45, 0.82, 1.0))
+			camera.add_shake(0.16, 0.4)
+			hud.toast_queued("AT-AT: Verteidigungsschild aktiv – Ionenwaffen (212th) knacken es!")
+		3:
+			if audio != null:
+				audio.play("boss_phase_critical", pos)
+			_combat_fx.play_sabre_explosion(enemy.global_position, 2.2, Color(1.0, 0.55, 0.3))
+			_combat_fx.play_hit(pos, false, 2.2, Color(1.0, 0.6, 0.3))
+			camera.add_shake(0.20, 0.45)
+			hud.toast_queued("AT-AT im kritischen Zustand – jetzt voll zuschlagen!")
+
+
+## Signal: Schildzustand eines Schildträgers (active/weakened/disabled).
+func _on_enemy_shield_state_changed(enemy: Enemy, state: String) -> void:
+	if enemy == null or not is_instance_valid(enemy) or _game_over:
+		return
+	if state == "disabled":
+		_combat_fx.play_hit(_combat_impact_point(enemy), true, 1.6, Color(0.5, 0.9, 1.0))
+		camera.add_shake(0.04, 0.16)
+		hud.toast_queued("Schildträger-Schild überlastet – Angriffsfenster!")
+
+
+# --- Unterstützungseinheiten: Aura-Quellen und Techniker-Reparatur -------------------------
+
+func get_aura_sources() -> Array[Enemy]:
+	return _aura_sources.duplicate()
+
+
+## Aktualisiert Schildträger-Auren und lässt Techniker mechanische Einheiten in Reichweite
+## reparieren (begrenzte Rate und Reserve, Abbruch bei Unterbrechung/leerer Reserve).
+## Öffentlich, damit Tests ihn direkt antreiben können.
+func _update_support_units(delta: float) -> void:
+	_aura_sources.clear()
+	var techs: Array[Enemy] = []
+	var mechs: Array[Enemy] = []
+	for node in _enemy_pool.active_nodes():
+		var e := node as Enemy
+		if e == null or not e.is_alive():
+			continue
+		var beh := e.get_behavior()
+		if beh == "shield" and e.get_shield_state() != "disabled":
+			_aura_sources.append(e)
+		elif beh == "technician":
+			techs.append(e)
+		if GameData.is_mechanical(e.get_type()):
+			mechs.append(e)
+	var r2 := GameData.REPAIR_RADIUS * GameData.REPAIR_RADIUS
+	for tech in techs:
+		var target: Enemy = null
+		var best := INF
+		if tech.can_repair():
+			for m in mechs:
+				if m == tech or m.health >= m.max_health - 0.01:
+					continue
+				var d2 := _flat_dist_sq(tech.global_position, m.global_position)
+				if d2 <= r2 and d2 < best:
+					best = d2
+					target = m
+		if target != null:
+			var amount := minf(GameData.REPAIR_RATE * delta, tech.get_repair_reserve())
+			var healed := target.heal_from_repair(amount)
+			tech.repair_reserve = maxf(0.0, tech.repair_reserve - healed)
+			# Reparatur gilt nur als aktiv, solange danach noch Schaden oder Reserve bleibt.
+			var still_working := healed > 0.0 and target.health < target.max_health - 0.01 and tech.repair_reserve > 0.5
+			if still_working:
+				tech.set_repairing(true, target.global_position)
+				var tkey := tech.get_instance_id()
+				var timer := float(_repair_fx_timers.get(tkey, 0.0)) - delta
+				if timer <= 0.0:
+					timer = GameData.REPAIR_FX_INTERVAL
+					if audio != null:
+						audio.play("repair_weld", tech.global_position)
+					_combat_fx.play_hit(_combat_impact_point(target), false, 0.75, Color(1.0, 0.72, 0.30))
+				_repair_fx_timers[tkey] = timer
+			else:
+				if tech.is_repairing():
+					tech.set_repairing(false)
+				_repair_fx_timers.erase(tech.get_instance_id())
+		else:
+			if tech.is_repairing():
+				tech.set_repairing(false)
+			_repair_fx_timers.erase(tech.get_instance_id())
+
+
+# --- Synergien ---------------------------------------------------------------------------------
+
+func _tower_synergy_ids(tower: Tower) -> Array:
+	if tower == null or not is_instance_valid(tower):
+		return []
+	var by_tower: Dictionary = _synergy_state.get("by_tower", {})
+	var entry: Dictionary = by_tower.get(tower.get_instance_id(), {})
+	return entry.get("ids", [])
+
+
+func _tower_synergy_power(tower: Tower) -> float:
+	if tower == null or not is_instance_valid(tower):
+		return 1.0
+	# Synergie-Verstärkung aus dem Skill Tree (synergy_pct, Cap 40 %).
+	return clampf(1.0 + tower.get_mod("synergy_pct", 0.0), 1.0, 1.7)
+
+
+## Wertet alle Synergien neu aus (nur bei Bau/Upgrade/Verkauf/Reset/Skill-Änderung – nie je Frame).
+func _recompute_synergies() -> void:
+	var towers := _tower_nodes()
+	var computed := SynergyData.compute(towers)
+	_synergy_state = computed
+	var by_tower: Dictionary = computed.get("by_tower", {})
+	for tower in towers:
+		var entry: Dictionary = by_tower.get(tower.get_instance_id(), {})
+		var sp := _tower_synergy_power(tower)
+		tower.set_synergy_bonuses({
+			"damage_mult": float(entry.get("damage_mult", 0.0)) * sp,
+			"range_mult": float(entry.get("range_mult", 0.0)) * sp,
+			"fire_rate_mult": float(entry.get("fire_rate_mult", 0.0)) * sp,
+		})
+	var active_ids: Array = computed.get("active_ids", [])
+	for sid in active_ids:
+		if not _active_synergy_ids.has(str(sid)):
+			_on_synergy_activated(str(sid))
+	_active_synergy_ids = active_ids.duplicate()
+	_refresh_tower_dock()
+
+
+func _on_synergy_activated(id: String) -> void:
+	if audio != null:
+		audio.play("event_synergy")
+	if mode == Mode.PLAYING and not _game_over:
+		hud.toast_queued("Synergie aktiv: %s" % SynergyData.synergy_name(id))
+	if objectives != null:
+		objectives.on_synergy_activated(id)
+
+
+# --- Individuelle Skill Trees -------------------------------------------------
+
+func _on_skill_tree_pressed() -> void:
+	if is_skill_tree_open():
+		close_skill_tree()
+	else:
+		open_skill_tree()
+
+
+## Öffnet die Skill-Tree-Ansicht der ausgewählten (oder übergebenen) Einheit und pausiert die Schlacht.
+func open_skill_tree(tower: Tower = null) -> bool:
+	if mode != Mode.PLAYING or _game_over or _skill_panel == null:
+		return false
+	if tower == null:
+		tower = _selected_tower
+	if tower == null or not is_instance_valid(tower) or tower.get_progress() == null:
+		return false
+	if _skill_panel.is_open() or is_pause_menu_open() or settings_panel.is_open() or is_guide_open() or _display_confirm.is_open() or has_pending_display_change():
+		return false
+	_paused_for_skill_tree = true
+	_reset_pointer_state()
+	hud.set_help_visible(false)
+	_skill_panel.open_for(tower)
+	if audio != null:
+		audio.play("ui_open")
+	_update_time_scale()
+	return true
+
+
+func close_skill_tree() -> void:
+	if _skill_panel != null and _skill_panel.is_open():
+		_skill_panel.close()
+
+
+func is_skill_tree_open() -> bool:
+	return _skill_panel != null and _skill_panel.is_open()
+
+
+func toggle_skill_tree() -> void:
+	if is_skill_tree_open():
+		close_skill_tree()
+	else:
+		open_skill_tree()
+
+
+func _on_skill_tree_closed() -> void:
+	if audio != null:
+		audio.play("ui_close")
+	if _paused_for_skill_tree:
+		_paused_for_skill_tree = false
+		_update_time_scale()
+
+
+func _on_skill_unlock_requested(node_id: String) -> void:
+	if _skill_panel == null:
+		return
+	var tower := _skill_panel.get_tower()
+	if tower == null or not is_instance_valid(tower):
+		return
+	if not tower.unlock_skill(node_id):
+		return
+	tower.pulse_skill_flash()
+	if _combat_fx != null:
+		_combat_fx.play_reward(tower.global_position + Vector3(0.0, 2.3, 0.0), SkillTrees.node_name(tower.get_type(), node_id))
+	if audio != null:
+		audio.play("ui_confirm")
+	_refresh_support_auras()
+	_recompute_synergies()
+	_refresh_tower_dock()
+	_skill_panel.refresh_from_tower()
+	if objectives != null and tower != null and is_instance_valid(tower):
+		objectives.on_unit_level(tower.get_level())
+
+
+func _on_skill_reset_requested() -> void:
+	if _skill_panel == null:
+		return
+	var tower := _skill_panel.get_tower()
+	if tower == null or not is_instance_valid(tower) or tower.get_progress() == null:
+		return
+	if tower.get_progress().unlocked.is_empty():
+		return
+	var cost := SkillTrees.RESET_COST
+	if economy.resources < cost or not economy.spend(cost):
+		hud.toast("Nicht genug Credits für das Zurücksetzen (%d Credits)." % cost)
+		_skill_panel.set_status_text("Nicht genug Credits für das Zurücksetzen (%d Credits)." % cost)
+		if audio != null:
+			AudioManager.play_ui("ui_error")
+		return
+	var refunded := tower.reset_skills()
+	tower.pulse_skill_flash()
+	if audio != null:
+		audio.play("ui_confirm")
+	hud.toast("Skills zurückgesetzt: %d Skillpunkte zurückerstattet (−%d Credits)." % [refunded, cost])
+	_refresh_support_auras()
+	_recompute_synergies()
+	_refresh_tower_dock()
+	_skill_panel.refresh_from_tower()
+	_skill_panel.set_status_text("Skills zurückgesetzt: %d Skillpunkte zurückerstattet (−%d Credits)." % [refunded, cost])
+
+
+func _on_tower_progress_changed(tower: Tower) -> void:
+	if tower == null:
+		return
+	if tower == _selected_tower:
+		_refresh_tower_dock()
+	if is_skill_tree_open() and _skill_panel.get_tower() == tower:
+		_skill_panel.refresh_from_tower()
+
+
+func _on_tower_skills_changed(tower: Tower) -> void:
+	if _refreshing_auras:
+		return
+	_refresh_support_auras()
+	_recompute_synergies()
+	if tower != null and tower == _selected_tower:
+		_refresh_tower_dock()
+	if is_skill_tree_open() and tower != null and _skill_panel.get_tower() == tower:
+		_skill_panel.refresh_from_tower()
+
+
+func _on_tower_level_up(tower: Tower, new_level: int) -> void:
+	if tower == null or not is_instance_valid(tower):
+		return
+	if objectives != null:
+		objectives.on_unit_level(new_level)
+	var unit_name := str(GameData.tower(tower.get_type()).get("name", "Einheit"))
+	hud.toast("%s erreicht Level %d – +1 Skillpunkt!" % [unit_name, new_level])
+	if _combat_fx != null:
+		_combat_fx.play_reward(tower.global_position + Vector3(0.0, 2.3, 0.0), "LEVEL %d" % new_level)
+	if audio != null:
+		audio.play("ui_confirm")
+	if tower == _selected_tower:
+		_refresh_tower_dock()
+	if is_skill_tree_open() and _skill_panel.get_tower() == tower:
+		_skill_panel.refresh_from_tower()
+
+
+## Berechnet die Auren der unterstützenden Klone (501st taktisch, 212th technisch) neu.
+## Läuft nur bei Platzieren, Verkauf, Freischalten, Zurücksetzen und Welt-Reset – nie pro Frame.
+## Auren stapeln sich nicht: je Wert zählt der stärkste Turm im Radius. Der Spender selbst
+## erhält seine eigene Aura nicht.
+func _refresh_support_auras() -> void:
+	if _refreshing_auras:
+		return
+	_refreshing_auras = true
+	var towers: Array[Tower] = []
+	for child in towers_root.get_children():
+		var t := child as Tower
+		if t != null and t.get_progress() != null:
+			towers.append(t)
+	var sources: Array = []
+	for t in towers:
+		var radius := t.get_aura_radius()
+		if radius <= 0.0:
+			continue
+		var aura := {
+			"radius": radius,
+			"damage_pct": t.get_mod("aura_damage_pct", 0.0),
+			"fire_rate_pct": t.get_mod("aura_fire_rate_pct", 0.0),
+			"range_pct": t.get_mod("aura_range_pct", 0.0),
+		}
+		if float(aura["damage_pct"]) > 0.0 or float(aura["fire_rate_pct"]) > 0.0 or float(aura["range_pct"]) > 0.0:
+			sources.append({"tower": t, "aura": aura})
+	for t in towers:
+		var bonus: Dictionary = {}
+		for s in sources:
+			var src: Tower = s["tower"]
+			if src == t:
+				continue
+			var aura: Dictionary = s["aura"]
+			var off := t.global_position - src.global_position
+			off.y = 0.0
+			if off.length() > float(aura["radius"]):
+				continue
+			for key in ["damage_pct", "fire_rate_pct", "range_pct"]:
+				var value := float(aura[key])
+				if value > float(bonus.get(key, 0.0)):
+					bonus[key] = value
+		t.set_aura_mods(bonus)
+	_refreshing_auras = false
+
+
+# --- Aktive Spezialfähigkeiten -------------------------------------------------------------------
+
+func _on_ability_pressed() -> void:
+	if mode != Mode.PLAYING or _game_over or _paused_for_settings or _paused_for_menu or _paused_for_guide or _paused_for_skill_tree:
+		return
+	use_selected_ability()
+
+
+## Löst die Spezialfähigkeit des ausgewählten Trupps aus (Taste X oder Panel-Knopf).
+func use_selected_ability() -> bool:
+	if mode != Mode.PLAYING or _game_over:
+		return false
+	var tower := _selected_tower
+	if tower == null or not is_instance_valid(tower) or not tower.has_ability():
+		return false
+	var reason := tower.get_ability_block_reason()
+	if reason != "":
+		match reason:
+			"cooldown":
+				hud.toast("%s noch %.1f s." % [tower.get_ability_name(), tower.get_ability_cooldown_left()])
+			"no_target":
+				hud.toast("%s: kein Ziel in Reichweite." % tower.get_ability_name())
+		AudioManager.play_ui("ui_error")
+		hud.flash_ability_denied()
+		return false
+	return tower.start_ability()
+
+
+func _on_ability_started(tower: Tower, type: String) -> void:
+	if audio != null:
+		var snd := str(AbilityData.def(type).get("sound", ""))
+		if not snd.is_empty():
+			audio.play(snd, tower.global_position)
+	if objectives != null:
+		objectives.on_ability_used(type)
+	if tower == _selected_tower:
+		_refresh_tower_dock()
+
+
+func _on_ability_finished(tower: Tower, _type: String) -> void:
+	if tower == _selected_tower:
+		_refresh_ability_hud()
+
+
+func _on_ability_tick(tower: Tower, type: String, step: int) -> void:
+	if _game_over or mode != Mode.PLAYING or tower == null or not is_instance_valid(tower):
+		return
+	var def := AbilityData.def(type)
+	var power := tower.get_ability_power()
+	var radius := tower.get_ability_radius()
+	var origin := tower.global_position
+	var enemies := get_active_enemies()
+	match type:
+		"clone_trooper":
+			# Präzisionssalve: einzelner gezielter Hochgeschwindigkeitsschuss auf das Ziel.
+			var target := tower.get_ability_target()
+			if target == null or not is_instance_valid(target) or not target.is_alive():
+				return
+			var shot_origin := tower.get_ability_origin()
+			var speed := float(tower.stats.get("projectile_speed", projectile_pool.projectile_speed)) * float(def.get("speed_mult", 1.45))
+			var pierce := clampf(float(tower.stats.get("armor_pierce", 0.0)) + float(def.get("armor_pierce", 0.4)), 0.0, 0.95)
+			if audio != null:
+				audio.play("blaster_shot", shot_origin)
+			projectile_pool.fire_typed(shot_origin, target, tower.damage * power, {
+				"kind": "blaster", "level": tower.get_level(), "tower": tower, "speed": speed, "armor_pierce": pierce,
+			})
+		"ahsoka":
+			# Doppelklingenwirbel: drei schnelle Treffer rundherum.
+			var mults: Array = def.get("tick_mults", [1.0])
+			var step_mult := float(mults[clampi(step, 0, mults.size() - 1)])
+			var whirl_pierce := clampf(float(tower.stats.get("armor_pierce", 0.0)) + float(def.get("armor_pierce", 0.6)), 0.0, 0.95)
+			if audio != null:
+				audio.play("sabre_swing_ahsoka", origin + Vector3(0.0, 1.4, 0.0))
+			for e in _enemies_in_radius(enemies, origin, radius):
+				_ability_hit(tower, e, tower.damage * power * step_mult, "whirl", whirl_pierce, {}, 1.2, "hit_sabre")
+			_combat_fx.play_sabre_explosion(origin, radius * 0.72, _sabre_color_for(type))
+			camera.add_shake(0.05, 0.14)
+		"anakin":
+			# Machtstoß: Schaden, Slow, Unterbrechung von Reparatur und Ausweichmanövern.
+			var slow := float(def.get("slow", 0.5))
+			var duration := float(def.get("slow_duration", 2.0))
+			var interrupt := float(def.get("interrupt", 3.0))
+			var slow_bonus := tower.get_mod("slow_add", 0.0)
+			var slow_dur_bonus := tower.get_mod("slow_duration_add", 0.0)
+			var controlled := _tower_synergy_ids(tower).has("controlled_attack")
+			var syn_power := _tower_synergy_power(tower)
+			for e in _enemies_in_radius(enemies, origin, radius):
+				var was_ion_weak := e.is_ion_weak()
+				_ability_hit(tower, e, tower.damage * power, "push", float(def.get("armor_pierce", 0.3)), {}, 1.25, "")
+				if not e.is_alive():
+					continue
+				var slow_now := slow
+				var dur_now := duration
+				if was_ion_weak and controlled:
+					slow_now *= 1.0 - clampf(float(def.get("push_slow_bonus", 0.35)), 0.0, 0.6) * syn_power
+					dur_now += PUSH_SLOW_DURATION_BONUS * syn_power
+				e.apply_slow(clampf(slow_now - slow_bonus, 0.15, 0.9), dur_now + slow_dur_bonus)
+				e.interrupt_actions(interrupt, interrupt)
+			_combat_fx.play_sabre_explosion(origin, radius * 0.7, Color(0.45, 0.72, 1.0))
+			_combat_fx.play_hit(origin + Vector3(0.0, 1.2, 0.0), false, 2.0, Color(0.5, 0.75, 1.0))
+			camera.add_shake(0.10, 0.25)
+		"clone_heavy":
+			# Ionen-EMP: Ionenschaden, Slow für Mechanik, Reparatur-Stopp, Schild-Entzug.
+			var ion_bonus := float(def.get("ion_bonus", 1.5))
+			if float(tower.stats.get("ion_bonus", 0.0)) > 0.0:
+				ion_bonus = maxf(ion_bonus, float(tower.stats["ion_bonus"]))
+			var emp_pierce := clampf(float(tower.stats.get("armor_pierce", 0.0)), 0.0, 0.95)
+			var emp_interrupt := float(def.get("interrupt", 3.0))
+			var shield_drain := float(def.get("shield_drain", 70.0))
+			var boss_drain := float(def.get("boss_shield_drain", 130.0))
+			var emp_slow := clampf(float(def.get("mech_slow", 0.40)) - tower.get_mod("slow_add", 0.0), 0.15, 0.9)
+			var emp_slow_dur := float(def.get("mech_slow_duration", 3.0)) + tower.get_mod("slow_duration_add", 0.0)
+			for e in _enemies_in_radius(enemies, origin, radius):
+				_ability_hit(tower, e, tower.damage * power, "ion", emp_pierce, {"ion_bonus": ion_bonus}, 1.2, "")
+				if not e.is_alive():
+					continue
+				if e.get_behavior() == "shield" and e.get_shield_state() != "disabled":
+					if e.drain_personal_shield(shield_drain):
+						_combat_fx.play_hit(_combat_impact_point(e), true, 1.7, Color(0.45, 0.88, 1.0))
+				if e.is_boss() and e.is_boss_shield_active():
+					if e.drain_boss_shield(boss_drain):
+						_on_boss_shield_broken(e)
+				if GameData.is_mechanical(e.get_type()):
+					e.apply_slow(emp_slow, emp_slow_dur)
+				e.interrupt_actions(emp_interrupt, 0.0)
+			_combat_fx.play_sabre_explosion(origin, radius * 0.8, Color(0.35, 0.80, 1.0))
+			_combat_fx.play_hit(origin + Vector3(0.0, 1.3, 0.0), true, 2.6, Color(0.40, 0.85, 1.0))
+			camera.add_shake(0.12, 0.30)
+
+
+## Trifft einen Gegner mit Fähigkeiten-Schaden über den zentralen Schadenspfad
+## (FX, optionale Trefferzahl, Abschusszuordnung). Rückgabe: angewandter Schaden.
+func _ability_hit(tower: Tower, enemy: Enemy, base: float, kind: String, pierce: float, opts: Dictionary = {}, hit_scale: float = 1.1, hit_sound: String = "") -> float:
+	if enemy == null or not is_instance_valid(enemy) or not enemy.is_alive():
+		return 0.0
+	var o := opts.duplicate()
+	o["armor_pierce"] = pierce
+	var applied := _apply_damage(enemy, base, kind, tower, o)
+	if applied <= 0.0:
+		return 0.0
+	var impact := _combat_impact_point(enemy)
+	var ion_like := kind == "ion" or kind == "emp"
+	_combat_fx.play_hit(impact, ion_like, hit_scale, Color(0.72, 0.95, 1.0) if ion_like else Color(0.0, 0.0, 0.0, 0.0))
+	if _show_damage_numbers():
+		_combat_fx.play_damage_number(enemy.global_position + Vector3(0.0, enemy.health_bar_height * 0.85 + 0.25, 0.0), applied, Color(0.55, 0.85, 1.0) if ion_like else Color(1.0, 0.97, 0.9), kind == "push" or kind == "whirl")
+	if not hit_sound.is_empty() and audio != null and enemy.is_alive():
+		audio.play(hit_sound, impact)
+	if not enemy.is_alive():
+		_credit_kill(tower, 1)
+	return applied
+
+
+# --- HUD-Anzeige für Fähigkeiten ---------------------------------------------------------------
+
+func _refresh_ability_hud() -> void:
+	var tower := _selected_tower
+	if tower == null or not is_instance_valid(tower) or not tower.has_ability():
+		return
+	var reason := ""
+	if tower.is_ability_active():
+		reason = "active"
+	elif tower.ability_cooldown_left > 0.0:
+		reason = "cooldown"
+	elif bool(tower.get_ability_def().get("needs_target", false)):
+		var target := tower.get_target()
+		if target == null or not is_instance_valid(target) or not target.is_alive():
+			reason = "no_target"
+	hud.set_ability_state(tower.get_ability_name(), tower.ability_cooldown_left, tower.get_ability_cooldown(), reason)
+
+
+func _update_ability_ready_audio() -> void:
+	for tower in _tower_nodes():
+		if not tower.has_ability():
+			continue
+		var id := tower.get_instance_id()
+		var ready := tower.ability_cooldown_left <= 0.0 and not tower.is_ability_active()
+		var was: bool = bool(_ability_ready_flags.get(id, true))
+		if ready and not was and audio != null:
+			audio.play("ability_ready")
+		_ability_ready_flags[id] = ready
+
+
+# =====================================================================================
+#  Phase 2: Vorbereitungsfenster, Routenanzeige, dynamische Ereignisse, Missionsziele
+# =====================================================================================
+
+## Dauer des Vorbereitungsfensters nach einer Welle (Einstellung gameplay.prep_time).
+func prep_duration() -> float:
+	var value := int(settings.data["gameplay"].get("prep_time", GameSettings.PREP_TIME_DEFAULT))
+	if value <= 0:
+		value = GameSettings.PREP_TIME_DEFAULT
+	return float(value)
+
+
+func is_prep_active() -> bool:
+	return _prep_active
+
+
+func get_prep_remaining() -> float:
+	return _auto_timer if _prep_active else 0.0
+
+
+func get_dynamic_events() -> DynamicEventManager:
+	return dynamic_events
+
+
+func get_objectives() -> MissionObjectives:
+	return objectives
+
+
+func get_battle_time() -> float:
+	return _battle_time
+
+
+func _start_prep_window() -> void:
+	if not _prep_active or hud == null:
+		return
+	var next_wave := wave_manager.current_wave + 1
+	if next_wave > wave_manager.total_waves():
+		hud.hide_prep_window()
+		return
+	var summary := {
+		"wave": _prep_completed_wave,
+		"label": wave_manager.get_wave_label(_prep_completed_wave),
+		"credits": _prep_clear_bonus,
+		"lives": economy.lives,
+		"max_lives": _level_start_lives,
+		"kills": _battle_enemy_deaths,
+	}
+	var preview := _build_wave_preview(next_wave)
+	hud.show_prep_window(summary, preview, _auto_timer if _autostart else 0.0, _autostart)
+
+
+func _refresh_prep_countdown() -> void:
+	if not _prep_active or hud == null:
+		return
+	if not hud.is_prep_window_visible():
+		_start_prep_window()
+	else:
+		hud.update_prep_countdown(_auto_timer if _autostart else 0.0, _autostart)
+
+
+## Wellenvorschau (Gegner, Routen mit Bedrohungsstufe, Besonderheiten, Boss/Elite).
+## Datengetrieben aus GameData.WAVES + RouteData; auch für Tests/HUD nutzbar.
+func _build_wave_preview(wave_number: int) -> Dictionary:
+	return WaveBriefing.build_wave_preview(wave_number, wave_manager)
+
+
+func get_wave_preview(wave_number: int) -> Dictionary:
+	return _build_wave_preview(wave_number)
+
+
+func _routes_plain(counts: Dictionary, prefix: String) -> String:
+	return WaveBriefing.routes_plain(counts, prefix)
+
+
+func _routes_bbcode(counts: Dictionary, prefix: String) -> String:
+	return WaveBriefing.routes_bbcode(counts, prefix)
+
+
+## Routenverteilung, die gerade angezeigt wird: laufende Welle, sonst nächste Welle.
+func _route_counts_for_display() -> Dictionary:
+	return WaveBriefing.route_counts_for_display(wave_manager)
+
+
+## Aktualisiert Routenwarnungen auf der Karte, Routenvorschau im Wellen-Dock und Einsatzlage.
+func _refresh_route_display() -> void:
+	if map == null or hud == null:
+		return
+	var counts := _route_counts_for_display()
+	map.set_route_alerts(counts)
+	var active := wave_manager.is_wave_active()
+	var prefix := "Aktuelle Routen" if active else "Routen"
+	hud.set_wave_preview(_routes_plain(counts, prefix), _routes_bbcode(counts, prefix))
+	_refresh_situation()
+
+
+func _situation_route_entries() -> Array:
+	return WaveBriefing.situation_route_entries(wave_manager)
+
+
+func _situation_event_text() -> String:
+	return WaveBriefing.situation_event_text(dynamic_events)
+
+
+## Aktualisiert das linke Einsatzlage-Panel (ereignisbasiert, nie pro Frame).
+func _refresh_situation() -> void:
+	if hud == null or objectives == null:
+		return
+	var total_waves := _wave_total()
+	var primary := "Primär: %d/%d Wellen + AT-AT-Boss besiegen" % [mini(wave_manager.current_wave, total_waves), total_waves]
+	hud.set_situation(primary, objectives.get_all_states(), _situation_route_entries(), _situation_event_text())
+
+
+# --- Dynamische Ereignisse: Game-Anbindung -------------------------------------------------
+
+func _update_dynamic_events(delta: float) -> void:
+	if dynamic_events == null:
+		return
+	var wave_active := wave_manager.is_wave_active()
+	var wave := wave_manager.current_wave
+	var total := wave_manager.total_waves() if wave_manager.uses_definitions() else 0
+	var boss_wave := wave_active and total > 0 and wave >= total
+	var context := {
+		"wave_active": wave_active,
+		"wave": wave,
+		"total_waves": total,
+		"boss_present": _has_active_boss() or boss_wave,
+		"boss_lock": _boss_phase_lock_left > 0.0,
+	}
+	dynamic_events.advance(delta, context)
+	if not dynamic_events.is_busy():
+		_event_ui_key = ""
+		return
+	var info := dynamic_events.get_current_info()
+	var event_id := str(info.get("id", ""))
+	var phase := str(info.get("phase", ""))
+	var time_left := float(info.get("time_left", 0.0))
+	if phase == DynamicEventManager.PHASE_ACTIVE:
+		if event_id == "ice_instability":
+			_ice_tick_accum += delta
+			while _ice_tick_accum >= ICE_TICK_INTERVAL:
+				_ice_tick_accum -= ICE_TICK_INTERVAL
+				_apply_ice_zone_tick()
+		elif event_id == "blizzard":
+			for tower in _tower_nodes():
+				if not is_equal_approx(tower.event_range_mult, BLIZZARD_RANGE_MULT):
+					tower.set_event_range_mult(BLIZZARD_RANGE_MULT)
+	# Banner-Status und Einsatzlage nur bei sichtbarer Änderung (0,1-s-Raster) schreiben.
+	var status := ("Warnung · %.1f s" % time_left) if phase == DynamicEventManager.PHASE_WARNING else ("Aktiv · %.1f s" % time_left)
+	var ui_key := phase + "|" + event_id + "|" + status
+	if ui_key != _event_ui_key:
+		_event_ui_key = ui_key
+		hud.update_event_banner_status(status)
+		hud.set_situation_event_text(_situation_event_text())
+
+
+func _current_event_range_mult() -> float:
+	if dynamic_events != null and dynamic_events.get_current_event_id() == "blizzard" and dynamic_events.get_phase() == DynamicEventManager.PHASE_ACTIVE:
+		return BLIZZARD_RANGE_MULT
+	return 1.0
+
+
+## Wendet die Eisflächen-Verlangsamung an (4 Hz, nur auf die feste Zone begrenzt).
+func _apply_ice_zone_tick() -> void:
+	if _active_event_zone.is_empty():
+		return
+	var center: Vector2 = _active_event_zone.get("center", Vector2.ZERO)
+	var radius_sq := _event_ice_radius * _event_ice_radius
+	for enemy in get_active_enemies():
+		if not enemy.is_alive():
+			continue
+		var pos := enemy.global_position
+		var dx := pos.x - center.x
+		var dz := pos.z - center.y
+		var reach := _event_ice_radius + enemy.get_radius() * 0.5
+		if dx * dx + dz * dz > maxf(radius_sq, reach * reach):
+			continue
+		enemy.apply_slow(_event_ice_slow, ICE_TICK_INTERVAL + 0.35)
+
+
+func _set_tower_event_range(mult: float) -> void:
+	for tower in _tower_nodes():
+		tower.set_event_range_mult(mult)
+
+
+## Setzt alle laufenden Ereignis-Wirkungen und -Visuals zurück (Sieg, Niederlage, Neustart).
+func _clear_dynamic_event_state() -> void:
+	if map != null:
+		map.set_blizzard(false)
+		map.stop_ice_zone()
+		map.stop_supply_ship(true)
+	_set_tower_event_range(1.0)
+	_active_event_zone = {}
+	_ice_tick_accum = 0.0
+
+
+func _on_event_warned(id: String, def: Dictionary, _payload: Dictionary) -> void:
+	var adverse := bool(def.get("adverse", false))
+	var name_text := str(def.get("name", ""))
+	var warning := float(def.get("warning", 0.0))
+	var accent := UIStyle.DANGER_BRIGHT if adverse else UIStyle.SUCCESS_BRIGHT
+	var title := ("Warnung: " if adverse else "Ankündigung: ") + name_text
+	hud.show_event_banner(title, str(def.get("desc", "")), "in %.1f s" % warning, accent, "info")
+	if audio != null:
+		audio.play("event_autostart")
+	var toast_text := ""
+	match id:
+		"enemy_reinforcement":
+			toast_text = "Warnung: Feindliche Verstärkung über die %s in %.1f s!" % [RouteData.route_name(str(def.get("route", RouteData.NORTH))), warning]
+		"supply_drop":
+			toast_text = "Versorgungsschiff im Anflug – Landung in %.1f s." % warning
+		_:
+			toast_text = "%s in %.1f s!" % [title, warning]
+	hud.toast_queued(toast_text)
+	_refresh_situation()
+
+
+func _on_event_started(id: String, def: Dictionary, payload: Dictionary) -> void:
+	var adverse := bool(def.get("adverse", false))
+	var accent := UIStyle.DANGER_BRIGHT if adverse else UIStyle.SUCCESS_BRIGHT
+	var title := str(def.get("name", ""))
+	var desc := str(def.get("desc", ""))
+	var banner_desc := desc
+	if id == "enemy_reinforcement":
+		banner_desc = "%s – Gruppe über die %s!" % [desc, RouteData.route_name(str(payload.get("route", RouteData.NORTH)))]
+	hud.show_event_banner(title, banner_desc, "Aktiv", accent, "boss" if id == "enemy_reinforcement" else "info")
+	match id:
+		"blizzard":
+			map.set_blizzard(true)
+			_set_tower_event_range(float(payload.get("range_mult", BLIZZARD_RANGE_MULT)))
+			hud.toast_queued("Schneesturm: Reichweite aller Einheiten −20 %% (%.0f s)." % float(def.get("duration", 18.0)))
+			if audio != null:
+				audio.play("event_wave_start")
+		"supply_drop":
+			map.play_supply_ship(float(def.get("duration", 6.0)))
+			if audio != null:
+				audio.play("ui_confirm")
+		"ice_instability":
+			_active_event_zone = payload.get("zone", {})
+			_event_ice_slow = float(payload.get("slow_factor", 0.65))
+			_event_ice_radius = float(payload.get("radius", 3.2))
+			_ice_tick_accum = ICE_TICK_INTERVAL
+			map.play_ice_zone(_active_event_zone, _event_ice_radius)
+			hud.toast_queued("Instabile Eisfläche: Gegner im markierten Feld −35 %% Tempo (%.0f s)." % float(def.get("duration", 10.0)))
+			if audio != null:
+				var center2: Vector2 = _active_event_zone.get("center", Vector2.ZERO)
+				audio.play("amb_ice_creak", Vector3(center2.x, 0.2, center2.y))
+		"enemy_reinforcement":
+			pass  # Gegner kommen über reinforcements_requested (normale Spawn-Queue).
+	_refresh_situation()
+
+
+func _on_event_reinforcements(route: String, entries: Array) -> void:
+	var added := wave_manager.queue_reinforcements(route, entries)
+	if added > 0:
+		hud.toast_queued("Feindliche Verstärkung: %d Gegner über die %s!" % [added, RouteData.route_name(route)])
+		if audio != null:
+			audio.play("event_wave_start")
+
+
+func _on_event_supply_arrival(credits: int) -> void:
+	if _game_over or credits <= 0:
+		return
+	economy.earn(credits)
+	hud.toast_queued("Versorgung gelandet: +%d Credits!" % credits)
+	if audio != null:
+		audio.play("ui_credits_gain")
+
+
+func _on_event_finished(id: String, _def: Dictionary) -> void:
+	match id:
+		"blizzard":
+			map.set_blizzard(false)
+			_set_tower_event_range(1.0)
+		"ice_instability":
+			map.stop_ice_zone()
+			_active_event_zone = {}
+			_ice_tick_accum = 0.0
+		"supply_drop":
+			map.stop_supply_ship(false)
+	hud.hide_event_banner()
+	_refresh_situation()
+
+
+# --- Missionsziele: Game-Anbindung ---------------------------------------------------------
+
+func _on_objectives_changed() -> void:
+	_refresh_situation()
+
+
+func _on_objective_completed(id: String, def: Dictionary, credits: int) -> void:
+	if credits > 0 and not _game_over:
+		economy.earn(credits)
+	var title := str(def.get("name", id))
+	var suffix := (" (+%d Credits)" % credits) if credits > 0 else " (Medaille)"
+	if mode == Mode.PLAYING and not _game_over:
+		hud.toast_queued("Missionsziel erfüllt: %s%s" % [title, suffix])
+		if audio != null:
+			audio.play("ui_confirm")
+	_refresh_situation()
+
+
+func _on_objective_failed(id: String, def: Dictionary) -> void:
+	if mode == Mode.PLAYING and not _game_over:
+		hud.toast_queued("Missionsziel verfehlt: %s" % str(def.get("name", id)))
+		_refresh_situation()

@@ -103,7 +103,7 @@ func test_backpack_closed_state_is_compact_and_holds_all_four_units() -> void:
 	check(tab_rect.get_area() < 9000.0)
 	var view_rect := hud._root.get_global_rect()
 	check(tab_rect.position.x >= 8.0 and tab_rect.end.y <= view_rect.end.y - 8.0 + 0.5, "Rucksack sitzt am unteren linken Rand")
-	check_eq(hud.get_blocker_rects().size(), 4, "geschlossen blockiert nur der kompakte Tab")
+	check_eq(hud.get_blocker_rects().size(), 5, "geschlossen blockieren Docks, Einsatzlage und der kompakte Tab")
 	check(hud.is_inside_tree())
 	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
 		var card := hud.get_card(type)
@@ -131,8 +131,9 @@ func test_backpack_opens_on_hover_and_shows_four_units_with_real_data() -> void:
 	var panel := hud.get_backpack_panel()
 	check_almost_eq(panel.modulate.a, 1.0, 0.02, "Panel ist nach der Öffnung voll sichtbar")
 	check_almost_eq(panel.position.x, HUD.BACKPACK_PANEL_X, 0.5, "Panel ist ausgefahren")
-	check(panel.get_global_rect().size.x >= 560.0 and panel.get_global_rect().size.y >= 215.0, "Rucksack-Panel ist großzügiger (576×225)")
-	check_eq(hud.get_blocker_rects().size(), 5, "geöffneter Rucksack blockiert Panel und Tab")
+	check(panel.get_global_rect().size.x >= 500.0 and panel.get_global_rect().size.x <= 540.0, "Rucksack-Panel kompakt (516 px breit)")
+	check(panel.get_global_rect().size.y >= 175.0 and panel.get_global_rect().size.y <= 205.0, "Rucksack-Panel kompakt (186 px hoch)")
+	check_eq(hud.get_blocker_rects().size(), 6, "geöffneter Rucksack blockiert Panel und Tab")
 	var expected_costs := {"clone_trooper": 60, "clone_heavy": 110, "ahsoka": 120, "anakin": 130}
 	var tints: Array[Color] = []
 	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
@@ -213,7 +214,7 @@ func test_close_delay_cancels_on_reenter_and_closes_cleanly_after_leaving() -> v
 	check(not hud.get_backpack_panel().visible, "Panel ist nach dem Schließen verborgen")
 	check_almost_eq(hud.get_backpack_panel().modulate.a, 1.0, 0.01, "Panel ist für das nächste Öffnen zurückgesetzt")
 	check_eq(hud.get_backpack_state(), "closed")
-	check_eq(hud.get_blocker_rects().size(), 4, "geschlossener Rucksack blockiert nur noch den Tab")
+	check_eq(hud.get_blocker_rects().size(), 5, "geschlossener Rucksack blockiert nur noch den Tab")
 	check_eq(hud.get_backpack_state_history(), ["closed", "open", "closed"])
 	# erneutes Öffnen funktioniert zuverlässig
 	await _open_with_pointer(hud)
@@ -339,7 +340,7 @@ func test_placement_mode_cancel_with_right_click_and_escape_and_clean_close() ->
 	await _wait_ms(240)
 	check_eq(hud.get_backpack_state(), "closed")
 	check(not hud.get_backpack_panel().visible, "Rucksack ist nach dem Abbruch sauber geschlossen")
-	check_eq(hud.get_blocker_rects().size(), 4)
+	check_eq(hud.get_blocker_rects().size(), 5)
 	# Erneut auswählen und mit Escape abbrechen.
 	hud.debug_update_pointer(_tab_center(hud), Time.get_ticks_msec())
 	await _wait_ms(260)
@@ -388,7 +389,7 @@ func test_successful_placement_deducts_credits_keeps_lock_and_closes_when_select
 	await _wait_ms(420)
 	check(not hud.is_backpack_open() and not hud.get_backpack_panel().visible)
 	check_eq(hud.get_backpack_state(), "closed")
-	check_eq(hud.get_blocker_rects().size(), 4)
+	check_eq(hud.get_blocker_rects().size(), 5)
 	# Mit genug Credits bleibt der Platzierungsmodus nach dem Bau aktiv und der Rucksack offen.
 	_game.economy.earn(300)
 	await _frames(2)
@@ -417,7 +418,7 @@ func test_successful_placement_deducts_credits_keeps_lock_and_closes_when_select
 
 # --- Trupp-Panel, Boss, Endbildschirme ---------------------------------------------
 
-func test_selected_unit_panel_shows_real_values_upgrade_and_sell() -> void:
+func test_selected_unit_panel_shows_real_values_skill_tree_and_sell() -> void:
 	_begin_battle()
 	_game.economy.earn(300)
 	await _frames(2)
@@ -432,35 +433,53 @@ func test_selected_unit_panel_shows_real_values_upgrade_and_sell() -> void:
 	check(not hud._tower_idle_box.visible)
 	check_eq(hud._tower_name_label.text, "Klon-Soldat")
 	check_eq(hud.get_selected_tower_portrait_type(), "clone_trooper")
-	check(hud._tower_level_label.text.contains("Stufe 1 / 3"))
-	check(hud._tower_level_label.text.begins_with("★☆☆"))
-	check_eq(hud.get_tower_detail_value("Schaden"), "9")
-	check_eq(hud.get_tower_detail_value("Reichweite"), "130")
-	check_eq(hud.get_tower_detail_value("Feuerrate"), "2.2 / s")
+	check_eq(hud._tower_level_label.text, "★ Basisausführung · nur Skill Tree", "kein Credit-Upgrade-Stufenlabel mehr")
+	check_eq(hud.get_tower_detail_value("Schaden"), "9", "Basisschaden ohne Skills")
+	check_eq(hud.get_tower_detail_value("Reichweite"), "130", "Basisreichweite ohne Skills")
+	check_eq(hud.get_tower_detail_value("Feuerrate"), "2.2 / s", "Basisfeuerrate ohne Skills")
 	check_eq(hud.get_tower_detail_value("Abschüsse"), "0")
 	check_eq(hud.get_tower_detail_value("Verkauf"), "+36")
 	check_eq(hud.get_tower_detail_value("Leben"), "", "keine künstlichen Lebenspunkte")
 	check(not has_text(hud._tower_active_box, "Leben"), "für Einheiten ohne HP wird kein Leben-Feld gezeigt")
 	check(not has_text(hud._tower_active_box, "RW "), "keine alte Fließtext-Zeile im neuen Panel")
-	var upgrade_button := hud.get_upgrade_button()
-	check_eq(upgrade_button.text, "Upgrade: Doppelschütze (70)")
-	check(not upgrade_button.disabled)
+	check(not has_text(hud._tower_active_box, "Upgrade"), "kein Credit-Upgrade mehr im Trupp-Panel")
+	check(not hud.has_method("get_upgrade_button"), "kein Upgrade-Knopf mehr im HUD")
+	# Der Skill Tree ist der einzige Zugang zur Einheitenentwicklung.
+	var skill_button := hud.get_skill_button()
+	check_eq(skill_button.text, "SKILL TREE", "ohne Punkte kein Punktezähler")
+	check(not skill_button.disabled)
+	check_eq(hud.get_tower_skill_text(), "Level 1/10 · 0 / 60 XP · 0 Skillpunkte", "individueller Fortschritt im Panel")
+	check_eq(hud.get_tower_spec_text(), "", "noch keine Spezialisierung")
 	var sell_button := hud.get_sell_button()
 	check_eq(sell_button.text, "Verkaufen (+36)")
 	check(not sell_button.disabled)
-	# bestehende Upgrade-Logik und Aktualisierung des Panels
-	upgrade_button.pressed.emit()
+	# Erfahrung sammeln: Levelaufstieg vergibt Skillpunkte, keine Credits.
+	tower.add_xp(60.0)
 	check_eq(tower.get_level(), 2)
-	check_eq(_game.economy.resources, 370, "200 + 300 - 60 - 70")
-	check_eq(hud.get_toast_text(), "Doppelschütze – Stufe 2 erreicht!")
-	check(hud._tower_level_label.text.contains("Stufe 2 / 3"))
-	check_eq(hud._tower_upgrade_label.text, "Doppelschütze")
-	check(hud._tower_upgrade_label.visible)
-	check_eq(hud.get_tower_detail_value("Schaden"), "13.5", "tatsächlicher Schaden der Stufe 2")
-	check_eq(hud.get_tower_detail_value("Reichweite"), "144")
-	check_eq(hud.get_tower_detail_value("Verkauf"), "+78")
-	check_eq(hud.get_upgrade_button().text, "Upgrade: Veteranen-Trupp (120)")
-	check_eq(hud.get_sell_button().text, "Verkaufen (+78)")
+	check_eq(_game.economy.resources, 440, "200 + 300 - 60; XP kosten keine Credits")
+	check_eq(hud.get_toast_text(), "Klon-Soldat erreicht Level 2 – +1 Skillpunkt!")
+	check_eq(hud.get_skill_button().text, "SKILL TREE · 1", "Schaltfläche zeigt verfügbare Skillpunkte")
+	check_eq(hud.get_tower_skill_text(), "Level 2/10 · 0 / 90 XP · 1 Skillpunkt")
+	check_eq(hud.get_tower_detail_value("Schaden"), "9", "Levelaufstieg allein ändert keine Werte")
+	check_eq(hud.get_tower_detail_value("Reichweite"), "130")
+	check_eq(hud.get_tower_detail_value("Verkauf"), "+36")
+	# Skill Tree öffnen und einen Knoten freischalten: Werte ändern sich nur über Skills.
+	hud.get_skill_button().pressed.emit()
+	check(_game.is_skill_tree_open(), "Skill-Schaltfläche öffnet den Skill Tree")
+	check_eq(_game.get_skill_tree_panel().get_tower(), tower, "Skill Tree gehört zur ausgewählten Einheit")
+	_game._on_skill_unlock_requested("ct501_a1")
+	_game.close_skill_tree()
+	check(not _game.is_skill_tree_open())
+	check_eq(tower.get_level(), 2, "Level bleibt die Charakterstufe")
+	check_eq(_game.economy.resources, 440, "Skill-Freischaltung kostet keine Credits")
+	check_eq(hud.get_skill_button().text, "SKILL TREE", "Punkt verbraucht")
+	check_eq(hud.get_tower_skill_text(), "Level 2/10 · 0 / 90 XP · 0 Skillpunkte · Spezialisierung: Jägerblick")
+	check_eq(hud.get_tower_spec_text(), "Spezialisierung: Jägerblick", "erster Zweigknoten zeigt die Spezialisierung")
+	check_eq(hud.get_tower_detail_value("Schaden"), "9", "Schaden unverändert durch Reichweiten-Knoten")
+	check_eq(hud.get_tower_detail_value("Reichweite"), "146", "Reichweite 130 × 1.12 aus Skill-Knoten")
+	check_eq(hud.get_tower_detail_value("Feuerrate"), "2.3 / s", "Feuerrate 2.2 × 1.05 aus Skill-Knoten")
+	check_eq(hud.get_tower_detail_value("Verkauf"), "+36")
+	check_eq(hud.get_sell_button().text, "Verkaufen (+36)")
 	# bestehende Verkaufslogik
 	hud.get_sell_button().pressed.emit()
 	check_eq(_game.towers_root.get_child_count(), 0)
@@ -468,8 +487,8 @@ func test_selected_unit_panel_shows_real_values_upgrade_and_sell() -> void:
 	check(hud._tower_idle_box.visible)
 	check(not hud._tower_active_box.visible)
 	check(has_text(hud._tower_idle_box, HUD.TOWER_IDLE_TEXT))
-	check_eq(_game.economy.resources, 448, "370 + 78 Verkaufswert")
-	check(hud.get_upgrade_button().disabled and hud.get_sell_button().disabled)
+	check_eq(_game.economy.resources, 476, "440 + 36 Verkaufswert (nur Basiskosten)")
+	check(hud.get_skill_button().disabled and hud.get_sell_button().disabled)
 
 
 func test_boss_bar_shows_name_live_damage_ghost_bar_and_hides_cleanly() -> void:
@@ -627,7 +646,7 @@ func test_backpack_can_be_pinned_has_cancel_button_and_guidance() -> void:
 	check(not hud.is_backpack_open() and not hud.is_backpack_pinned())
 	check(not hud.get_backpack_panel().visible, "Schließen-Knopf schließt das Panel")
 	check(not action.visible, "Kopfknopf verschwindet mit dem Panel")
-	check_eq(hud.get_blocker_rects().size(), 4)
+	check_eq(hud.get_blocker_rects().size(), 5)
 	hud.debug_update_pointer(panel_point + Vector2(40.0, 10.0), Time.get_ticks_msec())
 	await _wait_ms(240)
 	check(not hud.is_backpack_open(), "Hover im alten Panelbereich öffnet nach Schließen nicht sofort wieder")
@@ -674,8 +693,8 @@ func test_hud_guidance_layout_cards_and_compact_idle_trupp_panel() -> void:
 	_begin_battle()
 	await _frames(2)
 	var hud := _game.hud
-	# Leerzustand des Trupp-Panels: keine toten Upgrade-/Verkaufen-Knöpfe, kompaktere Fläche.
-	check(not hud._tower_buttons_box.visible, "im Leerzustand sind Upgrade/Verkaufen ausgeblendet")
+	# Leerzustand des Trupp-Panels: keine toten Skill-Tree-/Verkaufen-Knöpfe, kompaktere Fläche.
+	check(not hud._tower_buttons_box.visible, "im Leerzustand sind Skill Tree/Verkaufen ausgeblendet")
 	check(hud._tower_idle_box.visible and hud._tower_dock.get_global_rect().size.y <= 120.0, "Leerzustand bleibt kompakt")
 	check_eq(hud._tower_hint.text, "Turm anklicken")
 	# Rucksack und Hilfe gleichzeitig offen: keine Überlappung (auch im 720er-Raster).
@@ -694,11 +713,12 @@ func test_hud_guidance_layout_cards_and_compact_idle_trupp_panel() -> void:
 	for type in ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]:
 		var card := hud.get_card(type)
 		check_eq(card.custom_minimum_size, Vector2(HUD.BACKPACK_CARD_W, HUD.BACKPACK_CARD_H))
-		check(HUD.BACKPACK_CARD_W >= 130.0 and HUD.BACKPACK_CARD_H >= 150.0, "Karten sind großzügiger als in Runde 1")
+		check(HUD.BACKPACK_CARD_W >= 108.0 and HUD.BACKPACK_CARD_W <= 124.0, "Karten sind kompakt (118 px breit)")
+		check(HUD.BACKPACK_CARD_H >= 112.0 and HUD.BACKPACK_CARD_H <= 130.0, "Karten sind kompakt (122 px hoch)")
 		var desc: Label = hud._card_nodes[type]["desc_label"]
-		check_eq(desc.get_theme_font_size("font_size"), 12, "%s: Beschreibung 12 px" % type)
+		check_eq(desc.get_theme_font_size("font_size"), 10, "%s: Beschreibung 10 px" % type)
 		var cost: Label = hud._card_nodes[type]["cost_label"]
-		check_eq(cost.get_theme_font_size("font_size"), 14, "%s: Kosten 14 px" % type)
+		check_eq(cost.get_theme_font_size("font_size"), 12, "%s: Kosten 12 px" % type)
 		var card_rect := card.get_global_rect()
 		for child in card.get_children():
 			if child is MarginContainer:
@@ -712,14 +732,16 @@ func test_hud_guidance_layout_cards_and_compact_idle_trupp_panel() -> void:
 	check(hud.get_help_text().contains("heftet ihn an"), "Hilfe erklärt das Anheften des Rucksacks")
 	check(hud.get_help_text().contains("Abbrechen"), "Hilfe nennt den Abbrechen-Knopf")
 	hud.set_help_visible(false)
-	# Turm auswählen: Upgrade und Verkaufen erscheinen; Abwählen blendet sie wieder aus.
+	# Turm auswählen: Skill Tree und Verkaufen erscheinen; Abwählen blendet sie wieder aus.
 	_game.economy.earn(300)
 	hud.get_card("clone_trooper").pressed.emit()
 	check(_game.place_tower_at(FREE_POINT, "clone_trooper"))
 	var tower := _game.towers_root.get_child(0) as Tower
 	_game.set_selected_tower(tower)
 	await _frames(2)
-	check(hud._tower_buttons_box.visible, "mit ausgewähltem Turm erscheinen Upgrade und Verkaufen")
+	check(hud._tower_buttons_box.visible, "mit ausgewähltem Turm erscheinen Skill Tree und Verkaufen")
+	check(hud.get_skill_button().visible and not hud.get_skill_button().disabled, "Skill-Tree-Schaltfläche ist zugänglich")
+	check(not has_text(hud._tower_buttons_box, "Upgrade"), "kein Upgrade-Knopf im Panel")
 	check(not hud._tower_idle_box.visible and hud._tower_active_box.visible, "mit ausgewähltem Turm ist die aktive Ansicht sichtbar")
 	_game.set_selected_tower(null)
 	await _frames(2)
@@ -774,7 +796,7 @@ func test_ui_components_draw_without_errors_and_use_new_design_styles() -> void:
 	var holder := Control.new()
 	holder.theme = UIStyle.build_theme()
 	root.add_child(holder)
-	for kind in ["backpack", "credits", "lives", "wave", "enemy", "towers", "sound", "sound_off", "reset_view", "pause", "help", "settings", "upgrade", "sell", "autostart", "speed", "check", "star", "close", "squad", "boss", "clock", "info", "chevron_right"]:
+	for kind in ["backpack", "credits", "lives", "wave", "enemy", "towers", "sound", "sound_off", "reset_view", "pause", "help", "settings", "skill", "sell", "autostart", "speed", "check", "star", "close", "squad", "boss", "clock", "info", "chevron_right"]:
 		var icon := UIIcon.new(kind, UIStyle.HOLO, 20.0)
 		holder.add_child(icon)
 		check_eq(icon.custom_minimum_size, Vector2(20.0, 20.0))
@@ -791,7 +813,7 @@ func test_ui_components_draw_without_errors_and_use_new_design_styles() -> void:
 	check(panel_box.chamfer_mask != 0)
 	check_not_null(UIStyle.holo_button_box("primary", true, false, false) as GlassStyleBox)
 	check_not_null(UIStyle.holo_button_box("wave", false, false, true) as GlassStyleBox)
-	check_not_null(UIStyle.holo_button_box("upgrade", false, true, false) as GlassStyleBox)
+	check_not_null(UIStyle.holo_button_box("skill", false, true, false) as GlassStyleBox)
 	check_not_null(UIStyle.holo_button_box("danger", true, false, false) as GlassStyleBox)
 	check_not_null(UIStyle.holo_button_box("ghost", true, false, true) as GlassStyleBox)
 	check_not_null(UIStyle.unit_card_box(UIStyle.HOLO, true, true, false) as GlassStyleBox)

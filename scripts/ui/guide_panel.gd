@@ -107,7 +107,7 @@ func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.sheet_box(), 0, 0, 0, 0))
+	_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_sheet_box(UIStyle.EMBER, 18.0), 0, 0, 0, 0))
 	center.add_child(_panel)
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 0)
@@ -115,35 +115,32 @@ func _build() -> void:
 
 	# Kopf
 	var head_margin := MarginContainer.new()
-	head_margin.add_theme_constant_override("margin_left", 24)
-	head_margin.add_theme_constant_override("margin_right", 18)
-	head_margin.add_theme_constant_override("margin_top", 16)
-	head_margin.add_theme_constant_override("margin_bottom", 14)
+	head_margin.add_theme_constant_override("margin_left", 20)
+	head_margin.add_theme_constant_override("margin_right", 14)
+	head_margin.add_theme_constant_override("margin_top", 12)
+	head_margin.add_theme_constant_override("margin_bottom", 10)
 	outer.add_child(head_margin)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 14)
+	head.add_theme_constant_override("separation", 11)
 	head_margin.add_child(head)
-	var badge := PanelContainer.new()
-	badge.custom_minimum_size = Vector2(40, 40)
-	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WAVE, 12.0))
-	var badge_glyph := UIStyle.label("?", 18, UIStyle.WAVE, 700)
-	badge_glyph.add_theme_font_override("font", UIStyle.icon_font(700))
-	badge_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	badge.add_child(badge_glyph)
-	head.add_child(badge)
+	var accent_bar := ColorRect.new()
+	accent_bar.color = UIStyle.EMBER
+	accent_bar.custom_minimum_size = Vector2(3, 30)
+	accent_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	accent_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(accent_bar)
 	var title_col := VBoxContainer.new()
-	title_col.add_theme_constant_override("separation", 1)
+	title_col.add_theme_constant_override("separation", -2)
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title_col)
-	title_col.add_child(UIStyle.eyebrow("Feldhandbuch · Echo Base", UIStyle.EYEBROW))
+	var guide_eyebrow := UIStyle.eyebrow("Feldhandbuch · Echo Base", UIStyle.HOLO_SOFT)
+	guide_eyebrow.add_theme_font_size_override("font_size", 9)
+	title_col.add_child(guide_eyebrow)
 	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 12)
+	title_row.add_theme_constant_override("separation", 10)
 	title_col.add_child(title_row)
-	title_row.add_child(UIStyle.label("Hilfe & Anleitung", 24, UIStyle.TEXT_BRIGHT, 700, true))
-	_context_label = UIStyle.label("", 12, UIStyle.MUTED)
+	title_row.add_child(UIStyle.label("Hilfe & Anleitung", 22, UIStyle.TEXT_BRIGHT, 700, true))
+	_context_label = UIStyle.label("", 11, UIStyle.MUTED)
 	_context_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(_context_label)
 	_close_icon = Button.new()
@@ -153,11 +150,11 @@ func _build() -> void:
 	_close_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_close_icon.focus_mode = Control.FOCUS_ALL
 	UIStyle.apply_button(_close_icon,
-		UIStyle.icon_button_box(16.0, false, false),
-		UIStyle.icon_button_box(16.0, true, false),
-		UIStyle.icon_button_box(16.0, true, true),
-		UIStyle.icon_button_box(16.0, false, false),
-		UIStyle.ICON_TEXT, 14, 600, false, Color.WHITE, Color.WHITE, null, 16.0)
+		UIStyle.command_button_box("ghost"),
+		UIStyle.command_button_box("ghost", true),
+		UIStyle.command_button_box("ghost", true),
+		UIStyle.command_button_box("ghost", false, true),
+		UIStyle.TEXT, 13, 600, false, UIStyle.TEXT_BRIGHT, UIStyle.TEXT_BRIGHT, null, 4.0)
 	_close_icon.add_theme_font_override("font", UIStyle.icon_font(600))
 	_close_icon.pressed.connect(_request_close)
 	head.add_child(_close_icon)
@@ -174,10 +171,10 @@ func _build() -> void:
 	outer.add_child(_scroll)
 	var content_margin := MarginContainer.new()
 	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_margin.add_theme_constant_override("margin_left", 24)
-	content_margin.add_theme_constant_override("margin_right", 24)
-	content_margin.add_theme_constant_override("margin_top", 16)
-	content_margin.add_theme_constant_override("margin_bottom", 18)
+	content_margin.add_theme_constant_override("margin_left", 20)
+	content_margin.add_theme_constant_override("margin_right", 20)
+	content_margin.add_theme_constant_override("margin_top", 12)
+	content_margin.add_theme_constant_override("margin_bottom", 14)
 	_scroll.add_child(content_margin)
 	_content = VBoxContainer.new()
 	_content.add_theme_constant_override("separation", 0)
@@ -188,28 +185,28 @@ func _build() -> void:
 
 	# Fuß
 	var foot_margin := MarginContainer.new()
-	foot_margin.add_theme_constant_override("margin_left", 24)
-	foot_margin.add_theme_constant_override("margin_right", 20)
-	foot_margin.add_theme_constant_override("margin_top", 11)
-	foot_margin.add_theme_constant_override("margin_bottom", 11)
+	foot_margin.add_theme_constant_override("margin_left", 20)
+	foot_margin.add_theme_constant_override("margin_right", 16)
+	foot_margin.add_theme_constant_override("margin_top", 8)
+	foot_margin.add_theme_constant_override("margin_bottom", 8)
 	outer.add_child(foot_margin)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 12)
 	foot_margin.add_child(foot)
-	var hint := UIStyle.label("Esc schließt das Handbuch", 11, UIStyle.FOOTER_TEXT)
+	var hint := UIStyle.label("Esc schließt das Handbuch", 10, UIStyle.FOOTER_TEXT)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	foot.add_child(hint)
 	_close_button = Button.new()
 	_close_button.text = "Schließen"
 	_close_button.focus_mode = Control.FOCUS_ALL
-	_close_button.custom_minimum_size = Vector2(120, 0)
+	_close_button.custom_minimum_size = Vector2(108, 30)
 	UIStyle.apply_button(_close_button,
-		UIStyle.padded(UIStyle.dialog_button_box("primary", false), 18, 9, 18, 9),
-		UIStyle.padded(UIStyle.dialog_button_box("primary", true), 18, 9, 18, 9),
-		UIStyle.padded(UIStyle.dialog_button_box("primary", true), 18, 9, 18, 9),
-		UIStyle.padded(UIStyle.dialog_button_box("primary", false), 18, 9, 18, 9),
-		Color.WHITE, 13, 600, false, null, null, null, 9.0)
+		UIStyle.padded(UIStyle.command_button_box("signal"), 16, 6, 16, 6),
+		UIStyle.padded(UIStyle.command_button_box("signal", true), 16, 6, 16, 6),
+		UIStyle.padded(UIStyle.command_button_box("signal", true), 16, 6, 16, 6),
+		UIStyle.padded(UIStyle.command_button_box("signal", false, true), 16, 6, 16, 6),
+		UIStyle.SIGNAL_INK, 12, 700, false, null, null, null, 4.0)
 	UIStyle.attach_motion(_close_button, 1.02, 0.98)
 	_close_button.pressed.connect(_request_close)
 	foot.add_child(_close_button)
@@ -295,7 +292,7 @@ func _fill_content(keys: Dictionary) -> void:
 		key_grid.add_child(cell)
 	controls.add_child(key_grid)
 	controls.add_child(_paragraph("Kamera: Linke Maustaste ziehen dreht und kippt die Ansicht. Rechte Maustaste oder Shift + Ziehen verschiebt sie. Das Mausrad zoomt. Doppelklick oder 0 setzt den Blick zurück.", 12, UIStyle.HINT, 10, 2))
-	controls.add_child(_paragraph("Esc hebt zuerst die Bauauswahl auf, schließt dann die Hilfe und öffnet sonst die Einstellungen. Die Tasten lassen sich in den Einstellungen frei neu belegen.", 12, UIStyle.HINT, 0, 12))
+	controls.add_child(_paragraph("Esc hebt zuerst die Bauauswahl auf, schließt dann die Hilfe und öffnet sonst das Pausenmenü (Weiter, Einstellungen, Hilfe, Neustart, Zum Hauptmenü, Spiel verlassen). P öffnet die Einstellungen direkt. Die Tasten lassen sich in den Einstellungen frei neu belegen.", 12, UIStyle.HINT, 0, 12))
 	_content.add_child(controls)
 
 	# Tipps
@@ -325,7 +322,7 @@ func _tower_row(type: String) -> Control:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	col.add_child(head)
-	head.add_child(UIStyle.label(str(def["name"]), 14, UIStyle.TEXT, 700))
+	head.add_child(UIStyle.label(str(def["name"]), 13, UIStyle.TEXT, 700))
 	var cost_chip := PanelContainer.new()
 	cost_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -355,7 +352,7 @@ func _enemy_row(enemy_name: String, tag: String, desc: String, stats: String, co
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	col.add_child(head)
-	head.add_child(UIStyle.label(enemy_name, 14, UIStyle.TEXT, 700))
+	head.add_child(UIStyle.label(enemy_name, 13, UIStyle.TEXT, 700))
 	var tag_color := UIStyle.WARNING if tag.begins_with("Boss") else UIStyle.CHIP_NEUTRAL_BORDER
 	var chip := PanelContainer.new()
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -374,31 +371,27 @@ func _fmt(value: float) -> String:
 	return ("%.1f" % value).replace(".", ",")
 
 
-func _section(title: String, glyph: String, color: Color) -> VBoxContainer:
+func _section(title: String, _glyph: String, color: Color) -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 2)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	var icon := PanelContainer.new()
-	icon.custom_minimum_size = Vector2(22, 22)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(color, 7.0))
-	var glyph_label := UIStyle.label(glyph, 11, color, 700)
-	glyph_label.add_theme_font_override("font", UIStyle.icon_font(700))
-	glyph_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	glyph_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	icon.add_child(glyph_label)
-	head.add_child(icon)
-	var title_label := UIStyle.label(title.to_upper(), 13, UIStyle.TEXT_BRIGHT, 700, true, false, 1.4)
+	head.add_theme_constant_override("separation", 7)
+	var tick := ColorRect.new()
+	tick.color = color
+	tick.custom_minimum_size = Vector2(3, 11)
+	tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(tick)
+	var title_label := UIStyle.label(title.to_upper(), 11, UIStyle.ACCENT, 700, true, false, 1.4)
 	title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(title_label)
 	box.add_child(head)
-	box.add_child(_margin(_divider(UIStyle.ROW_DIVIDER), 0, 4, 0, 6))
+	box.add_child(_margin(_divider(UIStyle.ROW_DIVIDER), 0, 3, 0, 5))
 	return box
 
 
 func _paragraph(text: String, size: int, color: Color, top: int, bottom: int) -> Control:
-	var label := UIStyle.label(text, size, color)
+	var label := UIStyle.label(text, clampi(size - 1, 10, 13), color)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_constant_override("line_spacing", 3)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -408,10 +401,10 @@ func _paragraph(text: String, size: int, color: Color, top: int, bottom: int) ->
 func _bullet(text: String) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	var dot := UIStyle.label("▸", 12, UIStyle.SUCCESS_BRIGHT, 700)
+	var dot := UIStyle.label("▸", 11, UIStyle.EMBER, 700)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(dot)
-	var label := UIStyle.label(text, 12, UIStyle.TEXT_SOFT)
+	var label := UIStyle.label(text, 11, UIStyle.TEXT_SOFT)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.add_theme_constant_override("line_spacing", 2)

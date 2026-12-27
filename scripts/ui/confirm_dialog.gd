@@ -35,9 +35,9 @@ func _ready() -> void:
 	_root.add_child(center)
 
 	var box := PanelContainer.new()
-	box.custom_minimum_size = Vector2(450, 0)
+	box.custom_minimum_size = Vector2(408, 0)
 	box.mouse_filter = Control.MOUSE_FILTER_STOP
-	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.confirm_box(), 22, 20, 22, 18))
+	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.holo_sheet_box(UIStyle.EMBER, 14.0), 18, 14, 18, 12))
 	center.add_child(box)
 
 	var col := VBoxContainer.new()
@@ -48,26 +48,23 @@ func _ready() -> void:
 	head.add_theme_constant_override("separation", 9)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	var badge := PanelContainer.new()
-	badge.custom_minimum_size = Vector2(26, 26)
-	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WARNING, 13.0))
-	var glyph := UIStyle.label("!", 14, UIStyle.WARNING, 700)
-	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	badge.add_child(glyph)
-	head.add_child(badge)
-	var eyebrow := UIStyle.eyebrow("Bestätigung", UIStyle.WARNING)
+	var warn_bar := ColorRect.new()
+	warn_bar.color = UIStyle.EMBER
+	warn_bar.custom_minimum_size = Vector2(3, 16)
+	warn_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	warn_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(warn_bar)
+	var eyebrow := UIStyle.eyebrow("Bestätigung", UIStyle.EMBER)
+	eyebrow.add_theme_font_size_override("font_size", 10)
 	eyebrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(eyebrow)
 
-	_title_label = UIStyle.label("Zum Hauptmenü zurückkehren?", 20, UIStyle.TEXT_BRIGHT, 600)
+	_title_label = UIStyle.label("Zum Hauptmenü zurückkehren?", 18, UIStyle.TEXT_BRIGHT, 600)
 	col.add_child(_title_label)
 
-	_text_label = UIStyle.label("", 13, UIStyle.TEXT_SOFT)
+	_text_label = UIStyle.label("", 12, UIStyle.TEXT_SOFT)
 	_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text_label.add_theme_constant_override("line_spacing", 3)
+	_text_label.add_theme_constant_override("line_spacing", 2)
 	col.add_child(_text_label)
 
 	var gap := Control.new()
@@ -80,11 +77,11 @@ func _ready() -> void:
 	actions.add_theme_constant_override("separation", 8)
 	col.add_child(actions)
 
-	_cancel_button = _make_button("Hier bleiben", "default", UIStyle.TEXT)
+	_cancel_button = _make_button("Hier bleiben", "ghost", UIStyle.TEXT)
 	_cancel_button.pressed.connect(_on_cancel_pressed)
 	actions.add_child(_cancel_button)
 
-	_ok_button = _make_button("Zum Hauptmenü", "primary", Color.WHITE)
+	_ok_button = _make_button("Zum Hauptmenü", "signal", UIStyle.SIGNAL_INK)
 	_ok_button.pressed.connect(_on_ok_pressed)
 	actions.add_child(_ok_button)
 
@@ -152,12 +149,13 @@ func _on_cancel_pressed() -> void:
 func _make_button(text: String, kind: String, color: Color) -> Button:
 	var button := Button.new()
 	button.text = text
+	button.custom_minimum_size = Vector2(0, 34)
 	button.focus_mode = Control.FOCUS_ALL
 	UIStyle.apply_button(button,
-		UIStyle.padded(UIStyle.dialog_button_box(kind, false), 16, 9, 16, 9),
-		UIStyle.padded(UIStyle.dialog_button_box(kind, true), 16, 9, 16, 9),
-		UIStyle.padded(UIStyle.dialog_button_box(kind, true), 16, 9, 16, 9),
-		UIStyle.padded(UIStyle.dialog_button_box(kind, false), 16, 9, 16, 9),
-		color, 13, 600, false, null, null, null, 9.0)
+		UIStyle.padded(UIStyle.command_button_box(kind), 15, 6, 15, 6),
+		UIStyle.padded(UIStyle.command_button_box(kind, true), 15, 6, 15, 6),
+		UIStyle.padded(UIStyle.command_button_box(kind, true), 15, 6, 15, 6),
+		UIStyle.padded(UIStyle.command_button_box(kind, false, true), 15, 6, 15, 6),
+		color, 12, 700 if kind == "signal" else 600, false, null, null, null, 4.0)
 	UIStyle.attach_motion(button, 1.03, 0.97)
 	return button

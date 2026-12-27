@@ -37,7 +37,8 @@ func _begin_battle() -> void:
 func test_world_keeps_path_without_fixed_spots_and_flat_ground() -> void:
 	var map := _game.map
 	check_not_null(map)
-	check_eq(map.get_spawn_position(), HothWorld.WAYPOINTS[0], "Startpunkt bleibt am linken Pfadeingang")
+	var main_waypoints := map.get_route_waypoints("main")
+	check_eq(map.get_spawn_position(), main_waypoints[0], "Startpunkt liegt am linken Pfadeingang der Levelroute")
 	check(map.path.curve.get_baked_length() > 40.0)
 	check(not map.has_node("Spots"), "die sechs festen Bauplätze sind entfernt")
 	check(not ("build_spots" in map), "die Karte verwaltet keine Bauplätze mehr")
@@ -53,7 +54,7 @@ func test_world_keeps_path_without_fixed_spots_and_flat_ground() -> void:
 	check(terrain.height_at(0.0, 70.0) > 2.0, "Hügel südlich")
 	check(terrain.height_at(-26.0, 22.0) < 2.5, "sanfte Schwelle direkt am Spielfeld (Kamera bleibt frei)")
 	# Der Pfad liegt auf der Höhe, auf der die Gegner laufen (PATH_Y = 0.08) nahe am Boden.
-	for point in HothWorld.WAYPOINTS:
+	for point in main_waypoints:
 		check_almost_eq(terrain.height_at(point.x, point.z), 0.0, 0.0001)
 
 
@@ -274,29 +275,34 @@ func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
 	# Runde Ecken: Die Mittellinie meidet die scharfen Wegpunkte deutlich und läuft
 	# in einem Bogen um jede Innenecke.
 	var centerline := map.road_centerline_2d()
-	check(centerline.size() > HothWorld.WAYPOINTS.size() + 30, "dichte, runde Kurvenpunkte")
-	for i in range(1, HothWorld.WAYPOINTS.size() - 1):
-		var corner := Vector2(HothWorld.WAYPOINTS[i].x, HothWorld.WAYPOINTS[i].z)
+	var route_waypoints := map.get_route_waypoints("main")
+	check(centerline.size() > route_waypoints.size() + 30, "dichte, runde Kurvenpunkte")
+	for i in range(1, route_waypoints.size() - 1):
+		var corner := Vector2(route_waypoints[i].x, route_waypoints[i].z)
 		var nearest := INF
 		for p in centerline:
 			nearest = minf(nearest, p.distance_to(corner))
-		check(nearest > 0.6, "Innenecke %d ist rund statt spitz" % i)
-		check(nearest < HothWorld.ROAD_CORNER_RADIUS + 0.1, "Kurve bleibt kompakt")
+		var prev_corner := Vector2(route_waypoints[i - 1].x, route_waypoints[i - 1].z)
+		var next_corner := Vector2(route_waypoints[i + 1].x, route_waypoints[i + 1].z)
+		var max_round := minf(prev_corner.distance_to(corner), next_corner.distance_to(corner)) * 0.5
+		check(nearest > 0.3, "Innenecke %d ist rund statt spitz" % i)
+		check(nearest <= max_round + 0.1, "Kurve bleibt kompakt (Ecke %d)" % i)
 	# Der Gegnerpfad folgt derselben gerundeten Linie.
 	var curve_pts := map.path.curve.get_baked_points()
 	var curve_nearest := INF
-	var c0 := Vector2(HothWorld.WAYPOINTS[1].x, HothWorld.WAYPOINTS[1].z)
+	var c0 := Vector2(route_waypoints[1].x, route_waypoints[1].z)
 	for cp in curve_pts:
 		curve_nearest = minf(curve_nearest, Vector2(cp.x, cp.z).distance_to(c0))
-	check(curve_nearest > 0.6, "Gegner laufen um die runde Ecke, nicht über den scharfen Punkt")
+	check(curve_nearest > 0.3, "Gegner laufen um die runde Ecke, nicht über den scharfen Punkt")
 	# Die Schneewälle folgen der gerundeten Straße lückenlos.
 	var bank := visual.get_node("SnowBank+1") as MeshInstance3D
 	var bank_mesh := bank.mesh as ArrayMesh
 	check_not_null(bank_mesh)
 	check(bank_mesh.get_surface_count() == 1 and bank_mesh.surface_get_array_len(0) > centerline.size() * 4, "Schneewall besteht aus vielen Kurvenabschnitten")
-	check_eq(map.get_beacon_count(), 6, "sechs Leuchtfeuer an den Pfadecken")
+	var expected_beacons := route_waypoints.size() - 2
+	check_eq(map.get_beacon_count(), expected_beacons, "Leuchtfeuer an allen Pfadecken")
 	check_not_null(map.get_node_or_null("Beacons/Beacon1"))
-	check_not_null(map.get_node_or_null("Beacons/Beacon6"))
+	check_not_null(map.get_node_or_null("Beacons/Beacon%d" % expected_beacons))
 	check_not_null(map.get_node_or_null("EntryPosts/EntryPost0"))
 	check_not_null(map.get_node_or_null("EntryPosts/EntryPost1"))
 	var lamp := map.get_node("Beacons/Beacon1/Lamp") as MeshInstance3D

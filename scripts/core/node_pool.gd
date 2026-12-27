@@ -29,13 +29,25 @@ func acquire() -> Node:
 	return node
 
 
+## Holt einen Knoten und hängt ihn an ein beliebiges Eltern-Node (z. B. die Path3D
+## der zugewiesenen Angriffsroute). Der Pool bleibt derselbe.
+func acquire_in(parent: Node) -> Node:
+	var node := acquire()
+	if parent != null and node.get_parent() != parent:
+		if node.get_parent() != null:
+			node.get_parent().remove_child(node)
+		parent.add_child(node)
+	return node
+
+
 func release(node: Node) -> void:
 	var index := _active.find(node)
 	if index == -1:
 		return
 	_active.remove_at(index)
-	if node.get_parent() == _parent:
-		_parent.remove_child(node)
+	var current_parent := node.get_parent()
+	if current_parent != null:
+		current_parent.remove_child(node)
 	_available.append(node)
 
 

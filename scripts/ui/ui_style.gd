@@ -213,6 +213,20 @@ const HUD_TEXT_DARK := Color("#04121c")
 const HOLO_BAR_BG := Color(0.07, 0.12, 0.18, 0.95)
 const BACKPACK_LOCK_TEXT := Color("#ffd98a")
 
+# --- Runde 3: "Frostline Command" (kompaktes Feldterminal) ---------------------
+## Kalte, fast schwarze Platten, haarfeine Frostlinien, Ember-Gelb als einziger warmer
+## Signalfarbton, abgeschrägte Ecken und dezente Scanlinien. Ersetzt die großen,
+## rundlichen Glas-Docks der früheren HUD-Runde.
+const EMBER := Color("#f5d142")
+const ICE := Color("#8fd8ff")
+const MOSS := Color("#7fe3a1")
+const FROST_LINE := Color(0.62, 0.82, 1.0, 0.24)
+const PLATE_TOP := Color(0.050, 0.082, 0.130, 0.965)
+const PLATE_BOTTOM := Color(0.020, 0.036, 0.062, 0.975)
+const PLATE_SOLID_TOP := Color(0.050, 0.082, 0.130, 0.990)
+const PLATE_SOLID_BOTTOM := Color(0.012, 0.024, 0.042, 0.992)
+const SIGNAL_INK := Color("#1a1608")
+
 static var _body_fonts: Dictionary = {}
 static var _display_fonts: Dictionary = {}
 static var _icon_fonts: Dictionary = {}
@@ -626,8 +640,22 @@ static func badge_box() -> GlassStyleBox:
 
 ## Pause-Badge oben mittig.
 static func pause_badge_box() -> GlassStyleBox:
-	var box := make_box(PAUSE_BADGE_BG, PAUSE_BADGE_BG, PAUSE_BADGE_BORDER, 16.0)
-	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	var bg := Color(10.0 / 255.0, 16.0 / 255.0, 24.0 / 255.0, 0.88)
+	var border := Color(EMBER.r, EMBER.g, EMBER.b, 0.62)
+	var box := make_box(bg, bg, border, 0.0, 1.0)
+	box.chamfer = 5.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.03)
+	return box
+
+
+## Phasen-Badge oben mittig (dunkler Hintergrund für Lesbarkeit über hellem Schnee).
+static func phase_badge_box() -> GlassStyleBox:
+	var bg := Color(10.0 / 255.0, 16.0 / 255.0, 24.0 / 255.0, 0.86)
+	var box := make_box(bg, bg, Color(HOLO.r, HOLO.g, HOLO.b, 0.42), 5.0, 1.0)
+	box.chamfer = 5.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.03)
 	return box
 
 
@@ -722,87 +750,95 @@ static func boss_box() -> GlassStyleBox:
 
 ## Hauptpanel des neuen HUDs: dunkles Glas, feine Leuchtränder, abgeschrägte Ecken.
 ## Standardmaske 1|4 = oben links und unten rechts abgeschrägt.
-static func hud_panel_box(accent: Color = HOLO, cut: float = 12.0, mask: int = 5) -> GlassStyleBox:
-	var box := make_box(HUD_TOP, HUD_BOTTOM, HUD_BORDER, 3.0, 1.15)
+static func hud_panel_box(accent: Color = HOLO, cut: float = 10.0, mask: int = 5) -> GlassStyleBox:
+	var box := make_box(PLATE_TOP, PLATE_BOTTOM, Color(0.62, 0.82, 1.0, 0.24), 0.0, 1.1)
 	box.chamfer = cut
 	box.chamfer_mask = mask
-	box.shadow_color = HUD_SHADOW
-	box.shadow_size = 18.0
-	box.shadow_offset = Vector2(0.0, 8.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.055)
+	box.shadow_color = Color(0.0, 0.015, 0.03, 0.42)
+	box.shadow_size = 8.0
+	box.shadow_offset = Vector2(0.0, 3.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.035)
+	box.scanline_alpha = 0.022
+	box.scanline_gap = 6.0
 	if accent.a > 0.0:
-		box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.90)
+		box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.92)
 		box.accent_top_width = 2.0
 	return box
 
 
 ## Eingelassene Kachel für Kennzahlen, Werte und kleine Statusflächen.
 static func hud_inset_box(accent: Color = Color(0.0, 0.0, 0.0, 0.0), active: bool = false) -> GlassStyleBox:
-	var top := HUD_INSET_BG
-	var bottom := HUD_INSET_BG
-	var border := HUD_INSET_BORDER
+	var top := Color(1.0, 1.0, 1.0, 0.032)
+	var bottom := top
+	var border := Color(0.62, 0.84, 1.0, 0.09)
 	if active:
-		top = Color(accent.r, accent.g, accent.b, 0.16)
-		bottom = Color(accent.r, accent.g, accent.b, 0.09)
-		border = Color(accent.r, accent.g, accent.b, 0.55)
+		top = Color(accent.r, accent.g, accent.b, 0.15)
+		bottom = Color(accent.r, accent.g, accent.b, 0.07)
+		border = Color(accent.r, accent.g, accent.b, 0.46)
 	elif accent.a > 0.0:
-		border = Color(accent.r, accent.g, accent.b, 0.16)
-	var box := make_box(top, bottom, border, 2.0, 1.0)
-	box.chamfer = 5.0
+		border = Color(accent.r, accent.g, accent.b, 0.13)
+	var box := make_box(top, bottom, border, 0.0, 1.0)
+	box.chamfer = 4.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.035)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
 	box.shadow_size = 0.0
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	if accent.a > 0.0:
-		box.accent_left_color = Color(accent.r, accent.g, accent.b, 0.90 if active else 0.62)
+		box.accent_left_color = Color(accent.r, accent.g, accent.b, 0.88 if active else 0.55)
 		box.accent_left_width = 2.0
 	return box
 
 
 ## Aktions- und Segmentknöpfe des neuen HUDs: "primary", "wave", "upgrade", "danger", "ghost", "neutral".
 static func holo_button_box(kind: String = "neutral", hover: bool = false, disabled: bool = false, active: bool = false) -> GlassStyleBox:
-	var top := Color(0.075, 0.13, 0.195, 0.88)
-	var bottom := Color(0.040, 0.075, 0.120, 0.90)
-	var border := Color(HOLO.r, HOLO.g, HOLO.b, 0.34)
+	var top := Color(0.075, 0.115, 0.16, 0.90)
+	var bottom := Color(0.040, 0.066, 0.098, 0.92)
+	var border := Color(0.70, 0.84, 1.0, 0.22)
 	match kind:
 		"primary":
-			top = Color("#1d93cf") if not hover else Color("#2fb0ee")
-			bottom = Color("#0f5784") if not hover else Color("#176a9d")
-			border = Color("#8ae4ff") if not hover else Color("#d0f5ff")
+			top = Color("#1a7198") if not hover else Color("#2492c2")
+			bottom = Color("#0e4868") if not hover else Color("#146082")
+			border = Color("#8fe0ff") if not hover else Color("#d4f4ff")
 		"wave":
-			top = Color("#1d8a73") if not hover else Color("#2aad90")
-			bottom = Color("#114b45") if not hover else Color("#17645a")
-			border = Color("#7ff0c2") if not hover else Color("#c8ffe9")
+			top = Color("#1f7a67") if not hover else Color("#28a085")
+			bottom = Color("#114a42") if not hover else Color("#176459")
+			border = Color("#84ecd0") if not hover else Color("#d0fff0")
 		"upgrade":
-			top = Color("#1f5f8c") if not hover else Color("#2b7eb5")
-			bottom = Color("#123b59") if not hover else Color("#1a5078")
+			top = Color("#1c567e") if not hover else Color("#2874a6")
+			bottom = Color("#10344f") if not hover else Color("#184a6d")
 			border = Color("#6fcdf5") if not hover else Color("#bdefff")
+		"skill":
+			top = Color("#8a5f14") if not hover else Color("#b07a1c")
+			bottom = Color("#4d340a") if not hover else Color("#6b4a10")
+			border = Color("#ffd86b") if not hover else Color("#fff0b8")
 		"danger":
-			top = Color("#7c2e38") if not hover else Color("#9b3c47")
-			bottom = Color("#481a21") if not hover else Color("#64262f")
+			top = Color("#762b34") if not hover else Color("#963943")
+			bottom = Color("#42171d") if not hover else Color("#5c2229")
 			border = Color("#ff9aa4") if not hover else Color("#ffd0d5")
 		"ghost":
-			top = Color(1.0, 1.0, 1.0, 0.035) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.10)
-			bottom = Color(0.0, 0.0, 0.0, 0.10) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.06)
-			border = Color(0.70, 0.84, 1.0, 0.16) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.55)
+			top = Color(1.0, 1.0, 1.0, 0.028) if not hover else Color(ICE.r, ICE.g, ICE.b, 0.12)
+			bottom = Color(0.0, 0.0, 0.0, 0.08) if not hover else Color(HOLO.r, HOLO.g, HOLO.b, 0.06)
+			border = Color(0.70, 0.84, 1.0, 0.14) if not hover else Color(ICE.r, ICE.g, ICE.b, 0.58)
 	if active:
-		border = HOLO_BRIGHT
-		top = Color(HOLO.r, HOLO.g, HOLO.b, 0.25)
-		bottom = Color(HOLO.r, HOLO.g, HOLO.b, 0.12)
+		border = ICE
+		top = Color(ICE.r, ICE.g, ICE.b, 0.20)
+		bottom = Color(ICE.r, ICE.g, ICE.b, 0.09)
 	if disabled:
-		top = Color(top.r, top.g, top.b, 0.42)
-		bottom = Color(bottom.r, bottom.g, bottom.b, 0.42)
-		border = Color(border.r, border.g, border.b, 0.22)
-	var box := make_box(top, bottom, border, 2.0, 1.2)
-	box.chamfer = 8.0
+		top = Color(top.r, top.g, top.b, 0.34)
+		bottom = Color(bottom.r, bottom.g, bottom.b, 0.34)
+		border = Color(border.r, border.g, border.b, 0.16)
+	var box := make_box(top, bottom, border, 0.0, 1.1)
+	box.chamfer = 6.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.09 if kind == "primary" or kind == "wave" else 0.045)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05 if kind == "primary" or kind == "wave" else 0.025)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	if kind == "primary" and not disabled:
-		box.accent_left_color = HOLO_BRIGHT
-		box.accent_left_width = 3.0
+		box.accent_left_color = ICE
+		box.accent_left_width = 2.0
 	if kind == "wave" and not disabled:
 		box.accent_left_color = MINT
-		box.accent_left_width = 3.0
+		box.accent_left_width = 2.0
 	return box
 
 
@@ -819,10 +855,10 @@ static func holo_segment_box(active: bool = false, hover: bool = false) -> Glass
 		top = Color(0.10, 0.19, 0.28, 0.92)
 		bottom = top
 		border = Color(HOLO.r, HOLO.g, HOLO.b, 0.55)
-	var box := make_box(top, bottom, border, 2.0, 1.1)
-	box.chamfer = 5.0
+	var box := make_box(top, bottom, border, 0.0, 1.0)
+	box.chamfer = 4.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.05)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.03)
 	box.shadow_size = 0.0
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	return box
@@ -841,10 +877,10 @@ static func autostart_button_box(on: bool = false, hover: bool = false) -> Glass
 		top = top.lightened(0.08)
 		bottom = bottom.lightened(0.06)
 		border = HOLO if not on else Color("#8be28b")
-	var box := make_box(top, bottom, border, 2.0, 1.1)
-	box.chamfer = 6.0
+	var box := make_box(top, bottom, border, 0.0, 1.0)
+	box.chamfer = 4.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.04)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.025)
 	box.shadow_size = 0.0
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	return box
@@ -852,88 +888,81 @@ static func autostart_button_box(on: bool = false, hover: bool = false) -> Glass
 
 ## Geschlossener Rucksack-Tab und geöffneter Zustand.
 static func backpack_tab_box(open: bool = false, hover: bool = false) -> GlassStyleBox:
-	var top := Color(0.065, 0.135, 0.20, 0.94) if not open else Color(0.09, 0.24, 0.34, 0.97)
-	var bottom := Color(0.025, 0.065, 0.11, 0.96) if not open else Color(0.04, 0.13, 0.20, 0.97)
-	var border := Color(HOLO.r, HOLO.g, HOLO.b, 0.48)
-	if open or hover:
-		border = Color(HOLO.r, HOLO.g, HOLO.b, 0.85)
-	var box := make_box(top, bottom, border, 2.0, 1.3)
-	box.chamfer = 10.0
+	var top := Color(0.060, 0.095, 0.140, 0.970) if not open else Color(0.115, 0.105, 0.065, 0.975)
+	var bottom := Color(0.026, 0.046, 0.074, 0.975) if not open else Color(0.060, 0.060, 0.040, 0.980)
+	var border := Color(0.62, 0.82, 1.0, 0.42) if not open else Color(EMBER.r, EMBER.g, EMBER.b, 0.85)
+	if hover:
+		border = Color(ICE.r, ICE.g, ICE.b, 0.82) if not open else Color("#ffe98f")
+	var box := make_box(top, bottom, border, 0.0, 1.25)
+	box.chamfer = 8.0
 	box.chamfer_mask = 5
-	box.shadow_color = HUD_SHADOW
-	box.shadow_size = 12.0
-	box.shadow_offset = Vector2(0.0, 5.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.07)
-	box.accent_top_color = AMBER
+	box.shadow_color = Color(0.0, 0.015, 0.03, 0.45)
+	box.shadow_size = 6.0
+	box.shadow_offset = Vector2(0.0, 3.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.04)
+	box.accent_top_color = EMBER if open else Color(0.62, 0.82, 1.0, 0.65)
 	box.accent_top_width = 2.0
-	if open or hover:
-		box.glow_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.20)
-		box.glow_size = 8.0
 	return box
 
 
 ## Ausgefahrenes Rucksack-Panel.
 static func backpack_drawer_box(active: bool = false) -> GlassStyleBox:
-	var box := hud_panel_box(HOLO, 14.0, 5)
-	box.border_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.62 if active else 0.44)
-	box.border_width = 1.35
-	box.shadow_size = 22.0
-	box.shadow_offset = Vector2(0.0, 10.0)
+	var box := hud_panel_box(EMBER if active else HOLO, 12.0, 5)
+	box.border_color = Color(0.62, 0.82, 1.0, 0.48 if active else 0.34)
+	box.border_width = 1.2
+	box.shadow_size = 12.0
+	box.shadow_offset = Vector2(0.0, 5.0)
 	if active:
-		box.accent_left_color = AMBER
-		box.accent_left_width = 3.0
-		box.glow_color = Color(HOLO.r, HOLO.g, HOLO.b, 0.12)
-		box.glow_size = 10.0
+		box.accent_top_color = EMBER
+		box.accent_top_width = 2.0
 	return box
 
 
-## Einheitenkarte im Rucksack: normal, Hover, ausgewählt (gelber Rand) oder zu teuer.
+## Einheitenkarte im Rucksack: flaches Datenblatt mit linker Typkante.
+## Normal, Hover, ausgewählt (Ember-Rand) oder zu teuer.
 static func unit_card_box(accent: Color, hover: bool = false, selected: bool = false, insufficient: bool = false) -> GlassStyleBox:
 	var top := HUD_CARD_TOP
 	var bottom := HUD_CARD_BOTTOM
-	var border := Color(accent.r, accent.g, accent.b, 0.44)
-	var box := make_box(top, bottom, border, 3.0, 1.15)
-	box.chamfer = 8.0
+	var border := Color(accent.r, accent.g, accent.b, 0.38)
+	var box := make_box(top, bottom, border, 0.0, 1.1)
+	box.chamfer = 6.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.055)
-	box.shadow_color = Color(0.0, 0.01, 0.03, 0.30)
-	box.shadow_size = 6.0
-	box.shadow_offset = Vector2(0.0, 3.0)
-	box.accent_top_color = Color(accent.r, accent.g, accent.b, 0.90)
-	box.accent_top_width = 2.0
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.035)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.28)
+	box.shadow_size = 4.0
+	box.shadow_offset = Vector2(0.0, 2.0)
+	box.accent_left_color = Color(accent.r, accent.g, accent.b, 0.90)
+	box.accent_left_width = 3.0
 	if insufficient:
-		box.fill_top = Color(top.r * 0.72, top.g * 0.72, top.b * 0.74, 0.96)
-		box.fill_bottom = Color(bottom.r * 0.72, bottom.g * 0.72, bottom.b * 0.74, 0.97)
-		box.border_color = Color(0.84, 0.64, 0.34, 0.34)
-		box.accent_top_color = Color(AMBER.r, AMBER.g, AMBER.b, 0.36)
+		box.fill_top = Color(top.r * 0.66, top.g * 0.66, top.b * 0.70, 0.96)
+		box.fill_bottom = Color(bottom.r * 0.66, bottom.g * 0.66, bottom.b * 0.70, 0.97)
+		box.border_color = Color(0.84, 0.64, 0.34, 0.28)
+		box.accent_left_color = Color(AMBER.r, AMBER.g, AMBER.b, 0.38)
 	elif hover:
-		box.fill_top = top.lightened(0.08)
-		box.fill_bottom = bottom.lightened(0.06)
-		box.border_color = Color(HOLO_BRIGHT.r, HOLO_BRIGHT.g, HOLO_BRIGHT.b, 0.88)
-		box.shadow_size = 10.0
-		box.shadow_color = Color(accent.r, accent.g, accent.b, 0.26)
+		box.fill_top = top.lightened(0.07)
+		box.fill_bottom = bottom.lightened(0.05)
+		box.border_color = Color(ICE.r, ICE.g, ICE.b, 0.82)
+		box.shadow_size = 7.0
 	if selected:
-		box.fill_top = Color(0.105, 0.155, 0.205, 0.98)
-		box.fill_bottom = Color(0.055, 0.09, 0.13, 0.99)
-		box.border_color = ACCENT
-		box.border_width = 1.8
-		box.accent_top_color = ACCENT
-		box.accent_top_width = 3.0
-		box.glow_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.28)
-		box.glow_size = 9.0
-		box.shadow_size = 10.0
-		box.shadow_color = Color(0.0, 0.02, 0.05, 0.42)
+		box.fill_top = Color(0.115, 0.130, 0.125, 0.985)
+		box.fill_bottom = Color(0.055, 0.068, 0.072, 0.990)
+		box.border_color = EMBER
+		box.border_width = 1.6
+		box.accent_left_color = EMBER
+		box.accent_left_width = 4.0
+		box.shadow_size = 8.0
+		box.shadow_color = Color(0.0, 0.01, 0.03, 0.45)
 	return box
 
 
 ## Kennzahlen-Kachel auf dem Sieg-/Niederlagebildschirm.
 static func end_stat_box(accent: Color) -> GlassStyleBox:
-	var top := Color(accent.r, accent.g, accent.b, 0.12)
-	var bottom := Color(accent.r, accent.g, accent.b, 0.05)
-	var box := make_box(top, bottom, Color(accent.r, accent.g, accent.b, 0.30), 2.0, 1.0)
-	box.chamfer = 7.0
+	var top := Color(accent.r, accent.g, accent.b, 0.10)
+	var bottom := Color(accent.r, accent.g, accent.b, 0.035)
+	var box := make_box(top, bottom, Color(accent.r, accent.g, accent.b, 0.24), 0.0, 1.0)
+	box.chamfer = 5.0
 	box.chamfer_mask = 5
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.04)
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
 	box.shadow_size = 0.0
 	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
 	box.accent_left_color = Color(accent.r, accent.g, accent.b, 0.85)
@@ -941,33 +970,187 @@ static func end_stat_box(accent: Color) -> GlassStyleBox:
 	return box
 
 
-## Pausenmenü und Endbildschirm: abgeschrägte dunkle Glasfläche mit kräftigem Schatten.
-static func holo_sheet_box(accent: Color = HOLO, cut: float = 20.0) -> GlassStyleBox:
-	var box := make_box(Color(0.045, 0.088, 0.14, 0.985), Color(0.015, 0.034, 0.06, 0.99), Color(accent.r, accent.g, accent.b, 0.52), 3.0, 1.4)
+## Pausenmenü, Guide, Bestätigung und Endbildschirm: dunkle Frostline-Platte
+## mit Ember-Kante, Scanlinien und abgeschrägten Ecken.
+static func holo_sheet_box(accent: Color = HOLO, cut: float = 18.0) -> GlassStyleBox:
+	var box := make_box(PLATE_SOLID_TOP, PLATE_SOLID_BOTTOM, Color(accent.r, accent.g, accent.b, 0.46), 0.0, 1.3)
 	box.chamfer = cut
 	box.chamfer_mask = 5
-	box.shadow_color = Color(0.0, 0.0, 0.0, 0.66)
-	box.shadow_size = 36.0
-	box.shadow_offset = Vector2(0.0, 18.0)
-	box.highlight_color = Color(1.0, 1.0, 1.0, 0.07)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	box.shadow_size = 26.0
+	box.shadow_offset = Vector2(0.0, 12.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.045)
 	box.accent_top_color = accent
-	box.accent_top_width = 3.0
-	box.glow_color = Color(accent.r, accent.g, accent.b, 0.10)
-	box.glow_size = 16.0
+	box.accent_top_width = 2.0
+	box.scanline_alpha = 0.028
+	box.scanline_gap = 6.0
 	return box
 
 
-## Boss-Leiste im neuen HUD: schmale, abgeschrägte Konsole mit Warnfarbe.
+## Boss-Leiste im neuen HUD: schmale dunkle Konsole mit Warnkante.
 static func holo_boss_box() -> GlassStyleBox:
-	var box := make_box(Color(0.07, 0.055, 0.065, 0.94), Color(0.035, 0.028, 0.038, 0.95), Color(1.0, 0.62, 0.35, 0.55), 3.0, 1.3)
-	box.chamfer = 12.0
+	var box := make_box(Color(0.075, 0.055, 0.062, 0.955), Color(0.035, 0.026, 0.034, 0.965), Color(1.0, 0.62, 0.35, 0.52), 0.0, 1.2)
+	box.chamfer = 10.0
 	box.chamfer_mask = 5
-	box.shadow_color = Color(0.0, 0.01, 0.03, 0.52)
-	box.shadow_size = 18.0
-	box.shadow_offset = Vector2(0.0, 8.0)
-	box.highlight_color = Color(1.0, 0.8, 0.6, 0.06)
+	box.shadow_color = Color(0.0, 0.01, 0.03, 0.5)
+	box.shadow_size = 9.0
+	box.shadow_offset = Vector2(0.0, 4.0)
+	box.highlight_color = Color(1.0, 0.8, 0.6, 0.04)
 	box.accent_top_color = Color(1.0, 0.56, 0.28, 0.95)
 	box.accent_top_width = 2.0
+	box.scanline_alpha = 0.03
+	return box
+
+
+## Menü-/Dialogplatte (Hauptmenü, Kampagne, Einstellungen, Pause).
+static func command_panel_box(accent: Color = EMBER, cut: float = 16.0) -> GlassStyleBox:
+	var box := make_box(PLATE_TOP, PLATE_BOTTOM, Color(0.62, 0.82, 1.0, 0.26), 0.0, 1.2)
+	box.chamfer = cut
+	box.chamfer_mask = 5
+	box.shadow_color = Color(0.0, 0.012, 0.03, 0.55)
+	box.shadow_size = 18.0
+	box.shadow_offset = Vector2(0.0, 8.0)
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.04)
+	box.accent_top_color = accent
+	box.accent_top_width = 2.0
+	box.scanline_alpha = 0.028
+	box.scanline_gap = 6.0
+	return box
+
+
+## Kompaktes Status-Tag (eckig, abgeschrägt) für Chips und Zustände.
+static func tag_box(color: Color, active: bool = true) -> GlassStyleBox:
+	var top := Color(color.r, color.g, color.b, 0.20 if active else 0.07)
+	var bottom := Color(color.r, color.g, color.b, 0.08 if active else 0.035)
+	var border := Color(color.r, color.g, color.b, 0.60 if active else 0.26)
+	var box := make_box(top, bottom, border, 0.0, 1.0)
+	box.chamfer = 3.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
+## Menü- und Dialogknöpfe: scharfe Kanten, Ember-Primäraktion, ruhige Nebenzeilen.
+static func command_button_box(kind: String = "neutral", hover: bool = false, disabled: bool = false, active: bool = false) -> GlassStyleBox:
+	var top := Color(0.070, 0.110, 0.158, 0.92)
+	var bottom := Color(0.036, 0.060, 0.092, 0.94)
+	var border := Color(0.62, 0.82, 1.0, 0.22)
+	var accent := Color(0.0, 0.0, 0.0, 0.0)
+	var accent_w := 0.0
+	match kind:
+		"signal":
+			top = Color("#f6d247") if not hover else Color("#ffe174")
+			bottom = Color("#d5a526") if not hover else Color("#e9bb3e")
+			border = Color("#fff0b0") if not hover else Color("#fff7d6")
+			accent = Color("#fff2c2")
+			accent_w = 3.0
+		"primary":
+			top = Color("#1b7ba6") if not hover else Color("#28a0d2")
+			bottom = Color("#0f4b6b") if not hover else Color("#15648c")
+			border = Color("#7fdcff") if not hover else Color("#d0f4ff")
+			accent = ICE
+			accent_w = 2.0
+		"wave":
+			top = Color("#1f7a67") if not hover else Color("#28a085")
+			bottom = Color("#114a42") if not hover else Color("#176459")
+			border = Color("#84ecd0") if not hover else Color("#d0fff0")
+			accent = MINT
+			accent_w = 2.0
+		"skill":
+			top = Color("#8a5f14") if not hover else Color("#b07a1c")
+			bottom = Color("#4d340a") if not hover else Color("#6b4a10")
+			border = Color("#ffd86b") if not hover else Color("#fff0b8")
+		"danger":
+			top = Color("#762b34") if not hover else Color("#963943")
+			bottom = Color("#42171d") if not hover else Color("#5c2229")
+			border = Color("#ff9aa4") if not hover else Color("#ffd0d5")
+		"ghost":
+			top = Color(1.0, 1.0, 1.0, 0.050) if not hover else Color(ICE.r, ICE.g, ICE.b, 0.13)
+			bottom = Color(0.0, 0.0, 0.0, 0.12) if not hover else Color(ICE.r, ICE.g, ICE.b, 0.06)
+			border = Color(0.70, 0.84, 1.0, 0.27) if not hover else Color(ICE.r, ICE.g, ICE.b, 0.66)
+		"quiet":
+			top = Color(1.0, 1.0, 1.0, 0.0) if not hover else Color(1.0, 1.0, 1.0, 0.055)
+			bottom = top
+			border = Color(0.0, 0.0, 0.0, 0.0) if not hover else Color(ICE.r, ICE.g, ICE.b, 0.30)
+	if active:
+		border = ICE
+		top = Color(ICE.r, ICE.g, ICE.b, 0.18)
+		bottom = Color(ICE.r, ICE.g, ICE.b, 0.08)
+	if disabled:
+		top = Color(top.r, top.g, top.b, 0.20)
+		bottom = Color(bottom.r, bottom.g, bottom.b, 0.20)
+		border = Color(border.r, border.g, border.b, 0.12)
+		accent = Color(accent.r, accent.g, accent.b, 0.25)
+	var box := make_box(top, bottom, border, 0.0, 1.15)
+	box.chamfer = 6.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.12 if kind == "signal" and not disabled else 0.035)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	if accent.a > 0.0:
+		box.accent_left_color = accent
+		box.accent_left_width = accent_w
+	return box
+
+
+## Missionskarte der Levelauswahl: flaches Datenblatt mit Schwierigkeitskante.
+static func roster_card_box(accent: Color, hover: bool = false, disabled: bool = false, completed: bool = false) -> GlassStyleBox:
+	var top := Color(0.058, 0.098, 0.145, 0.955)
+	var bottom := Color(0.026, 0.050, 0.082, 0.970)
+	var border := Color(0.62, 0.82, 1.0, 0.22)
+	var rail := accent
+	var rail_w := 3.0
+	if completed:
+		rail = MOSS
+		border = Color(MOSS.r, MOSS.g, MOSS.b, 0.36)
+	if disabled:
+		top = Color(0.035, 0.055, 0.080, 0.92)
+		bottom = Color(0.018, 0.032, 0.052, 0.94)
+		border = Color(0.62, 0.82, 1.0, 0.10)
+		rail = Color(rail.r, rail.g, rail.b, 0.28)
+		rail_w = 2.0
+	elif hover:
+		top = top.lightened(0.05)
+		bottom = bottom.lightened(0.04)
+		border = Color(ICE.r, ICE.g, ICE.b, 0.72)
+		rail_w = 4.0
+	var box := make_box(top, bottom, border, 0.0, 1.1)
+	box.chamfer = 10.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.03)
+	box.shadow_color = Color(0.0, 0.012, 0.03, 0.0 if disabled else (0.48 if hover else 0.34))
+	box.shadow_size = 0.0 if disabled else (11.0 if hover else 6.0)
+	box.shadow_offset = Vector2(0.0, 4.0)
+	box.scanline_alpha = 0.0 if disabled else 0.02
+	box.accent_left_color = rail
+	box.accent_left_width = rail_w
+	return box
+
+
+## Seitene Reiterzeile (Einstellungen): aktive Zeile mit Ember-Kante.
+static func nav_tab_box(active: bool = false, hover: bool = false) -> GlassStyleBox:
+	var top := Color(1.0, 1.0, 1.0, 0.0)
+	var bottom := top
+	var border := Color(0.0, 0.0, 0.0, 0.0)
+	if active:
+		top = Color(EMBER.r, EMBER.g, EMBER.b, 0.13)
+		bottom = Color(EMBER.r, EMBER.g, EMBER.b, 0.05)
+		border = Color(EMBER.r, EMBER.g, EMBER.b, 0.28)
+	elif hover:
+		top = Color(1.0, 1.0, 1.0, 0.055)
+		bottom = top
+		border = Color(ICE.r, ICE.g, ICE.b, 0.18)
+	var box := make_box(top, bottom, border, 0.0, 1.0)
+	box.chamfer = 5.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	if active:
+		box.accent_left_color = EMBER
+		box.accent_left_width = 3.0
 	return box
 
 

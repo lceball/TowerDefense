@@ -33,15 +33,7 @@ const WAVE_START_BONUS_PER_WAVE := 2
 const WAVE_CLEAR_BONUS := 25
 const WAVE_CLEAR_BONUS_PER_WAVE := 5
 
-# --- Upgrades (maximal 3 Stufen) --------------------------------------------
-const MAX_LEVEL := 3
-const UPGRADE_DAMAGE_MULT := 1.5
-const UPGRADE_FIRE_RATE_MULT := 1.15
-const UPGRADE_RANGE_BONUS_PX := 14.0
-const UPGRADE_SPLASH_MULT := 1.15
-const UPGRADE_SLOW_BONUS := 0.06
-const UPGRADE_SLOW_DURATION_BONUS := 0.3
-const UPGRADE_ION_BONUS_MULT := 1.5
+# --- Basiswerte (keine Ausbau-Stufen mehr; Wachstum nur über den Skill Tree) ---
 const ION_BASE_BONUS := 2.0
 
 # --- Freie Platzierung (alte Weltpixel und Godot-Meter) ----------------------
@@ -65,9 +57,9 @@ const PATH_TILES: Array[Vector2i] = [
 	Vector2i(15, 2), Vector2i(19, 2), Vector2i(19, 13), Vector2i(23, 13),
 ]
 
-# --- Türme: zwei Klonkrieger (Blaster) und zwei Jedi (Nahkampf, später Wurf) --
-# kind "melee": Nahkampf mit Lichtschwert; ab Stufe throw_level wirft der Jedi die
-# Klinge auf bis zu throw_range mit Flächenschaden throw_splash.
+# --- Türme: zwei Klonkrieger (Blaster) und zwei Jedi (Nahkampf, Wurf per Skill) ---
+# kind "melee": Nahkampf mit Lichtschwert; den Lichtschwertwurf (bis throw_range mit
+# Flächenschaden throw_splash) schaltet der Skill Tree frei (Modifikator unlock_throw).
 const TOWER_ORDER: Array[String] = ["clone_trooper", "clone_heavy", "ahsoka", "anakin"]
 const TOWERS := {
 	"clone_trooper": {
@@ -79,10 +71,6 @@ const TOWERS := {
 		"projectile_speed": 440.0,
 		"color": "#3b8cff",
 		"desc": "Schnell, günstig, stark gegen Sturmtruppler.",
-		"upgrades": [
-			{"name": "Doppelschütze", "cost": 70},
-			{"name": "Veteranen-Trupp", "cost": 120},
-		],
 	},
 	"clone_heavy": {
 		"name": "Klon-Schwerer",
@@ -95,10 +83,6 @@ const TOWERS := {
 		"slow_duration": 2.0,
 		"color": "#ff9a2e",
 		"desc": "Ionenblaster bremst, stark gegen Fahrzeuge.",
-		"upgrades": [
-			{"name": "Ionenwerfer", "cost": 110},
-			{"name": "Schwerer Ionenblaster", "cost": 180},
-		],
 	},
 	"ahsoka": {
 		"name": "Ahsoka Tano",
@@ -108,16 +92,11 @@ const TOWERS := {
 		"damage": 26.0,
 		"fire_rate": 1.7,
 		"projectile_speed": 300.0,
-		"throw_level": 2,
 		"throw_range": 165.0,
 		"throw_splash": 42.0,
 		"armor_pierce": 0.6,
 		"color": "#4fe3c1",
-		"desc": "Nahkampf mit zwei Lichtschwertern. Ab Stufe 2 Wurf.",
-		"upgrades": [
-			{"name": "Lichtschwertwurf", "cost": 140},
-			{"name": "Meisterin der Klingen", "cost": 230},
-		],
+		"desc": "Nahkampf mit zwei Lichtschwertern. Wurf per Skill Tree.",
 	},
 	"anakin": {
 		"name": "Anakin Skywalker",
@@ -127,21 +106,19 @@ const TOWERS := {
 		"damage": 34.0,
 		"fire_rate": 1.25,
 		"projectile_speed": 310.0,
-		"throw_level": 2,
 		"throw_range": 175.0,
 		"throw_splash": 48.0,
 		"armor_pierce": 0.6,
 		"color": "#4f8cff",
-		"desc": "Nahkampf mit blauem Lichtschwert. Ab Stufe 2 Wurf.",
-		"upgrades": [
-			{"name": "Lichtschwertwurf", "cost": 160},
-			{"name": "Auserwählter", "cost": 250},
-		],
+		"desc": "Nahkampf mit blauem Lichtschwert. Wurf per Skill Tree.",
 	},
 }
 
-# --- Gegner: genau die drei Typen aus der alten config.js -------------------
-const ENEMY_ORDER: Array[String] = ["stormtrooper", "atSt", "atAt"]
+# --- Gegner: sechs Typen (drei Originaltypen + drei neue Mechanik-Gegner) ----
+# Gameplay-Logik; das visuelle Design je Planet kommt aus EnemyFactionData.
+# behavior: "scout" (schnell + Ausweichmanöver), "shield" (Schutzaura + Energieschild),
+# "technician" (repariert AT-ST/AT-AT) oder "" (Standard).
+const ENEMY_ORDER: Array[String] = ["stormtrooper", "scout", "shield_bearer", "technician", "atSt", "atAt"]
 const ENEMIES := {
 	"stormtrooper": {
 		"name": "Sturmtruppler",
@@ -151,6 +128,37 @@ const ENEMIES := {
 		"radius": 11.0,
 		"armor": 0.0,
 		"color": "#f0f0f0",
+		"behavior": "",
+	},
+	"scout": {
+		"name": "Schneespäher",
+		"hp": 24.0,
+		"speed": 76.0,
+		"reward": 11,
+		"radius": 9.0,
+		"armor": 0.0,
+		"color": "#cfe4f5",
+		"behavior": "scout",
+	},
+	"shield_bearer": {
+		"name": "Schildträger",
+		"hp": 95.0,
+		"speed": 34.0,
+		"reward": 24,
+		"radius": 13.0,
+		"armor": 2.0,
+		"color": "#9fc8e8",
+		"behavior": "shield",
+	},
+	"technician": {
+		"name": "Feldtechniker",
+		"hp": 58.0,
+		"speed": 40.0,
+		"reward": 22,
+		"radius": 11.0,
+		"armor": 1.0,
+		"color": "#b8c4d2",
+		"behavior": "technician",
 	},
 	"atSt": {
 		"name": "AT-ST",
@@ -160,6 +168,7 @@ const ENEMIES := {
 		"radius": 17.0,
 		"armor": 3.0,
 		"color": "#8e959c",
+		"behavior": "",
 	},
 	"atAt": {
 		"name": "AT-AT",
@@ -171,74 +180,108 @@ const ENEMIES := {
 		"boss": true,
 		"leak": 20,
 		"color": "#8e959c",
+		"behavior": "",
 	},
 }
 
-# --- Zehn benannte Wellen (Originalreihenfolge und -werte) ------------------
+# --- Zehn Wellen: Einführung -> Kombinationen -> Boss (Kampfsystem-Overhaul) ---
+# Neuzusammensetzung (Kampfsystem-Overhaul): Sturmtruppler-Anzahlen in mittleren/späten
+# Wellen gesenkt, da Schildträger, Techniker und Späher dazukommen; Welle 1 unverändert,
+# Welle 10 bleibt der AT-AT-Bosskampf mit Begleitschutz. Einführung: Späher W2,
+# Schildträger W4, Techniker W5.
+# Phase 2 (mehrere Routen): Jede Gruppe hat "route" (feste Route) oder "routes"
+# (reihum verteilt). Anzahlen, Typen, Intervalle und Delays bleiben unverändert.
+# Zuordnung: Sturmtruppler teilen sich Hauptweg/Südschneise, Späher kommen über die
+# Nordrinne, Schildträger verteilen sich auf mehrere Wege, Techniker und schwere
+# Fahrzeuge (AT-ST/AT-AT) folgen dem Hauptweg. Welle 1 führt nur über den Hauptweg.
 const WAVES := [
 	{
 		"label": "Aufklärung",
-		"spawn": [{"type": "stormtrooper", "count": 10, "interval": 0.9}],
+		"spawn": [{"type": "stormtrooper", "count": 10, "interval": 0.9, "route": "main"}],
 	},
 	{
 		"label": "Vorstoß",
-		"spawn": [{"type": "stormtrooper", "count": 14, "interval": 0.8}],
+		"spawn": [
+			{"type": "stormtrooper", "count": 12, "interval": 0.8, "routes": ["main", "south"]},
+			{"type": "scout", "count": 4, "interval": 1.1, "delay": 5.0, "route": "north"},
+		],
 	},
 	{
 		"label": "Scout-Fahrzeuge",
 		"spawn": [
-			{"type": "stormtrooper", "count": 12, "interval": 0.8},
-			{"type": "atSt", "count": 1, "interval": 3.0, "delay": 4.0},
+			{"type": "stormtrooper", "count": 10, "interval": 0.8, "routes": ["main", "south"]},
+			{"type": "scout", "count": 6, "interval": 0.9, "delay": 1.5, "route": "north"},
+			{"type": "atSt", "count": 1, "interval": 3.0, "delay": 4.5, "route": "main"},
 		],
 	},
 	{
 		"label": "Sturmangriff",
 		"spawn": [
-			{"type": "stormtrooper", "count": 16, "interval": 0.65},
-			{"type": "atSt", "count": 2, "interval": 3.5, "delay": 5.0},
+			{"type": "stormtrooper", "count": 12, "interval": 0.65, "routes": ["main", "south"]},
+			{"type": "scout", "count": 5, "interval": 0.8, "delay": 3.0, "route": "north"},
+			{"type": "shield_bearer", "count": 2, "interval": 4.5, "delay": 5.0, "routes": ["main", "north"]},
+			{"type": "atSt", "count": 2, "interval": 3.5, "delay": 7.0, "route": "main"},
 		],
 	},
 	{
 		"label": "Läuferangriff",
 		"spawn": [
-			{"type": "stormtrooper", "count": 18, "interval": 0.6},
-			{"type": "atSt", "count": 3, "interval": 3.0, "delay": 3.0},
+			{"type": "stormtrooper", "count": 12, "interval": 0.6, "routes": ["main", "south"]},
+			{"type": "scout", "count": 5, "interval": 0.8, "delay": 2.0, "route": "north"},
+			{"type": "shield_bearer", "count": 2, "interval": 4.5, "delay": 4.0, "routes": ["main", "north", "south"]},
+			{"type": "technician", "count": 1, "interval": 1.0, "delay": 7.0, "route": "main"},
+			{"type": "atSt", "count": 3, "interval": 3.2, "delay": 6.0, "route": "main"},
 		],
 	},
 	{
 		"label": "Zermürbung",
 		"spawn": [
-			{"type": "stormtrooper", "count": 22, "interval": 0.5},
-			{"type": "atSt", "count": 4, "interval": 2.6, "delay": 4.0},
+			{"type": "stormtrooper", "count": 14, "interval": 0.5, "routes": ["main", "south"]},
+			{"type": "scout", "count": 6, "interval": 0.7, "delay": 2.0, "route": "north"},
+			{"type": "shield_bearer", "count": 3, "interval": 4.2, "delay": 3.5, "routes": ["main", "north", "south"]},
+			{"type": "technician", "count": 2, "interval": 6.0, "delay": 5.0, "route": "main"},
+			{"type": "atSt", "count": 3, "interval": 3.0, "delay": 8.0, "route": "main"},
 		],
 	},
 	{
 		"label": "Schwere Kolonne",
 		"spawn": [
-			{"type": "stormtrooper", "count": 24, "interval": 0.5},
-			{"type": "atSt", "count": 5, "interval": 2.5, "delay": 2.0},
+			{"type": "stormtrooper", "count": 16, "interval": 0.5, "routes": ["main", "south"]},
+			{"type": "scout", "count": 6, "interval": 0.65, "delay": 2.0, "route": "north"},
+			{"type": "shield_bearer", "count": 4, "interval": 4.0, "delay": 3.0, "routes": ["main", "north", "south"]},
+			{"type": "technician", "count": 2, "interval": 6.0, "delay": 6.0, "route": "main"},
+			{"type": "atSt", "count": 4, "interval": 2.8, "delay": 7.0, "route": "main"},
 		],
 	},
 	{
 		"label": "Blitzvorstoß",
 		"spawn": [
-			{"type": "stormtrooper", "count": 30, "interval": 0.42},
-			{"type": "atSt", "count": 6, "interval": 2.2, "delay": 2.0},
+			{"type": "stormtrooper", "count": 18, "interval": 0.42, "routes": ["main", "south"]},
+			{"type": "scout", "count": 10, "interval": 0.5, "delay": 1.5, "route": "north"},
+			{"type": "shield_bearer", "count": 4, "interval": 4.0, "delay": 4.0, "routes": ["main", "north", "south"]},
+			{"type": "technician", "count": 3, "interval": 5.5, "delay": 6.0, "route": "main"},
+			{"type": "atSt", "count": 5, "interval": 2.6, "delay": 7.0, "route": "main"},
 		],
 	},
 	{
 		"label": "Letzte Welle vor dem Boss",
 		"spawn": [
-			{"type": "stormtrooper", "count": 36, "interval": 0.38},
-			{"type": "atSt", "count": 8, "interval": 2.1, "delay": 2.0},
+			{"type": "stormtrooper", "count": 22, "interval": 0.38, "routes": ["main", "south"]},
+			{"type": "scout", "count": 10, "interval": 0.5, "delay": 1.5, "route": "north"},
+			{"type": "shield_bearer", "count": 5, "interval": 3.8, "delay": 3.0, "routes": ["main", "north", "south"]},
+			{"type": "technician", "count": 4, "interval": 5.0, "delay": 4.0, "route": "main"},
+			{"type": "atSt", "count": 6, "interval": 2.4, "delay": 10.0, "route": "main"},
 		],
 	},
 	{
 		"label": "AT-AT",
 		"spawn": [
-			{"type": "atAt", "count": 1, "interval": 1.0},
-			{"type": "stormtrooper", "count": 24, "interval": 0.55, "delay": 6.0},
-			{"type": "atSt", "count": 4, "interval": 3.0, "delay": 10.0},
+			{"type": "atAt", "count": 1, "interval": 1.0, "route": "main"},
+			{"type": "stormtrooper", "count": 18, "interval": 0.55, "delay": 6.0, "routes": ["main", "south"]},
+			{"type": "scout", "count": 6, "interval": 0.7, "delay": 9.0, "route": "north"},
+			{"type": "shield_bearer", "count": 2, "interval": 5.0, "delay": 14.0, "routes": ["main", "north"]},
+			{"type": "technician", "count": 3, "interval": 5.5, "delay": 8.0, "route": "main"},
+			{"type": "atSt", "count": 4, "interval": 3.0, "delay": 11.0, "route": "main"},
 		],
 	},
 ]
@@ -352,36 +395,25 @@ static func enemy_color(type: String) -> Color:
 	return Color(str(def.get("color", "#ffffff")))
 
 
-# --- Turmwerte und Upgrades ---------------------------------------------------
+# --- Turmwerte (Basisausführung; Wachstum nur über den Skill Tree) -----------
 
-## Anzahl möglicher Upgrades (Stufen 2 und 3), im Original höchstens MAX_LEVEL - 1.
-static func tower_max_upgrades(type: String) -> int:
-	if not TOWERS.has(type):
-		return 0
-	var upgrades: Array = TOWERS[type]["upgrades"]
-	return mini(MAX_LEVEL - 1, upgrades.size())
-
-
-static func max_level_for(type: String) -> int:
-	return 1 + tower_max_upgrades(type)
-
-
-## Werte für Stufe 1..3 in Godot-Einheiten (Meter, Meter pro Sekunde, Sekunden).
-## Schlüssel: level, range, damage, fire_rate, projectile_speed, min_range,
-## splash, slow, slow_duration, ion_bonus, weapon_kind, melee, melee_range,
-## sabre_throw, armor_pierce.
+## Werte der Basisausführung in Godot-Einheiten (Meter, Meter pro Sekunde, Sekunden).
+## Es gibt keine Ausbaustufen außerhalb des Skill Trees mehr: jeder Turm startet mit
+## diesen Werten, Lichtschwertwurf und Schockwelle kommen ausschließlich aus Skills.
+## Schlüssel: level, range, throw_range, throw_splash, damage, fire_rate,
+## projectile_speed, min_range, splash, slow, slow_duration, ion_bonus, weapon_kind,
+## melee, melee_range, sabre_throw, armor_pierce.
 ## weapon_kind: "blaster" (Klon-Soldat), "ion" (Klon-Schwerer), "melee" (Jedi ohne
 ## Wurf) oder "sabre" (Jedi mit Lichtschwertwurf).
-static func tower_stats(type: String, level: int = 1) -> Dictionary:
+static func tower_stats(type: String, _level: int = 1) -> Dictionary:
 	if not TOWERS.has(type):
 		return {}
 	var base: Dictionary = TOWERS[type]
-	var k := clampi(level - 1, 0, tower_max_upgrades(type))
 	var stats := {
-		"level": k + 1,
-		"range": px(float(base["range"]) + UPGRADE_RANGE_BONUS_PX * k),
-		"damage": float(base["damage"]) * pow(UPGRADE_DAMAGE_MULT, k),
-		"fire_rate": float(base["fire_rate"]) * pow(UPGRADE_FIRE_RATE_MULT, k),
+		"level": 1,
+		"range": px(float(base["range"])),
+		"damage": float(base["damage"]),
+		"fire_rate": float(base["fire_rate"]),
 		"projectile_speed": px(float(base["projectile_speed"])),
 		"min_range": px(float(base.get("min_range", 0.0))),
 		"splash": 0.0,
@@ -395,43 +427,25 @@ static func tower_stats(type: String, level: int = 1) -> Dictionary:
 		"armor_pierce": 0.0,
 	}
 	if base.has("splash"):
-		stats["splash"] = px(float(base["splash"]) * pow(UPGRADE_SPLASH_MULT, k))
+		stats["splash"] = px(float(base["splash"]))
 	if base.has("slow"):
-		stats["slow"] = maxf(0.15, float(base["slow"]) - UPGRADE_SLOW_BONUS * k)
-		stats["slow_duration"] = float(base["slow_duration"]) + UPGRADE_SLOW_DURATION_BONUS * k
-		stats["ion_bonus"] = ION_BASE_BONUS * pow(UPGRADE_ION_BONUS_MULT, k)
+		stats["slow"] = float(base["slow"])
+		stats["slow_duration"] = float(base["slow_duration"])
+		stats["ion_bonus"] = ION_BASE_BONUS
 		stats["weapon_kind"] = "ion"
 	if str(base.get("kind", "")) == "melee":
 		var melee_range := px(float(base["range"]))
-		var unlock := int(base.get("throw_level", 2))
 		stats["melee"] = true
 		stats["melee_range"] = melee_range
 		stats["armor_pierce"] = float(base.get("armor_pierce", 0.0))
 		stats["min_range"] = melee_range
 		stats["splash"] = 0.0
 		stats["weapon_kind"] = "melee"
-		if k + 1 >= unlock:
-			stats["sabre_throw"] = true
-			stats["weapon_kind"] = "sabre"
-			stats["range"] = px(float(base.get("throw_range", base["range"])))
-			stats["splash"] = px(float(base.get("throw_splash", 0.0)) * pow(UPGRADE_SPLASH_MULT, k - (unlock - 1)))
-		else:
-			stats["range"] = melee_range
+		stats["range"] = melee_range
+		# Wurfweite/-radius für den Skill "Lichtschwertwurf" (Jedi bleiben bis dahin im Nahkampf).
+		stats["throw_range"] = px(float(base.get("throw_range", base["range"])))
+		stats["throw_splash"] = px(float(base.get("throw_splash", 0.0)))
 	return stats
-
-
-## Nächstes Upgrade für die aktuelle Stufe (1-basiert). Leer bei Maximalstufe.
-## Rückgabe: name, cost, next_level. Wie im Original sind höchstens MAX_LEVEL - 1
-## Upgrades kaufbar; der dritte Name in der alten config.js bleibt unerreichbar.
-static func upgrade_info(type: String, current_level: int) -> Dictionary:
-	if not TOWERS.has(type):
-		return {}
-	var owned := current_level - 1
-	if owned < 0 or owned >= tower_max_upgrades(type):
-		return {}
-	var upgrades: Array = TOWERS[type]["upgrades"]
-	var entry: Dictionary = upgrades[owned]
-	return {"name": entry["name"], "cost": int(entry["cost"]), "next_level": owned + 2}
 
 
 ## Verkaufserlös: 60 % der ausgegebenen Credits, abgerundet (Original: SELL_RATIO).
@@ -488,6 +502,7 @@ static func enemy_stats(type: String, wave_number: int = 1) -> Dictionary:
 		"leak": int(base.get("leak", 1)),
 		"boss": boss,
 		"color": base["color"],
+		"behavior": str(base.get("behavior", "")),
 	}
 
 
@@ -516,15 +531,6 @@ static func hit_damage(base_damage: float, armor: float, ion_bonus: float = 0.0)
 	return damage_after_armor(raw, armor)
 
 
-## Anzahl Blastergeschosse je Schuss: 1 / 2 / 3 auf Stufe 1 / 2 / 3 (Original: fireTower).
-static func blaster_shot_count(level: int) -> int:
-	if level >= 3:
-		return 3
-	if level == 2:
-		return 2
-	return 1
-
-
 ## Explosion beim Tod eines Gegners (Original: boom-Effekt in damageEnemy).
 ## radius in Metern, color, duration in Sekunden, kind für die Effektwahl.
 static func enemy_death_fx(type: String) -> Dictionary:
@@ -533,5 +539,64 @@ static func enemy_death_fx(type: String) -> Dictionary:
 			return {"kind": "boss", "radius": px(30.0 * 3.0), "color": Color(1.0, 0.702, 0.278), "duration": 0.9}
 		"atSt":
 			return {"kind": "atst", "radius": px(17.0 * 2.3), "color": Color(1.0, 0.604, 0.235), "duration": 0.38}
+		"scout":
+			return {"kind": "trooper", "radius": px(9.0 * 2.1), "color": Color(0.72, 0.90, 1.0), "duration": 0.3}
+		"shield_bearer":
+			return {"kind": "shield", "radius": px(13.0 * 2.5), "color": Color(0.42, 0.80, 1.0), "duration": 0.5}
+		"technician":
+			return {"kind": "trooper", "radius": px(11.0 * 2.2), "color": Color(1.0, 0.70, 0.32), "duration": 0.36}
 		_:
 			return {"kind": "trooper", "radius": px(11.0 * 2.3), "color": Color(1.0, 0.604, 0.235), "duration": 0.38}
+
+
+# --- Neue Gegnermechaniken (Kampfsystem-Overhaul) ------------------------------
+# Späher: kurze Ausweichschübe (Tempo-Boost + laterale Ausweichbewegung im Visual,
+# der PathFollow3D-Fortschritt bleibt unberührt).
+const SCOUT_DODGE_FIRST := 1.1
+const SCOUT_DODGE_INTERVAL := 2.6
+const SCOUT_DODGE_DURATION := 0.42
+const SCOUT_DODGE_BOOST := 1.45
+const SCOUT_DODGE_WEAVE_M := 0.30
+const SCOUT_DODGE_SOUND_COOLDOWN := 0.6
+
+# Schildträger: Aura reduziert Schaden anderer Gegner; Energieschild des Trägers selbst
+# puffert Schaden, bis die Energie leer ist -> Überlast (Aura und Puffer aus), dann Erholung.
+const SHIELD_AURA_RADIUS := 2.4          # Meter
+const SHIELD_AURA_REDUCTION := 0.35
+const SHIELD_ENERGY := 110.0
+const SHIELD_OVERLOAD_TIME := 5.5
+const SHIELD_ION_DRAIN_MULT := 2.2
+
+# Techniker: repariert mechanische Einheiten in Reichweite mit begrenzter Reserve.
+const REPAIR_RADIUS := 3.6               # Meter
+const REPAIR_RATE := 16.0                # LP/s
+const REPAIR_RESERVE := 220.0            # max. insgesamt reparierte LP je Techniker
+const REPAIR_INTERRUPT_TIME := 2.5
+const REPAIR_FX_INTERVAL := 0.36
+
+# Boss (AT-AT): Phase 1 Vormarsch (100..66 %), Phase 2 Verteidigungssystem (66..33 %),
+# Phase 3 kritischer Zustand (33..0 %), Phase 4 Zerstörung. Schwellen in Prozent der
+# maximalen LP; jede Phase wird genau einmal ausgelöst.
+const BOSS_PHASE2_RATIO := 0.66
+const BOSS_PHASE3_RATIO := 0.33
+const BOSS_SHIELD_REDUCTION := 0.45
+const BOSS_SHIELD_POOL := 300.0
+const BOSS_SHIELD_RECHARGE_POOL := 190.0
+const BOSS_SHIELD_DOWN_TIME := 7.5
+const BOSS_SHIELD_ION_DRAIN_MULT := 1.6
+const BOSS_CRITICAL_SPEED_FACTOR := 0.82
+
+# Status-Timer auf Gegnern (Ionen-Schwäche, Klon- und Klingenmarkierung).
+const ION_WEAK_DURATION := 3.0
+const ION_MARK_DURATION := 4.0
+const SABRE_MARK_DURATION := 4.0
+
+
+static func enemy_behavior(type: String) -> String:
+	return str(enemy(type).get("behavior", ""))
+
+
+## Mechanische Einheiten (Fahrzeuge): Angriffsziele für Techniker-Reparatur und
+## Ionen-Verlangsamung. Späher/Schildträger/Techniker sind Infanterie.
+static func is_mechanical(type: String) -> bool:
+	return type == "atSt" or type == "atAt"

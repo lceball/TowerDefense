@@ -51,9 +51,22 @@ var _rng := RandomNumberGenerator.new()
 var _drift_instance_count := 0
 var _rock_instance_count := 0
 var _shard_instance_count := 0
+## Levelkonfiguration (vor add_child setzen): terrain_seed, relief/style.
+var config: Dictionary = {}
+var _theme_seed: int = 0
+var _relief: String = "open"
+
+
+## Setzt die Geländekonfiguration eines Levels (vor dem Hinzufügen zum Szenenbaum).
+func configure(cfg: Dictionary) -> void:
+	config = cfg.duplicate(true)
+	_theme_seed = int(config.get("terrain_seed", 0))
+	_relief = str(config.get("relief", config.get("style", "open")))
 
 
 func _ready() -> void:
+	if config.is_empty():
+		_level_from_meta()
 	_setup_noise()
 	_build_terrain()
 	_build_mountain_ring()
@@ -62,23 +75,34 @@ func _ready() -> void:
 	_build_ice_clusters()
 
 
+func _level_from_meta() -> void:
+	var world := get_parent()
+	if world != null and world.has_method("get_level_theme"):
+		var theme: Dictionary = world.get_level_theme()
+		if not theme.is_empty():
+			config = theme.duplicate(true)
+			_theme_seed = int(config.get("terrain_seed", 0))
+			_relief = str(config.get("relief", config.get("style", "open")))
+
+
 func _setup_noise() -> void:
+	var seed_offset := _theme_seed * 37
 	_rolling_noise = FastNoiseLite.new()
-	_rolling_noise.seed = 1337
+	_rolling_noise.seed = 1337 + seed_offset
 	_rolling_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_rolling_noise.frequency = 0.048
 	_rolling_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_rolling_noise.fractal_octaves = 4
 
 	_drift_noise = FastNoiseLite.new()
-	_drift_noise.seed = 4242
+	_drift_noise.seed = 4242 + seed_offset
 	_drift_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_drift_noise.frequency = 0.11
 	_drift_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_drift_noise.fractal_octaves = 3
 
 	_ridge_noise = FastNoiseLite.new()
-	_ridge_noise.seed = 9001
+	_ridge_noise.seed = 9001 + seed_offset
 	_ridge_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	_ridge_noise.frequency = 0.03
 	_ridge_noise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
@@ -120,7 +144,37 @@ func height_at(x: float, z: float) -> float:
 		var g := wrapf(az - SUN_AZIMUTH, -PI, PI) / SUN_PASS_WIDTH
 		sun_mask = exp(-g * g)
 	var pass_scale := 1.0 - 0.92 * sun_mask
-	return maxf(blend * drift * (1.0 - 0.6 * sun_mask) + bumps * blend + (hill_h + north_h + rim_h) * pass_scale, 0.0)
+	var base_h := blend * drift * (1.0 - 0.6 * sun_mask) + bumps * blend + (hill_h + north_h + rim_h) * pass_scale
+	# Eigenständige Geländesilhouette je Level (innerhalb des Spielfelds bleibt dist = 0
+	# und damit height_at exakt 0 – Platzierung und Pfade bleiben eben).
+	# Südlich des Spielfelds bleibt ein breiter Korridor zur Standardkamera frei von
+	# zusätzlichen Reliefbergen, damit der Blick auf die Karte nie verdeckt wird.
+	var south_cam_mask := 0.0
+	if z > FLAT_MAX_Z:
+		var cam_x := (x - 7.0) / 17.0
+		south_cam_mask = smoothstep(FLAT_MAX_Z, FLAT_MAX_Z + 6.0, z) * exp(-cam_x * cam_x)
+	var relief_scale := 1.0 - south_cam_mask
+	var base_original := base_h
+	var relief_extra := 0.0
+	var nz := _rolling_noise.get_noise_2d(x * 0.7 + 19.0, z * 0.7 - 11.0)
+	match _relief:
+		"canyon":
+			relief_extra = smoothstep(0.0, 6.5, dist) * (3.4 + maxf(nz + 0.6, 0.0) * 4.8)
+			base_h = base_h * 0.75 + blend * drift * 0.2
+		"lake":
+			relief_extra = smoothstep(48.0, 118.0, dist) * (6.0 + maxf(nz + 0.5, 0.0) * 9.0)
+			base_h *= 1.0 - 0.55 * (1.0 - smoothstep(30.0, 90.0, dist))
+		"industrial":
+			relief_extra = smoothstep(3.0, 20.0, dist) * 1.25 * (1.0 + round(clampf(nz + 0.6, 0.0, 1.4) * 2.0) * 0.6)
+			base_h *= 0.78
+		"ridge":
+			relief_extra = smoothstep(0.0, 12.0, dist) * (4.4 + clampf(ridge, 0.0, 1.7) * 7.2)
+			base_h *= 1.15
+		"fortress":
+			relief_extra = smoothstep(0.0, 11.0, dist) * (3.6 + clampf(nz + 0.55, 0.0, 1.6) * 5.8)
+			base_h = base_h * 1.1 + smoothstep(22.0, 80.0, dist) * (5.0 + clampf(ridge, 0.0, 1.8) * 8.0)
+	base_h = lerpf(base_original, base_h, relief_scale)
+	return maxf(base_h + relief_extra * relief_scale * (1.0 - 0.6 * sun_mask), 0.0)
 
 
 func _terrain_color(x: float, z: float, h: float, slope: float) -> Color:

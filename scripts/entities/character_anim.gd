@@ -478,11 +478,77 @@ const ANAKIN_THROW_FOLLOW := {
 }
 
 
-## Setzt Anakins Pose. attack: "" | "slash" | "throw"; p = Fortschritt 0..1 im Angriff.
+### Machtstoß (Spezialfähigkeit): linke Hand zieht an der Schulter zurück, dann stößt
+### die offene Hand nach vorn, während der Körper in eine breite Angriffsstellung federt.
+const ANAKIN_PUSH_WINDUP := {
+	"spine": Vector3(-0.10, 0.34, 0.0),
+	"chest": Vector3(-0.08, 0.26, 0.0),
+	"neck": Vector3(0.04, -0.30, 0.0),
+	"head": Vector3(0.02, -0.26, 0.0),
+	"thigh_l": Vector3(0.18, 0.0, -0.12),
+	"shin_l": Vector3(-0.30, 0.0, 0.0),
+	"thigh_r": Vector3(-0.18, 0.0, 0.18),
+	"shin_r": Vector3(-0.22, 0.0, 0.0),
+	"uarm_r": Vector3(0.35, 0.10, 0.22),
+	"farm_r": Vector3(0.95, 0.0, -0.22),
+	"uarm_l": Vector3(-0.42, -0.20, -0.62),
+	"farm_l": Vector3(1.45, 0.0, -0.30),
+	"hand_l": Vector3(-0.25, 0.0, 0.0),
+	"cape_l": Vector3(0.10, 0.0, -0.04),
+	"cape_r": Vector3(0.08, 0.0, 0.04),
+}
+const ANAKIN_PUSH_STRIKE := {
+	"spine": Vector3(0.26, -0.18, 0.0),
+	"chest": Vector3(0.14, -0.14, 0.0),
+	"neck": Vector3(-0.08, 0.12, 0.0),
+	"head": Vector3(-0.06, 0.10, 0.0),
+	"thigh_l": Vector3(0.48, 0.0, -0.10),
+	"shin_l": Vector3(-0.60, 0.0, 0.0),
+	"foot_l": Vector3(0.12, 0.0, 0.10),
+	"thigh_r": Vector3(-0.26, 0.0, 0.16),
+	"shin_r": Vector3(-0.12, 0.0, 0.0),
+	"foot_r": Vector3(0.16, 0.0, -0.14),
+	"uarm_r": Vector3(-0.38, 0.10, 0.34),
+	"farm_r": Vector3(1.05, 0.0, -0.20),
+	"hand_r": Vector3(0.10, 0.0, 0.0),
+	"uarm_l": Vector3(1.52, -0.16, -0.14),
+	"farm_l": Vector3(0.08, 0.0, 0.0),
+	"hand_l": Vector3(-0.52, 0.0, 0.0),
+	"cape_l": Vector3(0.32, 0.0, -0.06),
+	"cape_r": Vector3(0.28, 0.0, 0.06),
+}
+const ANAKIN_PUSH_FOLLOW := {
+	"spine": Vector3(0.18, -0.12, 0.0),
+	"chest": Vector3(0.10, -0.10, 0.0),
+	"neck": Vector3(-0.05, 0.08, 0.0),
+	"head": Vector3(-0.04, 0.06, 0.0),
+	"thigh_l": Vector3(0.38, 0.0, -0.10),
+	"shin_l": Vector3(-0.48, 0.0, 0.0),
+	"thigh_r": Vector3(-0.22, 0.0, 0.16),
+	"shin_r": Vector3(-0.14, 0.0, 0.0),
+	"uarm_r": Vector3(-0.10, 0.10, 0.26),
+	"farm_r": Vector3(0.85, 0.0, -0.20),
+	"uarm_l": Vector3(1.34, -0.14, -0.16),
+	"farm_l": Vector3(0.22, 0.0, 0.0),
+	"hand_l": Vector3(-0.44, 0.0, 0.0),
+	"cape_l": Vector3(0.20, 0.0, -0.05),
+	"cape_r": Vector3(0.18, 0.0, 0.05),
+}
+
+## Setzt Anakins Pose. attack: "" | "slash" | "throw" | "push"; p = Fortschritt 0..1 im Angriff.
 static func anakin_pose(rig: CharacterRig, t: float, engaged: bool, aim: float, combo: int, attack: String, p: float, kick: float) -> void:
 	var base := _blend(ANAKIN_RELAXED, ANAKIN_GUARD, aim)
 	var pose := base
-	if attack == "slash":
+	if attack == "push":
+		if p < 0.32:
+			pose = _blend(base, ANAKIN_PUSH_WINDUP, _ease_out(p / 0.32))
+		elif p < 0.48:
+			pose = _blend(ANAKIN_PUSH_WINDUP, ANAKIN_PUSH_STRIKE, _ease_in((p - 0.32) / 0.16))
+		elif p < 0.68:
+			pose = _blend(ANAKIN_PUSH_STRIKE, ANAKIN_PUSH_FOLLOW, _ease_out((p - 0.48) / 0.20))
+		else:
+			pose = _blend(ANAKIN_PUSH_FOLLOW, base, _ease_io((p - 0.68) / 0.32))
+	elif attack == "slash":
 		var wind: Dictionary = ANAKIN_HIT1_WINDUP
 		var strike: Dictionary = ANAKIN_HIT1_STRIKE
 		var follow: Dictionary = ANAKIN_HIT1_FOLLOW

@@ -2,16 +2,16 @@ extends TestCase
 ## Tests der Multi-Planeten- und Levelarchitektur: zentrale Registrierung (CampaignData),
 ## Trennung globaler Einheiten / planetenspezifischer Gegner / kosmetischer Varianten,
 ## Kampagnenfortschritt (CampaignProgress) und strikte Begrenzung auf vorhandene Inhalte
-## (nur Hoth mit Echo Base, keine Platzhalter-Planeten oder gesperrten Karten).
+## (Hoth mit sechs Leveln, keine Platzhalter-Planeten).
 
 
 func test_only_hoth_with_echo_base_is_registered() -> void:
 	check_eq(CampaignData.planet_ids(), ["hoth"] as Array[String], "nur der Eisplanet ist registriert")
 	check(CampaignData.has_planet("hoth"))
-	check_eq(CampaignData.level_ids_for("hoth"), ["echo_base"] as Array[String], "nur Echo Base ist vorhanden")
+	check_eq(CampaignData.level_ids_for("hoth"), ["echo_base", "whiteout_canyon", "frozen_lake", "abandoned_iceworks", "shattered_ridge", "glacier_fortress"] as Array[String], "sechs Hoth-Level sind vorhanden")
 	check_eq(CampaignData.DEFAULT_PLANET_ID, "hoth")
 	check_eq(CampaignData.DEFAULT_LEVEL_ID, "echo_base")
-	check_eq(GameData.enemy_types(), ["stormtrooper", "atSt", "atAt"] as Array[String], "Gegner der Eiswelt unverändert")
+	check_eq(GameData.enemy_types(), ["stormtrooper", "scout", "shield_bearer", "technician", "atSt", "atAt"] as Array[String], "Gegner der Eiswelt: drei Originale plus drei neue Typen")
 	check_eq(GameData.tower_types(), ["clone_trooper", "clone_heavy", "ahsoka", "anakin"] as Array[String], "genau vier globale Einheiten")
 	for other in ["tatooine", "dagobah", "bespin", "mustafar", "endor", "eiswind_kamm", "wampa_hoehlen"]:
 		check(not CampaignData.has_planet(other), "kein Platzhalter-Planet %s" % other)
@@ -51,7 +51,8 @@ func test_hoth_profile_has_biome_palette_lighting_and_atmosphere() -> void:
 func test_global_units_are_separate_from_planet_enemies_and_cosmetics() -> void:
 	check_eq(CampaignData.global_unit_ids(), GameData.tower_types(), "globale Einheiten = die vier Turmtypen")
 	check_eq(CampaignData.global_unit_ids().size(), 4)
-	check_eq(CampaignData.enemy_types_for("hoth"), GameData.enemy_types(), "Hoth-Gegner sind die drei Originaltypen")
+	check_eq(CampaignData.enemy_types_for("hoth"), GameData.enemy_types(), "Hoth-Gegner sind die drei Originaltypen plus Späher, Schildträger und Techniker")
+	check_eq(CampaignData.enemy_types_for("hoth").size(), 6, "Hoth-Roster umfasst sechs Gegnertypen")
 	for type in CampaignData.enemy_types_for("hoth"):
 		check(GameData.is_enemy_type(type), "%s ist ein gültiger Gegnertyp" % type)
 	check(CampaignData.enemy_types_for("unbekannt").is_empty(), "unbekannter Planet hat keine Gegner")
@@ -66,13 +67,27 @@ func test_global_units_are_separate_from_planet_enemies_and_cosmetics() -> void:
 
 func test_level_definitions_carry_waves_and_objectives() -> void:
 	var def := CampaignData.get_level("hoth", "echo_base")
-	check_eq(str(def["name"]), "Echo Base")
+	check_eq(str(def["name"]), "Echo Base Perimeter")
 	check(int(def["seed"]) == 7)
 	check_eq(str(def["biome"]), "ice")
 	check_eq(str(def["map"]), "echo_base")
 	var waves := CampaignData.waves_for("hoth", "echo_base")
 	check_eq(waves.size(), 10, "zehn Originalwellen")
-	check_eq(waves, GameData.WAVES, "Wellen kommen unverändert aus den Originaldaten")
+	check_eq(waves, HothLevels.waves_for("echo_base"), "Wellen stammen aus der Leveldefinition")
+	for wave_index in range(1, 11):
+		check_eq(GameData.wave_enemy_count(wave_index), [10, 16, 17, 21, 23, 28, 32, 40, 47, 34][wave_index - 1], "Original-Gegnerzahl Welle %d unverändert" % wave_index)
+	RouteData.apply_level("echo_base")
+	check_eq(RouteData.ORDER, ["main"] as Array[String], "Level 1 nutzt genau einen Hauptweg")
+	check_eq(RouteData.wave_route_counts((waves[9] as Dictionary)), {"main": 34}, "Welle 10 nutzt den Hauptweg")
+	RouteData.reset()
+	for level_id in CampaignData.level_ids_for("hoth"):
+		var level_waves := CampaignData.waves_for("hoth", level_id)
+		check_eq(level_waves.size(), 10, "%s besitzt zehn Wellen" % level_id)
+		var boss_groups := 0
+		for group in (level_waves[9] as Dictionary).get("spawn", []):
+			if str((group as Dictionary).get("type", "")) == "atAt":
+				boss_groups += 1
+		check_eq(boss_groups, 1, "%s: Welle 10 enthält den AT-AT-Boss" % level_id)
 	var objective := CampaignData.objective_for("hoth", "echo_base")
 	check_eq(str(objective["type"]), "defend_base")
 	check_eq(int(objective["lives"]), 20)

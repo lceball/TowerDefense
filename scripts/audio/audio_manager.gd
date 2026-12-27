@@ -916,6 +916,10 @@ func _on_control_pressed(btn: BaseButton) -> void:
 	var ev := "ui_click"
 	if btn.has_meta("eb_sfx_press"):
 		ev = str(btn.get_meta("eb_sfx_press"))
+		# Leerer Wert: Der Knopf spielt seinen Druck-Sound selbst (z. B. Skill-Knoten:
+		# ui_confirm bei Erfolg, ui_error bei fehlenden Punkten) – kein doppelter Klick.
+		if ev.is_empty():
+			return
 	play(ev)
 
 

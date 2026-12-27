@@ -119,9 +119,13 @@ func test_menu_scene_has_required_nodes_and_valid_path() -> void:
 func test_start_button_switches_to_gameplay_with_full_hud() -> void:
 	_game.main_menu.get_button("start").pressed.emit()
 	check(_game.is_in_menu(), "Start öffnet zuerst die Planetenauswahl")
-	check(_game.campaign_screen.is_open())
-	_game.campaign_screen.get_planet_card("hoth").pressed.emit()
-	_game.campaign_screen.get_map_card("echo_base").pressed.emit()
+	check(_game.galaxy_selection.is_open())
+	_game.galaxy_selection.complete_transition_now()
+	_game.galaxy_selection.get_hoth_button().pressed.emit()
+	_game.galaxy_selection.complete_transition_now()
+	_game.galaxy_selection.select_mission("echo_base")
+	check(_game.galaxy_selection.get_card().is_showing())
+	_game.galaxy_selection.get_card().get_start_button().pressed.emit()
 	check(_game.is_playing())
 	check(_game.hud.visible)
 	check(_game.main_menu.is_closing(), "Hauptmenü blendet weich aus")
@@ -202,30 +206,53 @@ func test_new_tower_types_build_with_their_costs_and_jedi_dock() -> void:
 		var tower := _game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower
 		towers.append(tower)
 		check_eq(tower.get_type(), types[i])
-	check_eq(_game.economy.resources, 630 - 60 - 110 - 120 - 130, "Kosten 60 / 110 / 120 / 130")
+	# Phase 2: Mit der vierten Einheit sind drei unterschiedliche Synergien aktiv –
+	# das optionale Ziel „Synergieexperte“ schaltet einmalig +50 Credits frei.
+	check(_game.get_objectives().is_completed("synergy_expert"), "Synergieexperte nach drei aktiven Synergien erfüllt")
+	check_eq(_game.economy.resources, 630 - 60 - 110 - 120 - 130 + 50, "Kosten 60 / 110 / 120 / 130 + 50 Zielbonus")
 	check_eq(_game.hud.get_towers_value(), "4")
 
 	var ahsoka := towers[2]
-	check_eq(str(ahsoka.stats["weapon_kind"]), "melee", "Ahsoka kämpft auf Stufe 1 nur im Nahkampf")
+	check_eq(str(ahsoka.stats["weapon_kind"]), "melee", "Ahsoka kämpft ohne Skills nur im Nahkampf")
 	check(not bool(ahsoka.stats["sabre_throw"]))
 	_game.set_selected_tower(ahsoka)
 	var info := _game.hud.get_tower_info_text()
 	check(info.contains("Ahsoka Tano"))
 	check(info.contains("Nur Nahkampf mit Lichtschwert"))
-	check(info.contains("Schaden: 26 · RW: 78"))
+	# Ahsoka (-9, 2) und Anakin (-4, 0) stehen im Jedi-Kampfverbund: +15 % Schaden, +8 % Feuerrate.
+	check(_game.is_synergy_active("jedi_bond"), "Jedi-Kampfverbund ist aktiv")
+	check_almost_eq(float(ahsoka.stats["damage"]), 26.0 * 1.15, 0.01, "Ahsoka-Schaden mit Jedi-Kampfverbund")
+	check(info.contains("Schaden: %s · RW: 78" % _fmt_stat(float(ahsoka.stats["damage"]))))
 	check(info.contains("Verkauf: +72"))
-	var upgrade_button := _game.hud.get_upgrade_button()
-	check_eq(upgrade_button.text, "Upgrade: Lichtschwertwurf (140)")
-	upgrade_button.pressed.emit()
-	check_eq(ahsoka.get_level(), 2)
-	check_eq(str(ahsoka.stats["weapon_kind"]), "sabre", "Stufe 2 schaltet den Lichtschwertwurf frei")
+	# Der Skill Tree ist der einzige Weg: erst XP sammeln (Level 2 = 60 XP = 1 Punkt), dann freischalten.
+	check(not _game.hud.has_method("get_upgrade_button"), "kein Credit-Upgrade mehr im Trupp-Panel")
+	check_eq(_game.hud.get_skill_button().text, "SKILL TREE", "ohne Punkte kein Zähler")
+	check(not _game.hud.get_skill_button().disabled)
+	_game.hud.get_skill_button().pressed.emit()
+	check(_game.is_skill_tree_open(), "Skill-Button öffnet den Skill Tree der ausgewählten Einheit")
+	check_eq(_game.get_skill_tree_panel().get_tower(), ahsoka)
+	check_eq(_game.get_skill_tree_panel().node_state("ahsoka_b1"), "ready", "ohne Punkte nicht freischaltbar")
+	_game.close_skill_tree()
+	check(not _game.is_skill_tree_open())
+	ahsoka.add_xp(60.0)
+	check_eq(ahsoka.get_level(), 2, "60 XP bringen Charakterstufe 2")
+	check_eq(_game.hud.get_toast_text(), "Ahsoka Tano erreicht Level 2 – +1 Skillpunkt!")
+	check_eq(_game.hud.get_skill_button().text, "SKILL TREE · 1")
+	_game.hud.get_skill_button().pressed.emit()
+	check(_game.is_skill_tree_open())
+	check_eq(_game.get_skill_tree_panel().node_state("ahsoka_b1"), "available")
+	_game._on_skill_unlock_requested("ahsoka_b1")
+	check_eq(str(ahsoka.stats["weapon_kind"]), "sabre", "Lichtschwertwurf per Skill-Tree-Knoten freigeschaltet")
 	check(bool(ahsoka.stats["sabre_throw"]))
-	check_eq(_game.hud.get_toast_text(), "Lichtschwertwurf – Stufe 2 erreicht!")
+	check_eq(ahsoka.get_progress().available_points(), 0)
+	_game.close_skill_tree()
 	info = _game.hud.get_tower_info_text()
 	check(info.contains("Lichtschwertwurf freigeschaltet"))
-	check(info.contains("Schaden: 39 · RW: 165"))
+	check_almost_eq(float(ahsoka.stats["damage"]), 26.0 * 1.15, 0.01, "Lichtschwertwurf ändert den Basisschaden nicht")
+	check(info.contains("Schaden: %s · RW: 165" % _fmt_stat(float(ahsoka.stats["damage"]))))
 	check(info.contains("Fläche: 42"))
-	check(info.contains("Verkauf: +156"))
+	check(info.contains("Verkauf: +72"), "Skillpunkte kosten keine Credits")
+	check_eq(_game.economy.resources, 630 - 60 - 110 - 120 - 130 + 50, "Skill-Tree kostet keine Credits (+50 einmalige Zielprämie Synergieexperte)")
 
 
 func test_building_clone_trooper_costs_sixty_credits_and_respects_credits() -> void:
@@ -276,13 +303,16 @@ func test_building_on_occupied_or_invalid_place_shows_original_toast() -> void:
 	check_eq(_game.economy.resources, 140)
 
 	# Auf der Straße, außerhalb des Spielfelds und in Echo Base ist kein Bau erlaubt.
-	check(not _game.can_place_at(Vector2(0.0, 3.5)), "Straße ist gesperrt")
-	check(_game.placement_reason(Vector2(0.0, 3.5)) == PlacementRules.REASON_PATH)
+	var road_sample: Vector2 = _game.map.route_centerline_2d("main")[_game.map.route_centerline_2d("main").size() / 2]
+	var base_sample := Vector2(14.5, 3.5)
+	check(not _game.can_place_at(road_sample), "Straße ist gesperrt")
+	check(_game.placement_reason(road_sample) == PlacementRules.REASON_PATH)
 	check(not _game.can_place_at(Vector2(25.0, 0.0)), "Hintergrund ist gesperrt")
-	check(not _game.can_place_at(Vector2(15.0, 6.0)), "Echo Base ist gesperrt")
-	check(not _game.place_tower_at(Vector2(0.0, 3.5), "clone_trooper"))
+	check(not _game.can_place_at(base_sample), "Echo Base ist gesperrt")
+	check(not _game.place_tower_at(road_sample, "clone_trooper"))
 	check_eq(_game.hud.get_toast_text(), "Dort ist kein Platz zum Bauen.")
-	check(not _game.place_tower_at(Vector2(0.0, 3.6), "clone_trooper"), "zu nah an der Straße")
+	var road_near := road_sample + Vector2(0.2, 0.0)
+	check(not _game.place_tower_at(road_near, "clone_trooper"), "zu nah an der Straße")
 	check(not _game.place_tower_at(Vector2(-17.3, 2.0), "clone_trooper"), "zu nah am Spielfeldrand")
 	check(not _game.place_tower_at(FREE_POINTS[3] + Vector2(0.6, 0.0), "clone_trooper"), "zu nah an einem anderen Turm")
 	check_eq(_game.economy.resources, 140)
@@ -471,14 +501,14 @@ func test_autostart_toggle_countdown_and_auto_start() -> void:
 	check_eq(_game.hud.get_wave_button().text, "Welle 1 läuft")
 	check(not _game.hud.is_phase_badge_visible())
 
-	# Welle abschließen: Autostart setzt den Timer für Welle 2 neu.
+	# Welle abschließen: Autostart setzt den Timer für Welle 2 neu (Vorbereitungszeit, Standard 10 s).
 	_game.wave_manager.advance(1000.0)
 	for enemy in _game.get_active_enemies():
 		enemy.take_damage(1000.0)
 	check_eq(_game.hud.get_wave_button().text, "Welle 2 starten")
-	check_almost_eq(_game.get_autostart_timer(), 2.5, 0.001)
-	check_eq(_game.hud.get_phase_badge_text(), "Autostart · Welle 2 („Vorstoß“) beginnt in 2.5 s")
-	check_eq(_game.hud.get_wave_info_text(), "Autostart: Welle 2 („Vorstoß“) beginnt in 2.5 s")
+	check_almost_eq(_game.get_autostart_timer(), 10.0, 0.001)
+	check_eq(_game.hud.get_phase_badge_text(), "Autostart · Welle 2 („Vorstoß“) beginnt in 10.0 s")
+	check_eq(_game.hud.get_wave_info_text(), "Autostart: Welle 2 („Vorstoß“) beginnt in 10.0 s")
 
 	auto_button.pressed.emit()
 	check(not _game.is_autostart())
@@ -521,10 +551,11 @@ func test_help_popup_and_escape_order() -> void:
 	_press_key(KEY_ESCAPE)
 	check(not _game.hud.is_help_visible(), "Esc schließt danach die Hilfe")
 	_press_key(KEY_ESCAPE)
-	check(_game.settings_panel.is_open(), "Esc öffnet bei leerer Auswahl die Einstellungen")
+	check(_game.is_pause_menu_open(), "Esc öffnet bei leerer Auswahl das Pausenmenü")
+	check(not _game.settings_panel.is_open(), "Esc öffnet nicht mehr direkt die Einstellungen")
 	check_eq(Engine.time_scale, 0.0)
-	_game.settings_panel.press_cancel()
-	check(not _game.settings_panel.is_open())
+	_game.close_pause_menu()
+	check(not _game.is_pause_menu_open())
 	check_eq(Engine.time_scale, 1.0)
 	help_button.pressed.emit()
 	check(_game.hud.is_help_visible())
@@ -533,6 +564,13 @@ func test_help_popup_and_escape_order() -> void:
 
 
 # --- Einstellungen im Spiel ---------------------------------------------------
+
+## Gleiche Zahlenformatierung wie Game._fmt_stat (HUD-Infotext).
+func _fmt_stat(value: float) -> String:
+	if absf(value - roundf(value)) < 0.05:
+		return str(int(roundf(value)))
+	return "%.1f" % value
+
 
 func _pick(panel: SettingsPanel, key: String, value: Variant) -> void:
 	var select := panel.get_select(key)

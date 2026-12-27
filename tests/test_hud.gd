@@ -36,10 +36,12 @@ func test_initial_state_matches_original_defaults() -> void:
 	check_eq(_hud.get_speed(), 1)
 	check(not _hud.is_autostart_on())
 	check_eq(_hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
-	check(_hud._upgrade_button.disabled)
+	check(_hud._skill_button.disabled, "ohne Auswahl kein Skill-Tree-Knopf")
 	check(_hud._sell_button.disabled)
-	check_eq(_hud._upgrade_button.text, "Upgrade")
+	check_eq(_hud._skill_button.text, "SKILL TREE")
 	check_eq(_hud._sell_button.text, "Verkaufen")
+	check(not _hud.has_method("get_upgrade_button"), "kein Upgrade-Knopf mehr im HUD")
+	check(not _hud.has_method("set_skill_tree_state"), "kein globaler Skill-Tree-Knopf mehr")
 	check(not _hud.is_help_visible())
 	check(not _hud.is_end_overlay_visible())
 	check(not _hud.is_phase_badge_visible())
@@ -184,7 +186,7 @@ func test_build_cards_match_original_data() -> void:
 	var jedi_texts := collect_texts(_hud.get_card("ahsoka"))
 	check(jedi_texts.has("Ahsoka Tano"))
 	check(jedi_texts.has("120 Credits"))
-	check(jedi_texts.has("Nahkampf mit zwei Lichtschwertern. Ab Stufe 2 Wurf."))
+	check(jedi_texts.has("Nahkampf mit zwei Lichtschwertern. Wurf per Skill Tree."))
 
 
 func _find_portrait(node: Node) -> UnitPortrait:
@@ -243,20 +245,63 @@ func test_build_state_selection_availability_and_events() -> void:
 
 
 func test_tower_dock_info_and_enabled_state() -> void:
-	_hud.show_tower_info("[b]Klon-Soldat[/b] · Stufe 1\nSchaden: 9", "Upgrade: Doppelschütze (70 Credits)", true, "Verkaufen (+36)", true)
+	# Kompatibler Text-Aufruf ohne Upgrade-Knopf: nur Verkaufen, Skill Tree bleibt aus.
+	_hud.show_tower_info("[b]Klon-Soldat[/b] · Basisausführung\nSchaden: 9", "Verkaufen (+36)", true)
 	check(_hud.get_tower_info_text().contains("Klon-Soldat"))
-	check_eq(_hud._upgrade_button.text, "Upgrade: Doppelschütze (70 Credits)")
 	check_eq(_hud._sell_button.text, "Verkaufen (+36)")
-	check(not _hud._upgrade_button.disabled)
 	check(not _hud._sell_button.disabled)
-	check_almost_eq(_hud._upgrade_button.modulate.a, 1.0)
-	_hud.show_tower_info("x", "Maximale Stufe erreicht", false, "Verkaufen (+36)", true)
-	check(_hud._upgrade_button.disabled)
-	check_almost_eq(_hud._upgrade_button.modulate.a, 0.45)
+	check(_hud._skill_button.disabled, "Text-Aufruf hat keinen Trupp für den Skill Tree")
+	_hud.show_tower_info("x", "Verkaufen (+36)", false)
+	check(_hud._sell_button.disabled)
+	check_almost_eq(_hud._sell_button.modulate.a, 0.45)
 	_hud.show_tower_idle()
 	check_eq(_hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
-	check(_hud._upgrade_button.disabled)
+	check(_hud._skill_button.disabled)
 	check(_hud._sell_button.disabled)
+
+
+## Strukturierte Trupp-Anzeige: Skill-Button zeigt die verfügbaren Punkte des Individuums,
+## Spezialisierung und Skill-Zeile erscheinen, ein Upgrade-Knopf existiert nicht.
+func test_tower_selection_shows_individual_skill_progress() -> void:
+	var info := {
+		"type": "ahsoka",
+		"name": "Ahsoka Tano",
+		"damage": "26",
+		"range": "58",
+		"fire_rate": "1,7",
+		"kills": "3",
+		"sell": "+72",
+		"ability": "Lichtschwertwurf freigeschaltet",
+		"has_ability": true,
+		"ability_name": "Doppelklingenwirbel",
+		"ability_state": "",
+		"ability_cooldown_left": 0.0,
+		"ability_cooldown_total": 16.0,
+		"skill_line": "Level 4 · 320 XP · 2 Punkte",
+		"skill_points": 2,
+		"specialization": "Wirbelwind",
+		"skill_used": 3,
+		"skill_total": 5,
+	}
+	_hud.show_tower_selection(info, "Verkaufen (+72)", true)
+	check_eq(_hud._skill_button.text, "SKILL TREE · 2")
+	check(not _hud._skill_button.disabled)
+	check_eq(_hud.get_tower_skill_text(), "Level 4 · 320 XP · 2 Punkte")
+	check_eq(_hud.get_tower_spec_text(), "Spezialisierung: Wirbelwind")
+	check(_hud._ability_button.visible)
+	check(not _hud.has_method("get_upgrade_button"), "kein Credit-Upgrade-Knopf im Trupp-Panel")
+	var pressed := [0]
+	var probe := func() -> void: pressed[0] += 1
+	_hud.skill_tree_pressed.connect(probe)
+	_hud._skill_button.pressed.emit()
+	check_eq(pressed[0], 1, "Skill-Button sendet skill_tree_pressed")
+	_hud.skill_tree_pressed.disconnect(probe)
+	info["skill_points"] = 0
+	_hud.show_tower_selection(info, "Verkaufen (+72)", true)
+	check_eq(_hud._skill_button.text, "SKILL TREE")
+	_hud.show_tower_idle()
+	check_eq(_hud.get_tower_skill_text(), "")
+	check(_hud._skill_button.disabled)
 
 
 func test_help_popup_toggles() -> void:
@@ -349,21 +394,21 @@ func test_play_enter_and_hide_immediately() -> void:
 
 
 func test_font_sizes_follow_gui_scale() -> void:
-	# Einheitenkarte: Name 13 px, Kosten 14 px, Beschreibung 12 px, Tastenkapsel/Status 11 px.
+	# Runde 3 (kompaktes Feldterminal): Einheitenkarte Name 11 px, Kosten 12 px, Beschreibung 10 px, Tastenkapsel 9 px.
 	var card_sizes: Array = []
 	_label_sizes(_hud.get_card("clone_trooper"), card_sizes)
-	check(card_sizes.has(13), "Kartenname 13 px")
-	check(card_sizes.has(14), "Kosten 14 px")
-	check(card_sizes.has(12), "Beschreibung 12 px")
-	check(card_sizes.has(11), "Tastenkapsel und Status 11 px")
-	check(not card_sizes.has(10), "keine Schrift unter 11 px")
+	check(card_sizes.has(12), "Kosten 12 px")
+	check(card_sizes.has(11), "Kartenname 11 px")
+	check(card_sizes.has(10), "Beschreibung und Status 10 px")
+	check(card_sizes.has(9), "Tastenkapsel 9 px")
+	check(not card_sizes.has(13) and not card_sizes.has(14), "Karte nutzt keine alten Großschriften mehr")
 	var stats_sizes: Array = []
 	_label_sizes(_hud._credits_value.get_parent().get_parent().get_parent(), stats_sizes)
-	check(stats_sizes.has(11), "Stat-Beschriftung 11 px")
-	check(stats_sizes.has(20), "Stat-Wert 20 px")
+	check(stats_sizes.has(9), "Stat-Beschriftung 9 px")
+	check(stats_sizes.has(16), "Stat-Wert 16 px")
 	var wave_sizes: Array = []
 	_label_sizes(_hud._wave_dock, wave_sizes)
-	check(wave_sizes.has(15), "Wellenbutton 15 px")
-	check(wave_sizes.has(12), "Welleninfo 12 px")
-	check(wave_sizes.has(11), "Tempo-Beschriftung 11 px")
-	check(wave_sizes.has(17), "Wellenname 17 px")
+	check(wave_sizes.has(14), "Wellenname 14 px")
+	check(wave_sizes.has(13), "Wellenbutton 13 px")
+	check(wave_sizes.has(10), "Welleninfo und Zustand 10 px")
+	check(not wave_sizes.has(17) and not wave_sizes.has(15), "Wellendock nutzt keine alten Großschriften mehr")

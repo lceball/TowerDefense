@@ -119,6 +119,24 @@ static func events() -> Dictionary:
 	e["step_atst"] = _def(_v("enemies", ["step_atst_1", "step_atst_2"]), "Enemies", -4.0, 7, {"spatial": true, "pitch_min": 0.94, "pitch_max": 1.05, "max_instances": 2, "cooldown_ms": 160, "unit_size": 13.0, "max_distance": 46.0})
 	e["step_atat"] = _def(_v("enemies", ["step_atat_1", "step_atat_2"]), "Enemies", 1.0, 9, {"spatial": true, "pitch_min": 0.95, "pitch_max": 1.03, "max_instances": 2, "cooldown_ms": 320, "unit_size": 26.0, "max_distance": 92.0})
 	e["amb_ice_creak"] = _def(_v("ambience", ["amb_ice_creak_1", "amb_ice_creak_2", "amb_ice_creak_3"]), "Ambience", -14.0, 2, {"spatial": true, "max_instances": 2, "cooldown_ms": 1500, "unit_size": 9.0, "max_distance": 40.0, "pitch_min": 0.92, "pitch_max": 1.06})
+
+	# --- Kampfsystem-Overhaul: Fähigkeiten, Schilde, Techniker, Bossphasen, Synergien ---
+	e["ability_whirl"] = _def(_v("weapons", ["ability_whirl"]), "Weapons", -3.0, 8, {"spatial": true, "max_instances": 2, "cooldown_ms": 180, "unit_size": 16.0, "max_distance": 52.0})
+	e["ability_force_push"] = _def(_v("weapons", ["ability_force_push"]), "Weapons", -2.0, 9, {"spatial": true, "max_instances": 2, "cooldown_ms": 220, "unit_size": 22.0, "max_distance": 62.0})
+	e["ability_precision_salvo"] = _def(_v("weapons", ["ability_precision_salvo"]), "Weapons", -4.0, 7, {"spatial": true, "max_instances": 3, "cooldown_ms": 140, "unit_size": 16.0, "max_distance": 52.0})
+	e["ability_ion_emp"] = _def(_v("weapons", ["ability_ion_emp"]), "Weapons", -2.0, 9, {"spatial": true, "max_instances": 2, "cooldown_ms": 220, "unit_size": 22.0, "max_distance": 62.0})
+	e["hit_shield"] = _def(_v("weapons", ["hit_shield_1", "hit_shield_2"]), "Weapons", -5.0, 5, {"spatial": true, "pitch_min": 0.94, "pitch_max": 1.06, "max_instances": 4, "cooldown_ms": 32, "unit_size": 13.0, "max_distance": 44.0})
+	e["hit_scout"] = _def(_v("weapons", ["hit_scout_1"]), "Weapons", -7.5, 4, {"spatial": true, "pitch_min": 0.94, "pitch_max": 1.08, "max_instances": 4, "cooldown_ms": 28, "unit_size": 11.0, "max_distance": 38.0})
+	e["scout_dash"] = _def(_v("enemies", ["scout_dash"]), "Enemies", -7.0, 3, {"spatial": true, "pitch_min": 0.95, "pitch_max": 1.08, "max_instances": 4, "cooldown_ms": 70, "unit_size": 9.0, "max_distance": 32.0})
+	e["enemy_death_scout"] = _def(_v("enemies", ["enemy_death_scout_1", "enemy_death_scout_2"]), "Enemies", -5.0, 5, {"spatial": true, "pitch_min": 0.94, "pitch_max": 1.06, "max_instances": 4, "cooldown_ms": 45, "unit_size": 11.0, "max_distance": 36.0})
+	e["shield_activate"] = _def(_v("enemies", ["shield_activate"]), "Enemies", -4.0, 7, {"spatial": true, "max_instances": 3, "cooldown_ms": 180, "unit_size": 12.0, "max_distance": 42.0})
+	e["shield_overload"] = _def(_v("enemies", ["shield_overload"]), "Explosions", -2.5, 9, {"spatial": true, "max_instances": 2, "cooldown_ms": 220, "unit_size": 14.0, "max_distance": 46.0, "duck_db": -1.5, "duck_ms": 450})
+	e["repair_weld"] = _def(_v("enemies", ["repair_weld"]), "Enemies", -10.0, 3, {"spatial": true, "max_instances": 3, "cooldown_ms": 330, "unit_size": 8.0, "max_distance": 30.0})
+	e["boss_phase_shield"] = _def(_v("events", ["boss_phase_shield"]), AudioDefs.BUS_EVENTS, -1.5, 10, {"max_instances": 1, "cooldown_ms": 1200, "duck_db": -4.0, "duck_ms": 1800})
+	e["boss_phase_critical"] = _def(_v("events", ["boss_phase_critical"]), AudioDefs.BUS_EVENTS, -1.0, 10, {"max_instances": 1, "cooldown_ms": 1200, "duck_db": -4.5, "duck_ms": 2000})
+	e["boss_destroy"] = _def(_v("events", ["boss_destroy"]), AudioDefs.BUS_EVENTS, 0.5, 10, {"spatial": true, "max_instances": 1, "cooldown_ms": 1500, "unit_size": 34.0, "max_distance": 110.0, "duck_db": -5.0, "duck_ms": 2200})
+	e["event_synergy"] = _def(_v("events", ["event_synergy"]), AudioDefs.BUS_EVENTS, -8.0, 4, {"max_instances": 2, "cooldown_ms": 900})
+	e["ability_ready"] = _def(_v("ui", ["ability_ready"]), "UI", -10.0, 4, {"max_instances": 1, "cooldown_ms": 250})
 	_events = e
 	return _events
 

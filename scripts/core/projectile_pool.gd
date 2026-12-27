@@ -15,6 +15,10 @@ signal projectile_exploded(projectile: Projectile, position: Vector3)
 var _pool: NodePool
 var _projectiles_parent: Node3D
 
+## Zentraler Schadensauflöser (Game), wird an jedes Projektil durchgereicht.
+## Signatur: (enemy, base, ion_bonus, kind, armor_pierce, tower) -> angewandter Schaden.
+var damage_resolver: Callable = Callable()
+
 
 func _ready() -> void:
 	_projectiles_parent = Node3D.new()
@@ -28,6 +32,7 @@ func fire(origin: Vector3, target: Enemy, damage: float) -> Projectile:
 	if _pool == null or target == null:
 		return null
 	var projectile := _pool.acquire() as Projectile
+	projectile.damage_resolver = damage_resolver
 	projectile.launch(origin, target, damage, projectile_speed)
 	return projectile
 
@@ -42,6 +47,7 @@ func fire_typed(origin: Vector3, target: Enemy, damage: float, options: Dictiona
 	if kind != "sabre" and target == null:
 		return null
 	var projectile := _pool.acquire() as Projectile
+	projectile.damage_resolver = damage_resolver
 	projectile.launch_shot(origin, target, damage, projectile_speed, options)
 	return projectile
 

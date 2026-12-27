@@ -22,6 +22,7 @@ var _quality: String = "high"
 var _effective: Dictionary = {}
 var _high_contrast: bool = false
 var _space_mode: bool = false
+var _blizzard: bool = false
 var _hoth_state: Dictionary = {}
 
 
@@ -229,6 +230,38 @@ func _apply_environment_graphics() -> void:
 				env.fog_density = 0.0011
 				env.fog_aerial_perspective = 0.45
 				env.fog_sky_affect = 0.04
+		if _blizzard:
+			# Schwerer Schneesturm: dichterer Nebel, kühleres Streulicht, weniger Kontrast.
+			env.fog_density *= 2.6
+			env.fog_light_color = Color(0.76, 0.85, 0.95)
+			env.fog_light_energy = 1.05
+			env.fog_sun_scatter = 0.06
+			env.fog_sky_affect = 0.16
+			env.ambient_light_energy = 0.44
+			if env.adjustment_enabled:
+				env.adjustment_saturation = 0.86 if not high_contrast else 1.0
+			env.tonemap_exposure = 0.86
+		else:
+			env.ambient_light_energy = 0.36
+			env.fog_light_color = FOG_COLOR
+			env.fog_light_energy = 0.78
+			env.fog_sun_scatter = 0.20
+			env.tonemap_exposure = 0.94
+
+
+## Schwerer Schneesturm an/aus (dynamisches Ereignis): Sicht, Licht und Nebel ändern
+## sich sichtbar, werden beim Ende aber exakt nach den Grafikwerten wiederhergestellt.
+func set_blizzard(active: bool) -> void:
+	if _blizzard == active:
+		return
+	_blizzard = active
+	if not _space_mode:
+		_apply_environment_graphics()
+		_apply_light_graphics()
+
+
+func is_blizzard() -> bool:
+	return _blizzard
 
 
 ## Schattenstufe und Fülllicht aus den zuletzt gesetzten Grafikwerten.
@@ -291,6 +324,8 @@ func _apply_light_graphics() -> void:
 			_sun.directional_shadow_split_2 = split_2
 			_sun.directional_shadow_split_3 = split_3
 			RenderingServer.directional_shadow_atlas_set_size(atlas, true)
+	if _sun != null and not _space_mode:
+		_sun.light_energy = SUN_ENERGY * (0.58 if _blizzard else 1.0)
 	if _fill != null and not _space_mode:
 		_fill.light_energy = FILL_ENERGY + (0.12 if shadows == "off" else 0.0)
 

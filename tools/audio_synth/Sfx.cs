@@ -1243,5 +1243,245 @@ namespace AudioSynth
         {
             return ExplosionAtAtDeath(rng, variant);
         }
+
+        // =====================================================================
+        //  Erweiterung Kampfsystem-Overhaul: Fähigkeiten, Schilde, Techniker,
+        //  Späher, Bossphasen und Synergie-Rückmeldung.
+        // =====================================================================
+
+        // Ahsoka – Doppelklingenwirbel: zwei schnelle Klingenbögen (hoch) + tiefes Brummen.
+        public static double[] AbilityWhirl(Random rng)
+        {
+            double dur = 0.85;
+            var buf = Dsp.Buf(dur);
+            for (int i = 0; i < 3; i++)
+            {
+                var whoosh = NoiseBurst(0.24, 0.09, 0.035, false, rng);
+                Dsp.Filter(whoosh, Dsp.BandPass(i % 2 == 0 ? 2100 : 2600, 1.3));
+                Dsp.Add(buf, Gain(whoosh, 0.85), 1.0, 0.02 + 0.15 * i);
+                var hum = ToneSweep(0.22, i % 2 == 0 ? 330 : 262, i % 2 == 0 ? 180 : 150, 0.6, 0.02, 0.07, 0, 1);
+                Dsp.Add(buf, Gain(hum, 0.55), 1.0, 0.03 + 0.15 * i);
+            }
+            var low = ToneSweep(0.6, 96, 70, 0.7, 0.04, 0.22, 0, 0);
+            Dsp.Add(buf, Gain(low, 0.45), 1.0, 0.0);
+            return Finish(Dsp.ReverbMono(buf, 0.25, 0.5, 0.12, 0.95), 0.86);
+        }
+
+        // Anakin – Machtstoß: tiefe Druckwelle mit kurzem Aufbau.
+        public static double[] AbilityForcePush(Random rng)
+        {
+            double dur = 0.9;
+            var buf = Dsp.Buf(dur);
+            var boom = ToneSweep(0.55, 92, 34, 0.45, 0.006, 0.16, 0, 0);
+            Dsp.Add(buf, Gain(boom, 1.0), 1.0, 0.03);
+            var air = NoiseBurst(0.5, 0.14, 0.03, true, rng);
+            Dsp.Filter(air, Dsp.LowPass(520, 0.9));
+            Dsp.Add(buf, Gain(air, 0.75), 1.0, 0.03);
+            var shimmer = Bell(0.5, 220, 0.16, 0.01, new[] { 1.0, 0.45, 0.2 });
+            Dsp.Add(buf, Gain(shimmer, 0.22), 1.0, 0.02);
+            return Finish(Dsp.ReverbMono(buf, 0.35, 0.45, 0.16, 0.92), 0.9);
+        }
+
+        // 501st – Präzisionssalve: fünf scharfe, hoch gestimmte Blasterschüsse.
+        public static double[] AbilityPrecisionSalvo(Random rng)
+        {
+            double dur = 1.05;
+            var buf = Dsp.Buf(dur);
+            for (int i = 0; i < 5; i++)
+            {
+                var snap = ToneSweep(0.11, 1500 + 90 * i, 320, 0.4, 0.001, 0.035, 0, 1);
+                Dsp.Add(buf, Gain(snap, 0.8), 1.0, 0.015 + 0.145 * i);
+                var puff = NoiseBurst(0.09, 0.025, 0.002, false, rng);
+                Dsp.Filter(puff, Dsp.HighPass(1400, 0.7));
+                Dsp.Add(buf, Gain(puff, 0.5), 1.0, 0.015 + 0.145 * i);
+            }
+            return Finish(Dsp.ReverbMono(buf, 0.2, 0.5, 0.1, 0.95), 0.82);
+        }
+
+        // 212th – Ionen-EMP: Aufladen, dann elektrische Entladung mit Nachhall.
+        public static double[] AbilityIonEmp(Random rng)
+        {
+            double dur = 1.15;
+            var buf = Dsp.Buf(dur);
+            var charge = ToneSweep(0.22, 180, 920, 0.8, 0.05, 0.5, 0, 1);
+            Dsp.Add(buf, Gain(charge, 0.5), 1.0, 0.0);
+            var zap = NoiseBurst(0.35, 0.07, 0.002, false, rng);
+            Dsp.Filter(zap, Dsp.BandPass(2400, 0.8));
+            Dsp.Add(buf, Gain(zap, 0.95), 1.0, 0.2);
+            var thump = ToneSweep(0.45, 110, 42, 0.5, 0.004, 0.12, 0, 0);
+            Dsp.Add(buf, Gain(thump, 0.85), 1.0, 0.2);
+            for (int i = 0; i < 4; i++)
+            {
+                var crack = NoiseBurst(0.05, 0.012, 0.001, false, rng);
+                Dsp.Filter(crack, Dsp.HighPass(3000, 0.8));
+                Dsp.Add(buf, Gain(crack, 0.5), 1.0, 0.26 + 0.09 * i + 0.02 * rng.NextDouble());
+            }
+            return Finish(Dsp.ReverbMono(buf, 0.3, 0.4, 0.14, 0.94), 0.9);
+        }
+
+        // Kurzer heller Ping, wenn eine Spezialfähigkeit wieder bereit ist.
+        public static double[] AbilityReady(Random rng)
+        {
+            double dur = 0.34;
+            var buf = Dsp.Buf(dur);
+            Dsp.Add(buf, Gain(Bell(0.3, 880, 0.09, 0.004, new[] { 1.0, 0.4, 0.15 }), 0.8), 1.0, 0.0);
+            Dsp.Add(buf, Gain(Bell(0.3, 1320, 0.07, 0.004, new[] { 1.0, 0.3 }), 0.35), 1.0, 0.055);
+            return Finish(buf, 0.62);
+        }
+
+        // Treffer auf einen Energieschild: heller, metallisch verzerrter Abpraller.
+        public static double[] HitShield(Random rng, int variant)
+        {
+            double dur = 0.26;
+            var buf = Dsp.Buf(dur);
+            var zap = ToneSweep(0.16, variant == 0 ? 980 : 1240, 420, 0.5, 0.001, 0.05, 0, 1);
+            Dsp.Add(buf, Gain(zap, 0.8), 1.0, 0.0);
+            var ring = MetalClang(0.18, 640 + 120 * variant, 0.03, 0.5, rng);
+            Dsp.Add(buf, Gain(ring, 0.4), 1.0, 0.01);
+            var fizz = NoiseBurst(0.12, 0.03, 0.002, false, rng);
+            Dsp.Filter(fizz, Dsp.HighPass(2600, 0.8));
+            Dsp.Add(buf, Gain(fizz, 0.35), 1.0, 0.02);
+            return Finish(buf, 0.78);
+        }
+
+        // Schild aktiviert sich: aufsteigendes Energiesummen.
+        public static double[] ShieldActivate(Random rng)
+        {
+            double dur = 0.6;
+            var buf = Dsp.Buf(dur);
+            var up = ToneSweep(0.5, 120, 520, 0.8, 0.06, 0.28, 0, 1);
+            Dsp.Add(buf, Gain(up, 0.6), 1.0, 0.0);
+            var air = NoiseBurst(0.45, 0.2, 0.08, false, rng);
+            Dsp.Filter(air, Dsp.BandPass(1800, 1.1));
+            Dsp.Add(buf, Gain(air, 0.35), 1.0, 0.02);
+            return Finish(Dsp.ReverbMono(buf, 0.2, 0.5, 0.1, 0.95), 0.72);
+        }
+
+        // Schild überlastet: Knall, Funkenschlag und abwärts laufende Entladung.
+        public static double[] ShieldOverload(Random rng)
+        {
+            double dur = 0.8;
+            var buf = Dsp.Buf(dur);
+            var pop = NoiseBurst(0.12, 0.03, 0.001, false, rng);
+            Dsp.Filter(pop, Dsp.HighPass(900, 0.8));
+            Dsp.Add(buf, Gain(pop, 0.9), 1.0, 0.0);
+            var down = ToneSweep(0.6, 680, 90, 0.5, 0.004, 0.22, 0, 1);
+            Dsp.Add(buf, Gain(down, 0.8), 1.0, 0.02);
+            for (int i = 0; i < 5; i++)
+            {
+                var c = NoiseBurst(0.05, 0.014, 0.001, false, rng);
+                Dsp.Filter(c, Dsp.BandPass(2200 + 300 * i, 0.9));
+                Dsp.Add(buf, Gain(c, 0.45), 1.0, 0.08 + 0.08 * i + 0.02 * rng.NextDouble());
+            }
+            return Finish(Dsp.ReverbMono(buf, 0.25, 0.45, 0.12, 0.94), 0.86);
+        }
+
+        // Späher-Ausweichbewegung: kurzer, heller Schneewisch.
+        public static double[] ScoutDash(Random rng)
+        {
+            double dur = 0.36;
+            var buf = Dsp.Buf(dur);
+            var air = NoiseBurst(0.3, 0.08, 0.03, false, rng);
+            Dsp.Filter(air, Dsp.BandPass(1500, 0.9));
+            Dsp.Add(buf, Gain(air, 0.8), 1.0, 0.0);
+            var chirp = ToneSweep(0.14, 720, 460, 0.6, 0.01, 0.05, 0, 1);
+            Dsp.Add(buf, Gain(chirp, 0.28), 1.0, 0.02);
+            return Finish(buf, 0.7);
+        }
+
+        // Tod eines Spähers: leichter Aufprall statt schwerer Explosion.
+        public static double[] EnemyDeathScout(Random rng, int variant)
+        {
+            double dur = 0.5;
+            var buf = Dsp.Buf(dur);
+            var puff = NoiseBurst(0.22, 0.05, 0.004, true, rng);
+            Dsp.Filter(puff, Dsp.LowPass(1200, 0.8));
+            Dsp.Add(buf, Gain(puff, 0.85), 1.0, 0.0);
+            var fall = ToneSweep(0.26, 190, 70, 0.5, 0.003, 0.07, 0, 0);
+            Dsp.Add(buf, Gain(fall, 0.55), 1.0, 0.01);
+            var clank = MetalClang(0.16, 520 + 140 * variant, 0.03, 0.5, rng);
+            Dsp.Add(buf, Gain(clank, 0.3), 1.0, 0.06);
+            return Finish(Dsp.ReverbMono(buf, 0.2, 0.5, 0.08, 0.96), 0.74);
+        }
+
+        // Schweiß-/Reparaturgeräusch: kurzes Zischen mit Funkenschlag (wiederholbar).
+        public static double[] RepairWeld(Random rng)
+        {
+            double dur = 0.42;
+            var buf = Dsp.Buf(dur);
+            var hiss = NoiseBurst(0.4, 0.16, 0.02, false, rng);
+            Dsp.Filter(hiss, Dsp.BandPass(3200, 0.9));
+            Dsp.Add(buf, Gain(hiss, 0.8), 1.0, 0.0);
+            for (int i = 0; i < 4; i++)
+            {
+                var s = NoiseBurst(0.035, 0.01, 0.001, false, rng);
+                Dsp.Filter(s, Dsp.HighPass(4200, 0.8));
+                Dsp.Add(buf, Gain(s, 0.55), 1.0, 0.03 + 0.085 * i + 0.02 * rng.NextDouble());
+            }
+            var hum = ToneSweep(0.36, 150, 140, 0.8, 0.03, 0.2, 0, 1);
+            Dsp.Add(buf, Gain(hum, 0.22), 1.0, 0.0);
+            return Finish(buf, 0.66);
+        }
+
+        // Bossphase 2: Verteidigungssystem fährt hoch (tiefes Aufladen + Schildimpuls).
+        public static double[] BossPhaseShield(Random rng)
+        {
+            double dur = 1.6;
+            var buf = Dsp.Buf(dur);
+            var charge = ToneSweep(1.1, 55, 260, 0.9, 0.2, 0.6, 0, 0);
+            Dsp.Add(buf, Gain(charge, 0.8), 1.0, 0.0);
+            var pulse = ToneSweep(0.5, 420, 180, 0.6, 0.01, 0.16, 0, 1);
+            Dsp.Add(buf, Gain(pulse, 0.5), 1.0, 0.95);
+            var air = NoiseBurst(0.9, 0.4, 0.2, true, rng);
+            Dsp.Filter(air, Dsp.BandPass(900, 0.8));
+            Dsp.Add(buf, Gain(air, 0.35), 1.0, 0.1);
+            return Finish(Dsp.ReverbMono(buf, 0.4, 0.4, 0.18, 0.92), 0.86);
+        }
+
+        // Bossphase 3: kritischer Zustand (Warnsignal, Stahlstöhnen, Rauchzischen).
+        public static double[] BossPhaseCritical(Random rng)
+        {
+            double dur = 1.5;
+            var buf = Dsp.Buf(dur);
+            for (int i = 0; i < 3; i++)
+            {
+                var alarm = Bell(0.28, i % 2 == 0 ? 392 : 311, 0.12, 0.006, new[] { 1.0, 0.5, 0.25 });
+                Dsp.Add(buf, Gain(alarm, 0.5), 1.0, 0.05 + 0.24 * i);
+            }
+            var groan = MetalClang(0.9, 120, 0.35, 0.4, rng);
+            Dsp.Add(buf, Gain(groan, 0.6), 1.0, 0.12);
+            var hiss = NoiseBurst(0.7, 0.3, 0.08, false, rng);
+            Dsp.Filter(hiss, Dsp.BandPass(2600, 0.8));
+            Dsp.Add(buf, Gain(hiss, 0.4), 1.0, 0.4);
+            return Finish(Dsp.ReverbMono(buf, 0.35, 0.45, 0.15, 0.93), 0.88);
+        }
+
+        // Boss-Zerstörung: schwere Detonation mitNachbeben und einstürzendem Metall.
+        public static double[] BossDestroy(Random rng)
+        {
+            double dur = 2.8;
+            var buf = Dsp.Buf(dur);
+            var main = ExplosionHeavy(rng, 1.6, 1.0, 0);
+            Dsp.Add(buf, Gain(main, 1.0), 1.0, 0.0);
+            var crash = CollapseGroan(rng, 1.6);
+            Dsp.Add(buf, Gain(crash, 0.65), 1.0, 0.25);
+            var second = ExplosionHeavy(rng, 1.2, 0.9, 1);
+            Dsp.Add(buf, Gain(second, 0.6), 1.0, 0.55);
+            var third = ExplosionHeavy(rng, 0.9, 0.8, 0);
+            Dsp.Add(buf, Gain(third, 0.45), 1.0, 1.15);
+            var ring = ToneSweep(1.4, 70, 28, 0.5, 0.05, 0.5, 0, 0);
+            Dsp.Add(buf, Gain(ring, 0.6), 1.0, 0.0);
+            return Finish(Dsp.ReverbMono(buf, 0.5, 0.4, 0.2, 0.9), 0.94);
+        }
+
+        // Synergie aktiviert: warmes, kurzes Zwei-Ton-Signal.
+        public static double[] EventSynergy(Random rng)
+        {
+            double dur = 0.8;
+            var buf = Dsp.Buf(dur);
+            Dsp.Add(buf, Gain(Bell(0.6, 523.25, 0.2, 0.01, new[] { 1.0, 0.4, 0.15 }), 0.6), 1.0, 0.0);
+            Dsp.Add(buf, Gain(Bell(0.6, 783.99, 0.24, 0.01, new[] { 1.0, 0.4, 0.15 }), 0.55), 1.0, 0.11);
+            return Finish(Dsp.ReverbMono(buf, 0.25, 0.5, 0.14, 0.94), 0.62);
+        }
     }
 }

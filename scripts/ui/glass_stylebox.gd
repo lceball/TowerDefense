@@ -24,6 +24,9 @@ var accent_top_width: float = 3.0
 ## Bitmaske: 1 = oben links, 2 = oben rechts, 4 = unten rechts, 8 = unten links.
 var chamfer: float = 0.0
 var chamfer_mask: int = 0
+## Dezente horizontale Scanlinien für die Frostline-Platten (0 = aus).
+var scanline_alpha: float = 0.0
+var scanline_gap: float = 6.0
 
 const CORNER_SEGMENTS := 6
 const SHADOW_LAYERS := 5
@@ -58,6 +61,14 @@ func _draw(canvas_item: RID, rect: Rect2) -> void:
 			var t := clampf((body_points[i].y - rect.position.y) / rect.size.y, 0.0, 1.0)
 			colors[i] = fill_top.lerp(fill_bottom, t)
 		RenderingServer.canvas_item_add_polygon(canvas_item, body_points, colors)
+
+	# 3b. Optionale Scanlinien (Feldterminal-Optik), nur innerhalb der Plattenfläche.
+	if scanline_alpha > 0.0 and rect.size.y > 12.0 and scanline_gap >= 2.0:
+		var line_color := Color(border_color.r, border_color.g, border_color.b, scanline_alpha)
+		var sy := rect.position.y + 3.0
+		while sy < rect.end.y - 3.0:
+			RenderingServer.canvas_item_add_rect(canvas_item, Rect2(rect.position.x + 2.0, sy, rect.size.x - 4.0, 1.0), line_color)
+			sy += scanline_gap
 
 	# 4. Innen-Highlight: weicher Glas-Schein im oberen Bereich und helle Oberkante.
 	if highlight_color.a > 0.0 and rect.size.y > 10.0:

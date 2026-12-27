@@ -6,7 +6,7 @@ const MAIN_SCENE := preload("res://scenes/main.tscn")
 const PREVIEW_SCRIPT := preload("res://scripts/entities/placement_preview.gd")
 const TEST_SETTINGS_PATH := "user://test_placement_preview_settings.cfg"
 const FREE_POINT := Vector2(-15.0, 2.0)
-const ROAD_POINT := Vector2(0.0, 3.5)
+const ROAD_POINT := Vector2(0.0, -3.4)
 
 var _game: Game = null
 
@@ -126,7 +126,7 @@ func test_preview_turns_red_on_road_and_green_on_free_snow() -> void:
 	check(red.r > red.g, "gesperrte Fläche zeigt roten Reichweitenring")
 	check(preview.get_status_color() == PREVIEW_SCRIPT.INVALID_COLOR)
 
-	_game.update_placement_preview(_screen(Vector2(15.0, 6.0)))
+	_game.update_placement_preview(_screen(Vector2(15.0, 4.0)))
 	check(not preview.is_valid_state(), "Echo Base ist gesperrt")
 
 

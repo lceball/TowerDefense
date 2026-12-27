@@ -47,18 +47,21 @@ func _press_key(keycode: int) -> void:
 func _kill_all_and_finish() -> void:
 	for enemy in _game.get_active_enemies():
 		enemy.take_damage(1000000.0)
-	for child in _game.map.path.get_children():
-		var enemy := child as Enemy
-		if enemy != null and enemy.is_dying():
-			enemy.advance(3.0)
+	for node in _pool_enemy_nodes():
+		if node.is_dying():
+			node.advance(3.0)
 
 
 func _pool_enemy_nodes() -> Array[Enemy]:
 	var result: Array[Enemy] = []
-	for child in _game.map.path.get_children():
-		var enemy := child as Enemy
-		if enemy != null:
-			result.append(enemy)
+	for route_id in RouteData.ORDER:
+		var route_path := _game.map.get_route_path(route_id)
+		if route_path == null:
+			continue
+		for child in route_path.get_children():
+			var enemy := child as Enemy
+			if enemy != null:
+				result.append(enemy)
 	return result
 
 
@@ -116,10 +119,13 @@ func test_menu_settings_all_tabs_apply_and_cancel_then_start_battle() -> void:
 	# Startknopf: über Planeten- und Kartenauswahl beginnt die Schlacht mit vollem HUD.
 	check(_game.is_in_menu() and _game.main_menu.is_open())
 	_game.main_menu.get_button("start").pressed.emit()
-	check(_game.is_in_menu() and _game.campaign_screen.is_open(), "Start öffnet die Planetenauswahl")
-	_game.campaign_screen.get_planet_card("hoth").pressed.emit()
-	check(_game.campaign_screen.get_stage() == "maps" and _game.is_in_menu())
-	_game.campaign_screen.get_map_card("echo_base").pressed.emit()
+	check(_game.is_in_menu() and _game.galaxy_selection.is_open(), "Start öffnet die Hologramm-Planetenauswahl")
+	_game.galaxy_selection.complete_transition_now()
+	_game.galaxy_selection.get_hoth_button().pressed.emit()
+	_game.galaxy_selection.complete_transition_now()
+	check(_game.galaxy_selection.get_state_name() == "ZOOMED" and _game.is_in_menu())
+	_game.galaxy_selection.select_mission("echo_base")
+	_game.galaxy_selection.get_card().get_start_button().pressed.emit()
 	check(_game.is_playing())
 	check(_game.hud.visible)
 	check_eq(_game.economy.resources, 200)
@@ -157,7 +163,7 @@ func test_help_overlay_and_ingame_settings_pause_resume() -> void:
 
 # --- Türme: Auswahl, Upgrade, Verkauf -------------------------------------------
 
-func test_all_four_tower_types_build_upgrade_to_max_and_sell() -> void:
+func test_all_four_tower_types_build_develop_via_skill_tree_and_sell() -> void:
 	_begin_battle()
 	var points: Array[Vector2] = [Vector2(-15.0, 2.0), Vector2(-12.0, 2.0), Vector2(-9.0, 2.0), Vector2(-3.0, 2.0)]
 	_game.economy.earn(5000)
@@ -173,6 +179,7 @@ func test_all_four_tower_types_build_upgrade_to_max_and_sell() -> void:
 		check_not_null(tower)
 		check_eq(tower.get_type(), type)
 		check_eq(tower.get_level(), 1)
+		check_eq(tower.visual_tier(), 1, "Basisausführung ohne Skills")
 		check_not_null(tower.get_visual())
 		check_not_null(tower.get_visual_head())
 		check_eq(_game.hud.get_towers_value(), "1", "Turmzähler zeigt den gebauten Turm")
@@ -181,23 +188,34 @@ func test_all_four_tower_types_build_upgrade_to_max_and_sell() -> void:
 		check_eq(_game.get_selected_tower(), tower)
 		check(tower.is_selected())
 		check(tower.is_range_visible(), "Ausgewählter Turm zeigt seinen Reichweitenring")
-		# Auf Stufe 3 aufwerten.
-		for lvl in [2, 3]:
-			_game._on_upgrade_pressed()
-			check_eq(tower.get_level(), lvl)
-			check_almost_eq(tower.attack_range, float(GameData.tower_stats(type, lvl)["range"]), 0.001)
-			total_spent += int(GameData.tower(type)["upgrades"][lvl - 2]["cost"])
-		_game._on_upgrade_pressed()
-		check_eq(tower.get_level(), 3, "Über Stufe 3 hinaus gibt es kein Upgrade")
-		check(_game.hud.get_toast_text() == "Maximale Stufe erreicht.")
-		check(_game.hud.get_tower_info_text().contains("Stufe 3"))
-		check(_game.hud.get_tower_info_text().contains("Maximale Stufe erreicht") == false)
-		check(_game.hud.get_upgrade_button().text == "Maximale Stufe erreicht")
-		check(_game.hud.get_upgrade_button().disabled)
-		# Verkauf: 60 % der ausgegebenen Credits, Fläche wird wieder frei.
+		# Einheitenentwicklung läuft ausschließlich über den individuellen Skill Tree.
+		check(not tower.has_method("upgrade"), "kein Credit-Upgrade mehr am Turm")
+		check(not _game.has_method("_on_upgrade_pressed"), "kein Upgrade-Callback mehr im Spiel")
+		check(not _game.hud.has_method("get_upgrade_button"), "kein Upgrade-Knopf mehr im HUD")
+		var credits_before_skills := _game.economy.resources
+		var objectives_before_xp := _game.get_objectives().credits_rewarded_total()
+		tower.add_xp(100000.0)
+		var objective_gain := _game.get_objectives().credits_rewarded_total() - objectives_before_xp
+		check_eq(tower.get_level(), 10, "Level 10 nach genug XP")
+		check_eq(tower.get_progress().available_points(), 9, "maximal 9 Skillpunkte")
+		var unlocked := 0
+		for id in SkillTrees.node_ids(type):
+			if tower.get_progress().available_points() <= 0:
+				break
+			if tower.unlock_skill(id):
+				unlocked += 1
+		check(unlocked >= 4, "%s: mehrere Knoten über den Skill Tree freigeschaltet (%d)" % [type, unlocked])
+		check_eq(tower.get_progress().available_points(), 0, "Punkte verbraucht")
+		check_eq(_game.economy.resources, credits_before_skills + objective_gain, "Skill Tree kostet keine Credits (nur ggf. einmalige Zielprämie)")
+		check(tower.visual_tier() >= 2, "%s: Skill-Stufe ändert die Modell-Ausführung" % type)
+		check(tower.has_skill_ring(), "Skill-Ring sichtbar")
+		check(float(tower.stats["damage"]) > 0.0)
+		check_almost_eq(float(tower.stats["range"]), tower.attack_range, 0.001, "Reichweite = Skill-Wert")
+		# Verkauf: 60 % der Baukosten, Fläche wird wieder frei, Fortschritt bleibt nicht zurück.
 		var credits_before := _game.economy.resources
 		var refund := tower.get_sell_value()
 		check_eq(refund, GameData.sell_refund(tower.spent), "Verkaufserlös sind 60 % der Ausgaben")
+		check_eq(refund, GameData.sell_refund(int(GameData.tower(type)["cost"])), "Skills verändern den Verkaufserlös nicht")
 		check(_game.hud.get_sell_button().text.contains("+%d" % refund))
 		_game._on_sell_pressed()
 		check_eq(_game.economy.resources, credits_before + refund, "Verkauf erstattet den berechneten Betrag")
@@ -205,8 +223,10 @@ func test_all_four_tower_types_build_upgrade_to_max_and_sell() -> void:
 		check(_game.can_place_at(points[i]), "Fläche ist nach dem Verkauf wieder frei")
 		check_null(_game.get_selected_tower())
 		check_eq(_game.hud.get_towers_value(), "0", "Turmzähler steht nach dem Verkauf wieder auf 0")
-	# Gesamtbilanz: Startguthaben + 5000 - alle Kosten + alle Erstattungen.
-	check_eq(_game.economy.resources, 200 + 5000 - total_spent + total_refunded, "Alle vier Türme gekauft, aufgerüstet und mit 60 % erstattet")
+		check_eq(_game.towers_root.get_child_count(), 0, "verkaufte Einheit ist entfernt")
+		check_eq(tower.get_progress().available_points(), 0, "Fortschritt bleibt an der verkauften Instanz und wird verworfen")
+	# Gesamtbilanz: Startguthaben + 5000 - alle Baukosten + alle Erstattungen.
+	check_eq(_game.economy.resources, 200 + 5000 - total_spent + total_refunded + _game.get_objectives().credits_rewarded_total(), "Alle vier Türme gekauft, über den Skill Tree entwickelt und mit 60 % erstattet (inkl. einmaliger Zielprämie)")
 	check_eq(_game.towers_root.get_child_count(), 0)
 
 
@@ -216,7 +236,9 @@ func test_tower_rejects_build_without_credits_or_on_occupied_spot() -> void:
 	_game.hud.get_card("ahsoka").pressed.emit()
 	check_eq(_game.get_build_type(), "ahsoka")
 	check(_game.economy.resources >= int(GameData.tower("ahsoka")["cost"]), "Startguthaben reicht für einen Jedi-Turm")
-	var built := _game.place_tower_at(Vector2(0.0, 3.5), "ahsoka")
+	var centerline := _game.map.route_centerline_2d("main")
+	var road_point: Vector2 = centerline[centerline.size() / 2]
+	var built := _game.place_tower_at(road_point, "ahsoka")
 	check(not built, "Auf der Straße wird nicht gebaut")
 	check_eq(_game.economy.resources, 200, "Fehlversuch auf der Straße kostet keine Credits")
 	check(_game.place_tower_at(point, "ahsoka"))
@@ -364,12 +386,13 @@ func _mouse_button(index: int, pressed: bool, position: Vector2) -> InputEventMo
 func test_invalid_inputs_are_ignored_and_never_break_state() -> void:
 	_begin_battle()
 	# Aktionen ohne Auswahl.
-	_game._on_upgrade_pressed()
 	_game._on_sell_pressed()
 	check_eq(_game.economy.resources, 200)
 	_game._handle_action("gibt_es_nicht")
 	_game._handle_action("")
-	_game._handle_action("upgrade")
+	_game._handle_action("upgrade")  # alte Credit-Upgrade-Aktion ist wirkungslos
+	check_eq(_game.economy.resources, 200, "alte Upgrade-Aktion ändert nichts")
+	check_eq(_game.towers_root.get_child_count(), 0, "alte Upgrade-Aktion baut nichts")
 	_game._handle_action("wave")  # Welle 1 startet über die Aktion
 	check(_game.wave_manager.is_wave_active())
 	_game._on_speed_selected(99)
@@ -423,7 +446,7 @@ func test_wave_ten_boss_victory_restart_and_pool_stability() -> void:
 	check_eq(_game.economy.resources, 228, "Startbonus Welle 10: +28 Credits")
 	_game.wave_manager.advance(1000.0)
 	var active := _game.get_active_enemies()
-	check_eq(active.size(), 29, "Welle 10 enthält alle 29 Gegner")
+	check_eq(active.size(), 34, "Welle 10 enthält alle 34 Gegner (Boss + 33 Begleiter)")
 	var boss: Enemy = null
 	for enemy in active:
 		if enemy.is_boss():
@@ -456,7 +479,7 @@ func test_wave_ten_boss_victory_restart_and_pool_stability() -> void:
 	check_eq(_game.hud.get_end_primary_button().text, "Neue Schlacht", "Siegbildschirm bietet eine neue Schlacht an")
 	var created_enemies := _game.get_enemy_pool_created_count()
 	var created_projectiles := _game.projectile_pool.created_count()
-	check(created_enemies >= 29, "Gegnerpool ist für die Bosswelle gewachsen")
+	check(created_enemies >= 34, "Gegnerpool ist für die Bosswelle gewachsen")
 
 	# Neustart über den Siegbildschirm.
 	_game.hud.get_end_primary_button().pressed.emit()

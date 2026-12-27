@@ -23,6 +23,40 @@ const WAYPOINTS: Array[Vector3] = [
 	Vector3(7.0, PATH_Y, 3.5),
 	Vector3(13.2, PATH_Y, 3.5),
 ]
+## Phase 2: Nordrinne (nördlich, stärker gewunden, längerer Weg; Späher bevorzugen sie).
+const NORTH_WAYPOINTS: Array[Vector3] = [
+	Vector3(-15.5, PATH_Y, -8.5),
+	Vector3(-11.5, PATH_Y, -8.5),
+	Vector3(-11.5, PATH_Y, -5.6),
+	Vector3(-5.5, PATH_Y, -5.6),
+	Vector3(-5.5, PATH_Y, -9.8),
+	Vector3(0.5, PATH_Y, -9.8),
+	Vector3(0.5, PATH_Y, -6.0),
+	Vector3(5.5, PATH_Y, -6.0),
+	Vector3(5.5, PATH_Y, -9.4),
+	Vector3(11.0, PATH_Y, -9.4),
+	Vector3(11.0, PATH_Y, 3.5),
+	Vector3(13.2, PATH_Y, 3.5),
+]
+## Phase 2: Südschneise (südlicher Außenbogen, gemischte Gruppen/Schildträger).
+const SOUTH_WAYPOINTS: Array[Vector3] = [
+	Vector3(-15.5, PATH_Y, 8.5),
+	Vector3(-12.5, PATH_Y, 8.5),
+	Vector3(-12.5, PATH_Y, 10.5),
+	Vector3(-7.0, PATH_Y, 10.5),
+	Vector3(-7.0, PATH_Y, 6.4),
+	Vector3(-1.5, PATH_Y, 6.4),
+	Vector3(-1.5, PATH_Y, 10.3),
+	Vector3(4.0, PATH_Y, 10.3),
+	Vector3(4.0, PATH_Y, 6.2),
+	Vector3(8.5, PATH_Y, 6.2),
+	Vector3(8.5, PATH_Y, 9.8),
+	Vector3(11.0, PATH_Y, 9.8),
+	Vector3(11.0, PATH_Y, 3.5),
+	Vector3(13.2, PATH_Y, 3.5),
+]
+## Treffpunkt der Nebenrouten mit dem Hauptweg kurz vor Basis/Hangartor.
+const ROUTE_MERGE_POINT := Vector2(11.0, 3.5)
 const ECHO_BASE_POSITION := Vector3(14.4, 0.0, 3.5)
 const ECHO_BASE_SCALE := 0.9
 ## Gletschertor am Pfadbeginn (links) und Hangartor am Pfadende (rechts).
@@ -37,6 +71,11 @@ const BEACON_CYAN := Color(0.35, 0.78, 1.0)
 const BEACON_AMBER := Color(1.0, 0.65, 0.34)
 
 @onready var path: Path3D = $Path
+## Eigene Path3D-Nodes der Nebenrouten (werden in _ready ergänzt, keine Szenenänderung).
+var path_north: Path3D = null
+var path_south: Path3D = null
+var route_visuals: RouteVisuals = null
+var event_visuals: EventVisuals = null
 
 var terrain: HothTerrain
 var echo_base: EchoBase
@@ -47,6 +86,20 @@ var speeders: Array[SkySpeeder] = []
 var _beacons: Array[Dictionary] = []
 var _entry_lights: Array[Dictionary] = []
 var _time := 0.0
+## Aktives Level und dynamische Levelgeometrie (sechs Hoth-Karten).
+var level_id: String = HothLevels.DEFAULT_LEVEL_ID
+var _level_def: Dictionary = {}
+var _route_waypoints: Dictionary = {}
+var _route_paths: Dictionary = {}
+var _path_visual: Node3D = null
+var _beacons_root: Node3D = null
+var _entry_root: Node3D = null
+var _gate_root: Node3D = null
+var _hangar_root: Node3D = null
+var _theme_root: LevelThemes = null
+var _terminals_root: RouteTerminals = null
+var _built_level: String = ""
+const LEVEL_THEMES := preload("res://scripts/world/level_themes.gd")
 ## Dekorationssichtweite: Sichtweite für ferne Kulisse je Stufe (0 = unbegrenzt).
 const DECOR_RANGES := {"low": 340.0, "medium": 560.0, "high": 0.0, "ultra": 0.0}
 var _decor_level: String = "high"
@@ -55,23 +108,328 @@ var _decor_nodes_updated: int = 0
 
 
 func _ready() -> void:
-	_build_path_curve()
-	_build_path_visual()
-	_build_beacons()
-	_build_entry_posts()
-	_build_terrain()
-	_build_echo_base()
-	_build_glacier_gate()
-	_build_hangar_gate()
+	_ensure_route_paths()
+	_level_def = HothLevels.get_level(level_id)
 	_build_star_destroyer()
 	_build_speeders()
 	_build_weather()
+	_build_event_visuals()
+	_built_level = ""
+	_apply_level_geometry()
 
 
 func _process(delta: float) -> void:
 	_time += delta
 	_pulse_lights(_beacons)
 	_pulse_lights(_entry_lights)
+
+
+## Wendet ein Hoth-Level vollständig an: Routen, Fahrbahn, Gelände, Basis, Theme,
+## Beleuchtung. Vorhandene Path3D-Knoten bleiben erhalten (stabile Referenzen für den
+## Gegner-Pool); Kurven und Visuals werden neu aufgebaut.
+func apply_level(new_level_id: String) -> void:
+	var resolved := new_level_id if HothLevels.has_level(new_level_id) else HothLevels.DEFAULT_LEVEL_ID
+	if resolved == _built_level:
+		return
+	level_id = resolved
+	_level_def = HothLevels.get_level(level_id)
+	_apply_level_geometry()
+
+
+func get_level_theme() -> Dictionary:
+	return _level_def.get("theme", {})
+
+
+func get_level_def() -> Dictionary:
+	return _level_def
+
+
+func _apply_level_geometry() -> void:
+	_built_level = level_id
+	_route_waypoints.clear()
+	var defs: Dictionary = _level_def.get("routes", {})
+	for rid in RouteData.ORDER:
+		var src: Array = (defs.get(rid, {}) as Dictionary).get("waypoints", [])
+		var typed: Array[Vector3] = []
+		for p in src:
+			typed.append(p)
+		if typed.size() >= 2:
+			_route_waypoints[rid] = typed
+	if not _route_waypoints.has(RouteData.MAIN):
+		var fallback: Array[Vector3] = WAYPOINTS.duplicate()
+		_route_waypoints[RouteData.MAIN] = fallback
+	_free_node(_path_visual)
+	_path_visual = null
+	_free_node(route_visuals)
+	route_visuals = null
+	_free_node(_theme_root)
+	_theme_root = null
+	_build_path_curve()
+	_build_route_curves()
+	_build_path_visual()
+	_build_route_visuals()
+	_free_node(_beacons_root)
+	_beacons_root = null
+	_free_node(_entry_root)
+	_entry_root = null
+	_beacons.clear()
+	_entry_lights.clear()
+	_build_beacons()
+	_build_entry_posts()
+	_build_terrain()
+	_build_echo_base()
+	_apply_gates()
+	_build_route_terminals()
+	_build_level_theme()
+	_apply_level_atmosphere()
+	clear_route_alerts()
+	apply_decor_range(_decor_level, _decor_space_mode)
+
+
+func _free_node(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node.get_parent() != null:
+		node.get_parent().remove_child(node)
+	node.free()
+
+
+func _apply_gates() -> void:
+	if level_id == "echo_base":
+		if _gate_root == null:
+			_build_glacier_gate()
+		if _hangar_root == null:
+			_build_hangar_gate()
+	else:
+		_free_node(_gate_root)
+		_gate_root = null
+		_free_node(_hangar_root)
+		_hangar_root = null
+
+
+## Baut die themenbezogenen Start- und Endportale aller Routen (Level 1 nutzt
+## weiterhin GlacierGate/HangarGate).
+func _build_route_terminals() -> void:
+	_free_node(_terminals_root)
+	_terminals_root = null
+	_terminals_root = RouteTerminals.new()
+	_terminals_root.name = "RouteTerminals"
+	add_child(_terminals_root)
+	_terminals_root.build(self)
+
+
+func _build_level_theme() -> void:
+	_theme_root = LevelThemes.new()
+	_theme_root.name = "LevelTheme"
+	add_child(_theme_root)
+	_theme_root.build(_level_def)
+
+
+func _apply_level_atmosphere() -> void:
+	var theme: Dictionary = _level_def.get("theme", {})
+	var env := get_environment()
+	if env != null and env.environment != null:
+		env.environment.fog_density = clampf(float(theme.get("fog_density", 0.0045)) * 0.42, 0.001, 0.0035)
+	var sun := get_node_or_null("../Sun") as DirectionalLight3D
+	if sun != null:
+		sun.light_color = theme.get("sun_color", HothEnvironment.SUN_COLOR)
+		sun.light_energy = float(theme.get("sun_energy", 1.15)) * 1.8
+	var weather_node := get_node_or_null("../HothWeather") as HothWeather
+	if weather_node != null:
+		weather_node.set_storm(false)
+
+
+func _ensure_route_paths() -> void:
+	if path_north == null:
+		path_north = Path3D.new()
+		path_north.name = "PathNorth"
+		add_child(path_north)
+	if path_south == null:
+		path_south = Path3D.new()
+		path_south.name = "PathSouth"
+		add_child(path_south)
+	_route_paths = {"main": path, "north": path_north, "south": path_south}
+
+
+# --- Phase 2: Angriffsrouten ----------------------------------------------------------------
+
+func get_route_path(route_id: String) -> Path3D:
+	var norm := RouteData.normalize(route_id)
+	var node: Path3D = _route_paths.get(norm, path) as Path3D
+	return node if node != null else path
+
+
+func get_route_waypoints(route_id: String) -> Array[Vector3]:
+	var norm := RouteData.normalize(route_id)
+	var out: Array[Vector3] = []
+	var src: Array = _route_waypoints.get(norm, _route_waypoints.get(RouteData.MAIN, WAYPOINTS))
+	for p in src:
+		out.append(p)
+	return out
+
+
+func _waypoints_2d(waypoints: Array[Vector3]) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for point in waypoints:
+		out.append(Vector2(point.x, point.z))
+	return out
+
+
+## Mittellinie einer Route (XZ) mit runden Ecken; Hauptweg unverändert.
+func route_centerline_2d(route_id: String) -> Array[Vector2]:
+	return HothGeometry.round_polyline(_waypoints_2d(get_route_waypoints(route_id)), ROAD_CORNER_RADIUS, ROAD_ARC_STEPS)
+
+
+func _build_route_curves() -> void:
+	# Nicht aktive Nebenrouten leeren, damit keine alte Kurve weiterverwendet wird.
+	for inactive_id in [RouteData.NORTH, RouteData.SOUTH]:
+		if not RouteData.ORDER.has(inactive_id):
+			var stale: Variant = _route_paths.get(inactive_id, null)
+			if stale is Path3D:
+				(stale as Path3D).curve = null
+	for route_id in RouteData.ORDER:
+		if route_id == RouteData.MAIN:
+			continue
+		var route_path := get_route_path(route_id)
+		if route_path == null:
+			continue
+		var curve := Curve3D.new()
+		for point in route_centerline_2d(route_id):
+			curve.add_point(Vector3(point.x, PATH_Y, point.y))
+		route_path.curve = curve
+
+
+func _build_route_visuals() -> void:
+	route_visuals = RouteVisuals.new()
+	route_visuals.name = "RouteVisuals"
+	add_child(route_visuals)
+	route_visuals.build(self)
+
+
+func _build_event_visuals() -> void:
+	event_visuals = EventVisuals.new()
+	event_visuals.name = "EventVisuals"
+	add_child(event_visuals)
+
+
+func get_route_length(route_id: String) -> float:
+	var route_path := get_route_path(route_id)
+	if route_path == null or route_path.curve == null:
+		return 0.0
+	return route_path.curve.get_baked_length()
+
+
+## Wegpunkte (XZ) einer Route (Eckpunkte für Platzierungsregeln).
+func route_points_2d(route_id: String) -> Array[Vector2]:
+	if RouteData.normalize(route_id) == RouteData.MAIN:
+		return path_points_2d()
+	return _waypoints_2d(get_route_waypoints(route_id))
+
+
+## Alle Streckenführungen (Hauptweg + Nebenrouten) für die Platzierungsprüfung.
+func all_route_points_2d() -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for route_id in RouteData.ORDER:
+		out.append_array(route_points_2d(route_id))
+	return out
+
+
+func get_route_start(route_id: String) -> Vector3:
+	var waypoints := get_route_waypoints(route_id)
+	return waypoints[0] if not waypoints.is_empty() else Vector3(-17.2, PATH_Y, -8.2)
+
+
+## Startposition (3D) für einen Gegner auf der angegebenen Route.
+func spawn_position_for_route(route_id: String) -> Vector3:
+	return get_route_start(route_id)
+
+
+## Markiert gefährdete Routen für die Wellenvorschau (count = Gegnerzahl, 0 = aus).
+func set_route_alert(route_id: String, count: int) -> void:
+	if route_visuals != null:
+		route_visuals.set_alert(route_id, count)
+	if RouteData.normalize(route_id) == RouteData.MAIN:
+		# Hauptweg: vorhandene Leuchtfeuer pulsieren stärker, wenn er stark belastet ist.
+		var boost := 0.0
+		if count >= 13:
+			boost = 0.9
+		elif count >= 6:
+			boost = 0.5
+		elif count >= 1:
+			boost = 0.25
+		for entry in _beacons:
+			entry["energy"] = 2.2 + boost
+		for entry in _entry_lights:
+			entry["energy"] = 2.2 + boost
+
+
+func set_route_alerts(counts: Dictionary) -> void:
+	for route_id in RouteData.ORDER:
+		set_route_alert(route_id, int(counts.get(route_id, 0)))
+
+
+func clear_route_alerts() -> void:
+	for route_id in RouteData.ORDER:
+		set_route_alert(route_id, 0)
+
+
+# --- Phase 2: Dynamische Ereignis-Visuals ----------------------------------------------
+
+## Schwerer Schneesturm: verstärkter Schneefall/Wind und trübere Sicht.
+func set_blizzard(active: bool) -> void:
+	if weather != null:
+		weather.set_storm(active)
+	var env := get_environment()
+	if env != null:
+		env.set_blizzard(active)
+
+
+func is_blizzard() -> bool:
+	return weather != null and weather.is_storm()
+
+
+func play_supply_ship(duration: float) -> void:
+	if event_visuals != null:
+		event_visuals.play_supply(duration)
+
+
+func stop_supply_ship(instant: bool = false) -> void:
+	if event_visuals != null:
+		event_visuals.stop_supply(instant)
+
+
+func is_supply_ship_active() -> bool:
+	return event_visuals != null and event_visuals.is_supply_active()
+
+
+func get_supply_ship_node() -> Node3D:
+	return event_visuals.get_supply_ship_node() if event_visuals != null else null
+
+
+func play_ice_zone(zone: Dictionary, radius: float) -> void:
+	if event_visuals != null:
+		event_visuals.play_ice(zone, radius)
+
+
+func stop_ice_zone() -> void:
+	if event_visuals != null:
+		event_visuals.stop_ice()
+
+
+func is_ice_zone_active() -> bool:
+	return event_visuals != null and event_visuals.is_ice_active()
+
+
+func get_ice_zone_center() -> Vector2:
+	return event_visuals.get_ice_center() if event_visuals != null else Vector2.ZERO
+
+
+## Setzt alle Ereignis-Visuals in den Ruhezustand zurück (Neustart/Menü).
+func reset_dynamic_events() -> void:
+	set_blizzard(false)
+	if event_visuals != null:
+		event_visuals.reset()
+	clear_route_alerts()
 
 
 func _pulse_lights(lights: Array[Dictionary]) -> void:
@@ -83,7 +441,7 @@ func _pulse_lights(lights: Array[Dictionary]) -> void:
 
 
 func get_spawn_position() -> Vector3:
-	return WAYPOINTS[0]
+	return get_route_start(RouteData.MAIN)
 
 
 func get_echo_base() -> EchoBase:
@@ -166,9 +524,7 @@ func apply_quality(quality: String, snow_level: String) -> void:
 
 ## Mittellinie der Straße mit runden Ecken (XZ). Gegner folgen derselben Linie.
 func road_centerline_2d() -> Array[Vector2]:
-	var corners: Array[Vector2] = []
-	for point in WAYPOINTS:
-		corners.append(Vector2(point.x, point.z))
+	var corners: Array[Vector2] = _waypoints_2d(get_route_waypoints(RouteData.MAIN))
 	return HothGeometry.round_polyline(corners, ROAD_CORNER_RADIUS, ROAD_ARC_STEPS)
 
 
@@ -180,10 +536,7 @@ func _build_path_curve() -> void:
 
 
 func path_points_2d() -> Array[Vector2]:
-	var out: Array[Vector2] = []
-	for point in WAYPOINTS:
-		out.append(Vector2(point.x, point.z))
-	return out
+	return _waypoints_2d(get_route_waypoints(RouteData.MAIN))
 
 
 # --- Pfad als Schneerinne -------------------------------------------------------
@@ -212,12 +565,20 @@ func _add_path_mesh(parent: Node3D, node_name: String, mesh: ArrayMesh, material
 
 
 func _build_path_visual() -> void:
-	# Dichte, stetige Mittellinie mit runden 90°-Ecken: Straße, Wälle, Markierungen,
-	# Pfosten und Felsen folgen alle derselben Linie.
-	var pts := road_centerline_2d()
 	var root := Node3D.new()
 	root.name = "PathVisual"
 	add_child(root)
+	_path_visual = root
+	if level_id != "echo_base":
+		# Level 2–6: Hauptstraße mit eigenem Stilprofil und Anschlussstücken bis in
+		# die Start-/Endportale (Level 1 behält GlacierGate/HangarGate und Aprons).
+		var styled_pts := RouteRoadBuilder.styled_points(self, RouteData.MAIN)
+		var main_style := RouteStyleData.style_of_route(RouteData.MAIN)
+		RouteRoadBuilder.build(root, styled_pts, main_style, RouteData.route_color(RouteData.MAIN), true)
+		return
+	# Dichte, stetige Mittellinie mit runden 90°-Ecken: Straße, Wälle, Markierungen,
+	# Pfosten und Felsen folgen alle derselben Linie.
+	var pts := road_centerline_2d()
 
 	# Neue Fahrbahn: quergewölbtes Band aus blauweißem Packeis mit Relief, klar
 	# geschnittenen Fahrspuren, Schneepolstern und Rissen (Straßen-Shader).
@@ -251,8 +612,10 @@ func _build_path_visual() -> void:
 ## Straßenanschlüsse an beiden Enden: links läuft die Fahrbahn in das Gletschertor,
 ## rechts bis an das Hangartor von Echo Base. Der Gegnerpfad bleibt unverändert.
 func _build_path_aprons(root: Node3D, pts: Array[Vector2], road_mat: ShaderMaterial, drift_mat: ShaderMaterial, edge_mat: Material, bank_mat: Material) -> void:
-	var start_z := WAYPOINTS[0].z
-	var start_pts: Array[Vector2] = [Vector2(GLACIER_GATE_ROAD_END_X, start_z), Vector2(WAYPOINTS[0].x, start_z)]
+	var wps := get_route_waypoints(RouteData.MAIN)
+	var start_wp: Vector3 = wps[0]
+	var start_z := start_wp.z
+	var start_pts: Array[Vector2] = [Vector2(GLACIER_GATE_ROAD_END_X, start_z), Vector2(start_wp.x, start_z)]
 	# UV.y läuft über die Anschlüsse hinweg durch: der Start endet bei 0 (Beginn der
 	# Hauptstraße), der Endanschluss beginnt bei deren Gesamtlänge. So setzt das
 	# Straßenmuster an der Naht ohne Sprung fort.
@@ -262,18 +625,19 @@ func _build_path_aprons(root: Node3D, pts: Array[Vector2], road_mat: ShaderMater
 	for side in [-1.0, 1.0]:
 		_add_path_mesh(root, "StartEdge%+.0f" % side, HothGeometry.build_road_strip(start_pts, 0.032, float(side) * 0.885, 0.041, Color.WHITE, start_v), edge_mat)
 	# Schneewälle bis an die Torpfeiler weiterführen, damit kein Schnitt im Nichts bleibt.
-	var start_bank_pts: Array[Vector2] = [Vector2(-16.25, start_z), Vector2(WAYPOINTS[0].x, start_z)]
+	var start_bank_pts: Array[Vector2] = [Vector2(-16.25, start_z), Vector2(start_wp.x, start_z)]
 	for side in [-1.0, 1.0]:
 		_add_path_mesh(root, "StartBank%+.0f" % side, HothGeometry.build_plowed_banks(start_bank_pts, 0.98, float(side), Color(0.80, 0.86, 0.94), Color(0.62, 0.72, 0.86)), bank_mat, true)
 	# Der Endanschluss setzt nur am letzten Straßenpunkt an und verlängert die Fahrbahn
 	# bis an das Hangartor. Die Punkte davor gehören bereits zur Hauptstraße und dürfen
 	# nicht erneut gebaut werden (sonst überlagern sich die Flächen).
-	var end_z := WAYPOINTS[WAYPOINTS.size() - 1].z
+	var end_wp: Vector3 = wps[wps.size() - 1]
+	var end_z := end_wp.z
 	var end_pts: Array[Vector2] = [pts[pts.size() - 1], Vector2(13.52, end_z)]
 	var end_v := _polyline_length(pts)
 	_add_path_mesh(root, "ApronRoad", HothGeometry.build_road_camber(end_pts, 0.98, 0.036, 0.020, Color.WHITE, end_v), road_mat)
 	_add_path_mesh(root, "ApronSheen", HothGeometry.build_road_strip(end_pts, 0.86, 0.0, 0.060, Color.WHITE, end_v), drift_mat)
-	var end_bank_pts: Array[Vector2] = [Vector2(WAYPOINTS[WAYPOINTS.size() - 1].x, end_z), Vector2(13.5, end_z)]
+	var end_bank_pts: Array[Vector2] = [Vector2(end_wp.x, end_z), Vector2(13.5, end_z)]
 	for side in [-1.0, 1.0]:
 		_add_path_mesh(root, "EndBank%+.0f" % side, HothGeometry.build_plowed_banks(end_bank_pts, 0.98, float(side), Color(0.80, 0.86, 0.94), Color(0.62, 0.72, 0.86)), bank_mat, true)
 
@@ -536,10 +900,15 @@ func _build_beacons() -> void:
 	var root := Node3D.new()
 	root.name = "Beacons"
 	add_child(root)
-	for i in range(1, WAYPOINTS.size() - 1):
-		var prev := Vector2(WAYPOINTS[i - 1].x, WAYPOINTS[i - 1].z)
-		var corner := Vector2(WAYPOINTS[i].x, WAYPOINTS[i].z)
-		var next := Vector2(WAYPOINTS[i + 1].x, WAYPOINTS[i + 1].z)
+	_beacons_root = root
+	if level_id != "echo_base":
+		# Level 2–6: Hauptweg-Leuchtfeuer übernehmen die Routenportale/RouteVisuals.
+		return
+	var wps := get_route_waypoints(RouteData.MAIN)
+	for i in range(1, wps.size() - 1):
+		var prev := Vector2(wps[i - 1].x, wps[i - 1].z)
+		var corner := Vector2(wps[i].x, wps[i].z)
+		var next := Vector2(wps[i + 1].x, wps[i + 1].z)
 		var a := (prev - corner).normalized()
 		var b := (next - corner).normalized()
 		var bis := a + b
@@ -558,27 +927,41 @@ func _build_entry_posts() -> void:
 	var root := Node3D.new()
 	root.name = "EntryPosts"
 	add_child(root)
+	_entry_root = root
+	if level_id != "echo_base":
+		# Level 2–6: Eingänge sitzen an den Startportalen (eigene Leuchtstreifen/Feuer).
+		return
 	var red := Color(1.0, 0.42, 0.30)
-	# Rote Warnleuchten links und rechts am Eingang des Gletschertors.
-	var offsets: Array[Vector3] = [Vector3(-15.78, 0.0, -5.35), Vector3(-15.78, 0.0, -1.65)]
-	for i in offsets.size():
-		var post := _make_beacon(offsets[i], red, 0.6 + float(i) * 1.7, _entry_lights)
-		post.name = "EntryPost%d" % i
+	# Rote Warnleuchten am Gletschertor des Hauptwegs (Level 1).
+	var wps := get_route_waypoints(RouteData.MAIN)
+	if wps.is_empty():
+		return
+	var start := wps[0]
+	var post_index := 0
+	for side in [-1.0, 1.0]:
+		var pos := Vector3(start.x + 1.42, 0.0, start.z + float(side) * 1.85)
+		var post := _make_beacon(pos, red, 0.6 + float(post_index) * 1.7, _entry_lights)
+		post.name = "EntryPost%d" % post_index
 		root.add_child(post)
+		post_index += 1
 
 
 func _build_terrain() -> void:
+	_free_node(terrain)
 	terrain = HothTerrain.new()
 	terrain.name = "HothTerrain"
+	terrain.configure(_level_def.get("theme", {}))
 	add_child(terrain)
 
 
 func _build_echo_base() -> void:
-	echo_base = EchoBase.new()
-	echo_base.name = "EchoBase"
-	echo_base.position = ECHO_BASE_POSITION
-	echo_base.scale = Vector3.ONE * ECHO_BASE_SCALE
-	add_child(echo_base)
+	if echo_base == null:
+		echo_base = EchoBase.new()
+		echo_base.name = "EchoBase"
+		add_child(echo_base)
+	echo_base.position = _level_def.get("base_position", ECHO_BASE_POSITION)
+	var base_scale := ECHO_BASE_SCALE * (1.14 if level_id == "glacier_fortress" else 1.0)
+	echo_base.scale = Vector3.ONE * base_scale
 
 
 func _build_star_destroyer() -> void:
@@ -695,7 +1078,9 @@ func _build_glacier_gate() -> void:
 	var root := Node3D.new()
 	root.name = "GlacierGate"
 	add_child(root)
-	var z := WAYPOINTS[0].z
+	_gate_root = root
+	var gate_wps := get_route_waypoints(RouteData.MAIN)
+	var z := gate_wps[0].z if not gate_wps.is_empty() else -3.5
 	var gx := GLACIER_GATE_X
 	var rock_dark := Color(0.27, 0.35, 0.47)
 	var rock_mid := Color(0.36, 0.46, 0.60)
@@ -838,6 +1223,7 @@ func _build_hangar_gate() -> void:
 	var root := Node3D.new()
 	root.name = "HangarGate"
 	add_child(root)
+	_hangar_root = root
 	var z := WAYPOINTS[WAYPOINTS.size() - 1].z
 	var gx := HANGAR_GATE_X
 	var ramp_x0 := 13.50

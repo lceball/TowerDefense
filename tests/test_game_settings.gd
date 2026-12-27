@@ -60,12 +60,12 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["sound"]["mute_music"], false)
 	check_eq(data["sound"]["mute_ambience"], false)
 	check(not data["sound"].has("effects"), "Altschlüssel effects entfällt")
-	check_eq(data["keys"].size(), 16)
+	check_eq(data["keys"].size(), 15, "15 Aktionen: kein Upgrade-Hotkey mehr")
+	check(not data["keys"].has("upgrade"), "Turm-Upgrades laufen nur über den Skill Tree")
 	check_eq(data["keys"]["clone_trooper"], KEY_1)
 	check_eq(data["keys"]["clone_heavy"], KEY_2)
 	check_eq(data["keys"]["ahsoka"], KEY_3)
 	check_eq(data["keys"]["anakin"], KEY_4)
-	check_eq(data["keys"]["upgrade"], KEY_U)
 	check_eq(data["keys"]["wave"], KEY_SPACE)
 	check_eq(data["keys"]["auto_start"], KEY_A)
 	check_eq(data["keys"]["speed_up"], KEY_EQUAL)
@@ -83,6 +83,7 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["camera"]["zoom_speed"], 100)
 	check_eq(data["camera"]["invert_x"], false)
 	check_eq(data["camera"]["invert_y"], false)
+	check_eq(data["camera"]["invert_zoom"], false)
 	check_eq(data["gameplay"]["default_speed"], 1)
 	check_eq(data["gameplay"]["auto_start_new"], false)
 	check_eq(data["gameplay"]["pause_on_blur"], true)
@@ -92,10 +93,14 @@ func test_defaults_match_original_settings() -> void:
 	check_eq(data["gameplay"]["show_tooltips"], true)
 	check_eq(data["gameplay"]["show_hints"], true)
 	check_eq(data["gameplay"]["confirm_dialogs"], true)
+	check_eq(data["gameplay"]["show_fps"], false)
+	check_eq(data["gameplay"]["situation_expanded"], false)
 	check_eq(data["a11y"]["ui_scale"], 100)
 	check_eq(data["a11y"]["reduce_motion"], false)
 	check_eq(data["a11y"]["high_contrast"], false)
-	check_eq(GameSettings.ACTIONS.size(), 16)
+	check_eq(GameSettings.ACTIONS.size(), 15, "vier Bau- und elf weitere Aktionen ohne Credit-Upgrade")
+	for action in GameSettings.ACTIONS:
+		check(str(action["id"]) != "upgrade", "keine Upgrade-Aktion mehr")
 	check_eq(GameSettings.ACTIONS[0]["id"], "clone_trooper")
 	check_eq(GameSettings.ACTIONS[1]["id"], "clone_heavy")
 	check_eq(GameSettings.ACTIONS[2]["id"], "ahsoka")
@@ -230,8 +235,8 @@ func test_sanitize_legacy_gameplay_camera_and_new_sections() -> void:
 	check_eq(legacy["gameplay"]["show_all_hp"], true)
 	check_eq(legacy["camera"]["rotate_speed"], 100, "neue Kamera-Werte bleiben auf Standard")
 	var raw := {
-		"camera": {"sensitivity": 10, "rotate_speed": 999, "zoom_speed": 10, "inertia": "nein", "invert_x": "ja", "invert_y": 1},
-		"gameplay": {"default_speed": 9, "show_damage_numbers": "off", "screen_shake": 0, "show_tooltips": false, "show_hints": "0", "confirm_dialogs": false},
+		"camera": {"sensitivity": 10, "rotate_speed": 999, "zoom_speed": 10, "inertia": "nein", "invert_x": "ja", "invert_y": 1, "invert_zoom": "on"},
+		"gameplay": {"default_speed": 9, "show_damage_numbers": "off", "screen_shake": 0, "show_tooltips": false, "show_hints": "0", "confirm_dialogs": false, "show_fps": 1, "situation_expanded": "ja"},
 		"a11y": {"ui_scale": 123, "reduce_motion": "on", "high_contrast": 1},
 	}
 	var clean := GameSettings.sanitize(raw)
@@ -241,7 +246,11 @@ func test_sanitize_legacy_gameplay_camera_and_new_sections() -> void:
 	check_eq(clean["camera"]["inertia"], false)
 	check_eq(clean["camera"]["invert_x"], true)
 	check_eq(clean["camera"]["invert_y"], true)
+	check_eq(clean["camera"]["invert_zoom"], true)
 	check_eq(clean["gameplay"]["default_speed"], 1, "ungültige Startgeschwindigkeit -> 1×")
+	check_eq(clean["gameplay"]["show_fps"], true)
+	check_eq(clean["gameplay"]["situation_expanded"], true)
+	check_eq(GameSettings.sanitize({"gameplay": {"default_speed": 4}})["gameplay"]["default_speed"], 4, "4× ist als Startgeschwindigkeit erlaubt")
 	check_eq(clean["gameplay"]["show_damage_numbers"], false)
 	check_eq(clean["gameplay"]["screen_shake"], false)
 	check_eq(clean["gameplay"]["show_tooltips"], false)
@@ -346,7 +355,7 @@ func test_apply_sets_audio_buses_input_map_and_emits_changed() -> void:
 	check(InputMap.has_action("eb_wave"), "Aktion für Welle muss angelegt sein")
 	check_eq(InputMap.action_get_events("eb_wave").size(), 1)
 	check_eq((InputMap.action_get_events("eb_wave")[0] as InputEventKey).keycode, KEY_W)
-	check_eq(InputMap.action_get_events("eb_upgrade").size(), 1)
+	check(not InputMap.has_action("eb_upgrade"), "alte Upgrade-Aktion wird nicht mehr registriert")
 	var master := AudioServer.get_bus_index("Master")
 	check(AudioServer.is_bus_mute(master), "Master muss stumm sein")
 	check_almost_eq(db_to_linear(AudioServer.get_bus_volume_db(master)), 0.5, 0.02)
@@ -546,10 +555,11 @@ func test_key_labels_match_german_original_names() -> void:
 
 func test_key_conflict_and_bindable_rules() -> void:
 	var keys: Dictionary = GameSettings.defaults()["keys"]
-	var conflict := GameSettings.find_key_conflict(keys, "clone_heavy", KEY_U)
-	check_eq(conflict.get("id", ""), "upgrade")
-	check_eq(conflict.get("label", ""), "Turm verbessern")
-	check(GameSettings.find_key_conflict(keys, "upgrade", KEY_U).is_empty(), "eigene Taste ist kein Konflikt")
+	var conflict := GameSettings.find_key_conflict(keys, "clone_heavy", KEY_1)
+	check_eq(conflict.get("id", ""), "clone_trooper")
+	check_eq(conflict.get("label", ""), "Klon-Soldat bauen")
+	check(GameSettings.find_key_conflict(keys, "clone_trooper", KEY_1).is_empty(), "eigene Taste ist kein Konflikt")
+	check(GameSettings.find_key_conflict(keys, "clone_heavy", KEY_U).is_empty(), "U ist frei: keine Upgrade-Aktion mehr")
 	check(not GameSettings.is_bindable_keycode(KEY_ESCAPE))
 	check(not GameSettings.is_bindable_keycode(KEY_SHIFT))
 	check(not GameSettings.is_bindable_keycode(KEY_CTRL))

@@ -144,6 +144,8 @@ func _changed_value(section: String, key: String) -> Variant:
 			return true
 		"camera.invert_y":
 			return true
+		"camera.invert_zoom":
+			return true
 		"gameplay.default_speed":
 			return 2
 		"gameplay.auto_start_new":
@@ -162,6 +164,12 @@ func _changed_value(section: String, key: String) -> Variant:
 			return false
 		"gameplay.confirm_dialogs":
 			return false
+		"gameplay.show_fps":
+			return true
+		"gameplay.situation_expanded":
+			return true
+		"gameplay.prep_time":
+			return 15
 		"a11y.ui_scale":
 			return 115
 		"a11y.reduce_motion":
@@ -220,7 +228,7 @@ func test_every_option_saves_and_loads() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(keys_path))
 	var keys_next := GameSettings.defaults()
 	keys_next["keys"]["wave"] = KEY_W
-	keys_next["keys"]["upgrade"] = KEY_G
+	keys_next["keys"]["sound"] = KEY_G
 	var keys_writer := GameSettings.new()
 	keys_writer.storage_path = keys_path
 	keys_writer.apply(keys_next, true)
@@ -228,7 +236,8 @@ func test_every_option_saves_and_loads() -> void:
 	keys_reader.storage_path = keys_path
 	keys_reader.load_from_disk()
 	check_eq(keys_reader.data["keys"]["wave"], KEY_W)
-	check_eq(keys_reader.data["keys"]["upgrade"], KEY_G)
+	check_eq(keys_reader.data["keys"]["sound"], KEY_G)
+	check(not keys_reader.data["keys"].has("upgrade"), "kein Upgrade-Hotkey mehr in den Einstellungen")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(keys_path))
 
 
@@ -240,9 +249,9 @@ func test_every_option_applies_after_restart() -> void:
 		next["graphics"][key] = _changed_value("graphics", key)
 	for key in ["master", "music", "ambience", "weapons", "explosions", "units", "enemies", "ui", "mute", "mute_music", "mute_ambience"]:
 		next["sound"][key] = _changed_value("sound", key)
-	for key in ["sensitivity", "inertia", "rotate_speed", "zoom_speed", "invert_x", "invert_y"]:
+	for key in ["sensitivity", "inertia", "rotate_speed", "zoom_speed", "invert_x", "invert_y", "invert_zoom"]:
 		next["camera"][key] = _changed_value("camera", key)
-	for key in ["default_speed", "auto_start_new", "pause_on_blur", "show_all_hp", "show_damage_numbers", "screen_shake", "show_tooltips", "show_hints", "confirm_dialogs"]:
+	for key in ["default_speed", "auto_start_new", "pause_on_blur", "show_all_hp", "show_damage_numbers", "screen_shake", "show_tooltips", "show_hints", "confirm_dialogs", "show_fps", "situation_expanded", "prep_time"]:
 		next["gameplay"][key] = _changed_value("gameplay", key)
 	for key in ["ui_scale", "reduce_motion", "high_contrast"]:
 		next["a11y"][key] = _changed_value("a11y", key)
@@ -335,6 +344,7 @@ func test_every_option_applies_after_restart() -> void:
 	check_eq(cam.zoom_speed, 70.0)
 	check(cam.invert_x)
 	check(cam.invert_y)
+	check(cam.invert_zoom, "Zoomrichtung umgekehrt nach Neustart")
 	check(cam.reduce_motion, "Reduzierte Bewegung nach Neustart")
 	check(not cam.shake_enabled, "Bildschirmwackeln aus nach Neustart")
 	# Barrierefreiheit, HUD, Eingabe.
@@ -342,6 +352,8 @@ func test_every_option_applies_after_restart() -> void:
 	check(not _game.hud.are_tooltips_shown())
 	check_eq(_game.hud.get_card("clone_trooper").tooltip_text, "", "Tooltips nach Neustart ausgeblendet")
 	check(not _game.hud.are_hints_shown())
+	check(_game.hud.is_show_fps_enabled(), "FPS-Anzeige nach Neustart aktiv")
+	check(_game.hud.is_situation_expanded(), "Einsatzlage startet nach Neustart ausgeklappt")
 	check_eq(InputMap.action_get_events("eb_wave").size(), 1)
 	check_eq((InputMap.action_get_events("eb_wave")[0] as InputEventKey).keycode, KEY_W)
 	# Gameplay nach Neustart: Startgeschwindigkeit und Autostart.

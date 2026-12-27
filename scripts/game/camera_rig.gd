@@ -69,6 +69,7 @@ var rotate_speed: float = 100.0
 var zoom_speed: float = 100.0
 var invert_x: bool = false
 var invert_y: bool = false
+var invert_zoom: bool = false
 var shake_enabled: bool = true
 var reduce_motion: bool = false
 
@@ -302,11 +303,12 @@ func set_camera_options(sensitivity_percent: float, inertia: bool) -> void:
 
 
 ## Rotations-/Zoomtempo (50–200 %) und Achsen-Invertierung.
-func set_advanced_options(p_rotate_speed: float, p_zoom_speed: float, p_invert_x: bool, p_invert_y: bool) -> void:
+func set_advanced_options(p_rotate_speed: float, p_zoom_speed: float, p_invert_x: bool, p_invert_y: bool, p_invert_zoom: bool = false) -> void:
 	rotate_speed = clampf(p_rotate_speed, 50.0, 200.0)
 	zoom_speed = clampf(p_zoom_speed, 50.0, 200.0)
 	invert_x = p_invert_x
 	invert_y = p_invert_y
+	invert_zoom = p_invert_zoom
 
 
 ## Bildschirmwackeln an/aus (Einstellung „Bildschirmwackeln“).
@@ -464,7 +466,8 @@ func zoom_at(screen_pos: Vector2, steps: float) -> void:
 	_pitch_vel = 0.0
 	_focus_vel = Vector3.ZERO
 	var old_distance := _t_distance
-	var new_distance := clampf(old_distance * pow(ZOOM_STEP_FACTOR, -steps * (zoom_speed / 100.0)), DIST_MIN, DIST_MAX)
+	var effective_steps := -steps if invert_zoom else steps
+	var new_distance := clampf(old_distance * pow(ZOOM_STEP_FACTOR, -effective_steps * (zoom_speed / 100.0)), DIST_MIN, DIST_MAX)
 	if absf(new_distance - old_distance) < 0.0001:
 		return
 	var origin := project_ray_origin(screen_pos)

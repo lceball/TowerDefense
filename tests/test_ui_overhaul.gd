@@ -261,7 +261,7 @@ func test_hud_docks_fit_1280x720_without_overlap_or_clipping() -> void:
 	var view := hud._root.get_global_rect()
 	check_almost_eq(view.size.x, 1280.0, 0.5, "Logische Breite beträgt 1280 px")
 	var closed_rects := hud.get_blocker_rects()
-	check_eq(closed_rects.size(), 4, "Kommandozeile, Welle, Trupp und geschlossener Rucksack-Tab sind HUD-Flächen")
+	check_eq(closed_rects.size(), 5, "Kommandozeile, Einsatzlage, Welle, Trupp und geschlossener Rucksack-Tab sind HUD-Flächen")
 	for rect in closed_rects:
 		check(rect.size.x > 30.0 and rect.size.y > 30.0, "HUD-Fläche hat eine sinnvolle Größe")
 		check(rect.position.x >= 8.0 and rect.position.y >= 8.0, "HUD-Fläche hält Abstand zum Fensterrand")
@@ -280,7 +280,7 @@ func test_hud_docks_fit_1280x720_without_overlap_or_clipping() -> void:
 	check(hud.is_backpack_open())
 	var panel_rect: Rect2 = hud.get_backpack_panel().get_global_rect()
 	var open_rects := hud.get_blocker_rects()
-	check_eq(open_rects.size(), 5, "geöffneter Rucksack kommt als fünfte HUD-Fläche dazu")
+	check_eq(open_rects.size(), 6, "geöffneter Rucksack kommt als sechste HUD-Fläche dazu")
 	for rect in open_rects:
 		check(rect.position.x >= 8.0 and rect.position.y >= 8.0)
 		check(rect.end.x <= view.end.x - 8.0 + 0.5, "offene HUD-Fläche läuft nicht rechts heraus")
@@ -378,11 +378,14 @@ func test_hud_states_and_feedback_remain_clear() -> void:
 	check_eq(hud._wave_state_label.text, "Abgeschlossen")
 	# Deaktivierte Turmknöpfe sind klar abgeschwächt, aktive voll sichtbar.
 	hud.show_tower_idle()
-	check_almost_eq(hud.get_upgrade_button().modulate.a, 0.45)
+	check_almost_eq(hud.get_skill_button().modulate.a, 0.45)
+	check_almost_eq(hud.get_sell_button().modulate.a, 0.45)
 	check(hud._tower_hint.visible)
-	hud.show_tower_info("[b]Klon-Soldat[/b]", "Upgrade (70)", true, "Verkaufen (+36)", true)
+	hud.show_tower_info("[b]Klon-Soldat[/b]", "Verkaufen (+36)", true)
 	check(not hud._tower_hint.visible)
-	check_almost_eq(hud.get_upgrade_button().modulate.a, 1.0)
+	check_almost_eq(hud.get_sell_button().modulate.a, 1.0)
+	check(hud.get_skill_button().disabled, "Kompatibilitätsmodus ohne Einheitenbezug: Skill-Button inaktiv")
+	check(not hud.has_method("get_upgrade_button"), "kein Credit-Upgrade-Knopf mehr")
 	# Autostart- und Tempo-Zustände.
 	hud.set_speed(4)
 	check_eq(hud.get_speed(), 4)

@@ -398,8 +398,10 @@ static func round_polyline(points: Array[Vector2], radius: float, arc_steps: int
 		var start := corner - d_in * tangent
 		var end := corner + d_out * tangent
 		# Kreismittelpunkt liegt auf der Winkelhalbierenden auf der Innenseite der Kurve.
+		# Abstand Ecke–Mittelpunkt = r / cos(theta/2) (rechtwinkliges Dreieck Ecke,
+		# Tangentenpunkt, Mittelpunkt); bei 90° identisch mit r / sin(45°).
 		var bisector := (Vector2(d_out.x - d_in.x, d_out.y - d_in.y)).normalized()
-		var center := corner + bisector * (arc_r / sin(theta * 0.5))
+		var center := corner + bisector * (arc_r / maxf(cos(theta * 0.5), 0.001))
 		var a0 := atan2(start.y - center.y, start.x - center.x)
 		var sweep := theta * (1.0 if cross >= 0.0 else -1.0)
 		if cross == 0.0:

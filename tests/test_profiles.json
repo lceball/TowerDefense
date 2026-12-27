@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "description": "Testprofile und Datei-zu-Suite-Zuordnung. Pflege: neue Skripte erhalten eine file_rule; ALL bedeutet komplette Regression. Suite-Namen ohne 'test_'-Praefix sind erlaubt, werden aber hier mit Praefix gefuehrt.",
+  "always": ["test_ui_style"],
+  "integration": [
+    "test_game_scene",
+    "test_phase2_integration",
+    "test_phase4_4_qa",
+    "test_skill_tree_integration",
+    "test_original_waves_game",
+    "test_abilities",
+    "test_synergies",
+    "test_dynamic_events",
+    "test_prep_window",
+    "test_routes_system",
+    "test_hoth_campaign"
+  ],
+  "full": "ALL",
+  "modules": {
+    "core": {
+      "suites": ["test_game_data", "test_economy", "test_wave_manager", "test_campaign_architecture", "test_hoth_campaign", "test_node_pool", "test_projectile_pool", "test_targeting"]
+    },
+    "campaign": {
+      "suites": ["test_hoth_campaign", "test_campaign_architecture", "test_campaign_screen", "test_galaxy_selection", "test_phase2_integration"]
+    },
+    "enemy": {
+      "suites": ["test_enemy", "test_new_enemies", "test_enemy_models", "test_enemy_factions", "test_enemy_gait_and_atat_neck", "test_boss_phases", "test_combat_system", "test_phase4_4_qa", "test_game_scene"]
+    },
+    "combat": {
+      "suites": ["test_tower", "test_tower_models", "test_combat_system", "test_projectile_pool", "test_targeting", "test_abilities", "test_synergies", "test_phase4_4_qa"]
+    },
+    "abilities": {
+      "suites": ["test_abilities", "test_synergies", "test_skill_tree_integration", "test_hud", "test_phase4_4_qa"]
+    },
+    "progression": {
+      "suites": ["test_skill_trees", "test_skill_master", "test_skill_tree_integration", "test_campaign_architecture", "test_campaign_screen", "test_hoth_campaign", "test_hud"]
+    },
+    "waves": {
+      "suites": ["test_wave_manager", "test_original_waves_game", "test_boss_phases", "test_routes_system", "test_prep_window", "test_hoth_campaign"]
+    },
+    "routes": {
+      "suites": ["test_routes_system", "test_hoth_campaign", "test_original_waves_game", "test_dynamic_events", "test_wave_manager", "test_hud"]
+    },
+    "events": {
+      "suites": ["test_dynamic_events", "test_routes_system", "test_hoth_campaign", "test_phase2_integration", "test_prep_window", "test_hud"]
+    },
+    "objectives": {
+      "suites": ["test_mission_objectives", "test_phase2_integration", "test_dynamic_events", "test_hoth_campaign"]
+    },
+    "world": {
+      "suites": ["test_hoth_world", "test_hoth_campaign", "test_snow_overlay", "test_visual_design", "test_orbit_camera", "test_game_scene"]
+    },
+    "audio": {
+      "suites": ["test_audio_system", "test_game_settings", "test_phase4_4_qa"]
+    },
+    "settings": {
+      "suites": ["test_game_settings", "test_graphics_and_settings_overhaul", "test_settings_panel", "test_audio_system", "test_main_menu"]
+    },
+    "ui": {
+      "suites": ["test_hud", "test_ui_overhaul", "test_ui_style", "test_ui_ux_overhaul", "test_placement_preview", "test_prep_window", "test_campaign_screen", "test_galaxy_selection", "test_hoth_campaign", "test_main_menu", "test_space_menu", "test_settings_panel"]
+    },
+    "placement": {
+      "suites": ["test_placement_rules", "test_placement_preview", "test_hud", "test_game_scene", "test_economy"]
+    },
+    "visual": {
+      "suites": ["test_visual_design", "test_character_overhaul", "test_tower_models", "test_enemy_models", "test_snow_overlay"]
+    },
+    "workflow": {
+      "suites": ["test_workflow_tools"]
+    }
+  },
+  "file_rules": [
+    {"pattern": "scripts/game/game.gd", "suites": "ALL"},
+    {"pattern": "scripts/game/*.gd", "suites": ["test_wave_manager", "test_routes_system", "test_dynamic_events", "test_mission_objectives", "test_phase2_integration", "test_workflow_tools"]},
+    {"pattern": "scripts/core/game_data.gd", "suites": ["test_game_data", "test_game_scene", "test_enemy", "test_tower", "test_wave_manager", "test_original_waves_game", "test_abilities", "test_synergies", "test_phase4_4_qa", "test_boss_phases"]},
+    {"pattern": "scripts/core/wave_manager.gd", "suites": ["test_wave_manager", "test_original_waves_game", "test_routes_system", "test_dynamic_events", "test_phase2_integration", "test_prep_window", "test_boss_phases", "test_workflow_tools"]},
+    {"pattern": "scripts/core/route_data.gd", "suites": ["test_routes_system", "test_dynamic_events", "test_wave_manager", "test_original_waves_game", "test_phase2_integration", "test_hud", "test_workflow_tools"]},
+    {"pattern": "scripts/core/dynamic_event_manager.gd", "suites": ["test_dynamic_events", "test_phase2_integration", "test_prep_window", "test_workflow_tools"]},
+    {"pattern": "scripts/core/mission_objectives.gd", "suites": ["test_mission_objectives", "test_phase2_integration", "test_dynamic_events"]},
+    {"pattern": "scripts/core/ability_data.gd", "suites": ["test_abilities", "test_synergies", "test_hud", "test_phase4_4_qa", "test_skill_tree_integration"]},
+    {"pattern": "scripts/core/synergy_data.gd", "suites": ["test_synergies", "test_abilities", "test_phase4_4_qa"]},
+    {"pattern": "scripts/core/skill_tree*.gd", "suites": ["test_skill_trees", "test_skill_master", "test_skill_tree_integration", "test_abilities", "test_campaign_architecture", "test_campaign_screen", "test_hud"]},
+    {"pattern": "scripts/core/campaign_*.gd", "suites": ["test_campaign_architecture", "test_campaign_screen", "test_hoth_campaign", "test_skill_tree_integration", "test_space_menu"]},
+    {"pattern": "scripts/core/hoth_levels.gd", "suites": ["test_hoth_campaign", "test_campaign_architecture", "test_campaign_screen", "test_routes_system", "test_original_waves_game", "test_prep_window", "test_dynamic_events", "test_mission_objectives", "test_hoth_world", "test_phase2_integration", "test_game_scene"]},
+    {"pattern": "scripts/ui/galaxy_preview_art.gd", "suites": ["test_campaign_screen", "test_galaxy_selection", "test_visual_design", "test_hoth_campaign", "test_ui_ux_overhaul", "test_ui_overhaul"]},
+    {"pattern": "scripts/ui/galaxy_*.gd", "suites": ["test_campaign_screen", "test_galaxy_selection", "test_campaign_architecture", "test_hoth_campaign", "test_phase4_4_qa", "test_game_scene"]},
+    {"pattern": "scripts/ui/mission_*.gd", "suites": ["test_campaign_screen", "test_galaxy_selection", "test_hoth_campaign", "test_game_scene"]},
+    {"pattern": "shaders/galaxy_*.gdshader", "suites": ["test_campaign_screen", "test_galaxy_selection"]},
+    {"pattern": "scripts/core/economy.gd", "suites": ["test_economy", "test_combat_system", "test_game_scene", "test_placement_rules"]},
+    {"pattern": "scripts/core/node_pool.gd", "suites": ["test_node_pool", "test_projectile_pool", "test_enemy", "test_tower"]},
+    {"pattern": "scripts/core/projectile_pool.gd", "suites": ["test_projectile_pool", "test_combat_system", "test_tower"]},
+    {"pattern": "scripts/core/targeting.gd", "suites": ["test_targeting", "test_tower", "test_combat_system", "test_abilities"]},
+    {"pattern": "scripts/core/combat.gd", "suites": ["test_combat_system", "test_tower", "test_enemy", "test_phase4_4_qa", "test_synergies"]},
+    {"pattern": "scripts/core/placement_rules.gd", "suites": ["test_placement_rules", "test_placement_preview", "test_hud", "test_game_scene"]},
+    {"pattern": "scripts/core/enemy_faction_data.gd", "suites": ["test_enemy_factions", "test_enemy", "test_new_enemies", "test_enemy_models", "test_phase4_4_qa"]},
+    {"pattern": "scripts/core/material_quality.gd", "suites": ["test_graphics_and_settings_overhaul", "test_visual_design", "test_hoth_world", "test_game_settings"]},
+    {"pattern": "scripts/core/*.gd", "suites": "ALL", "fallback": true},
+    {"pattern": "scripts/entities/enemy.gd", "suites": ["test_enemy", "test_new_enemies", "test_enemy_models", "test_enemy_factions", "test_enemy_gait_and_atat_neck", "test_boss_phases", "test_combat_system", "test_phase4_4_qa", "test_game_scene", "test_workflow_tools"]},
+    {"pattern": "scripts/entities/enemy_visual.gd", "suites": ["test_enemy_models", "test_enemy_gait_and_atat_neck", "test_enemy", "test_new_enemies", "test_character_overhaul", "test_phase4_4_qa", "test_workflow_tools"]},
+    {"pattern": "scripts/entities/enemy_geo.gd", "suites": ["test_enemy_models", "test_enemy_gait_and_atat_neck", "test_new_enemies", "test_character_overhaul"]},
+    {"pattern": "scripts/entities/enemy_model*.gd", "suites": ["test_enemy_models", "test_enemy_gait_and_atat_neck", "test_new_enemies", "test_character_overhaul"]},
+    {"pattern": "scripts/entities/enemy_models.gd", "suites": ["test_enemy_models", "test_enemy_gait_and_atat_neck", "test_new_enemies", "test_enemy_factions", "test_character_overhaul"]},
+    {"pattern": "scripts/entities/tower.gd", "suites": ["test_tower", "test_combat_system", "test_targeting", "test_abilities", "test_synergies", "test_skill_tree_integration", "test_phase4_4_qa", "test_placement_rules", "test_game_scene"]},
+    {"pattern": "scripts/entities/tower_visual.gd", "suites": ["test_tower_models", "test_tower", "test_character_overhaul", "test_visual_design", "test_phase4_4_qa"]},
+    {"pattern": "scripts/entities/tower_progress.gd", "suites": ["test_tower", "test_tower_models", "test_game_scene", "test_phase4_4_qa"]},
+    {"pattern": "scripts/entities/projectile.gd", "suites": ["test_projectile_pool", "test_combat_system", "test_tower", "test_abilities"]},
+    {"pattern": "scripts/entities/combat_fx.gd", "suites": ["test_combat_system", "test_visual_design", "test_phase4_4_qa", "test_abilities"]},
+    {"pattern": "scripts/entities/character_*.gd", "suites": ["test_character_overhaul", "test_tower_models", "test_visual_design", "test_phase4_4_qa"]},
+    {"pattern": "scripts/entities/ahsoka_rig.gd", "suites": ["test_character_overhaul", "test_abilities", "test_tower_models", "test_phase4_4_qa"]},
+    {"pattern": "scripts/entities/char_models.gd", "suites": ["test_character_overhaul", "test_tower_models", "test_visual_design"]},
+    {"pattern": "scripts/entities/placement_preview.gd", "suites": ["test_placement_preview", "test_placement_rules", "test_hud"]},
+    {"pattern": "scripts/entities/fx_*.gd", "suites": ["test_visual_design", "test_combat_system", "test_character_overhaul", "test_phase4_4_qa"]},
+    {"pattern": "scripts/audio/*.gd", "suites": ["test_audio_system", "test_game_settings", "test_graphics_and_settings_overhaul", "test_phase4_4_qa"]},
+    {"pattern": "scripts/settings.gd", "suites": ["test_game_settings", "test_graphics_and_settings_overhaul", "test_settings_panel", "test_audio_system", "test_ui_ux_overhaul", "test_main_menu", "test_visual_design"]},
+    {"pattern": "scripts/ui/hud.gd", "suites": ["test_hoth_campaign", "test_hud", "test_ui_overhaul", "test_ui_style", "test_ui_ux_overhaul", "test_placement_preview", "test_prep_window", "test_campaign_screen", "test_main_menu", "test_space_menu", "test_game_scene", "test_phase2_integration", "test_routes_system", "test_dynamic_events", "test_mission_objectives", "test_abilities", "test_synergies", "test_skill_tree_integration", "test_phase4_4_qa", "test_game_settings", "test_graphics_and_settings_overhaul", "test_settings_panel", "test_skill_master", "test_original_waves_game", "test_character_overhaul", "test_visual_design"]},
+    {"pattern": "scripts/ui/skill_tree_panel.gd", "suites": ["test_skill_master", "test_skill_trees", "test_skill_tree_integration", "test_ui_overhaul", "test_ui_ux_overhaul", "test_hud", "test_abilities"]},
+    {"pattern": "scripts/ui/settings_panel.gd", "suites": ["test_settings_panel", "test_game_settings", "test_graphics_and_settings_overhaul", "test_ui_ux_overhaul", "test_main_menu"]},
+    {"pattern": "scripts/ui/main_menu.gd", "suites": ["test_main_menu", "test_space_menu", "test_ui_overhaul", "test_ui_ux_overhaul", "test_game_settings", "test_campaign_screen", "test_audio_system"]},
+    {"pattern": "scripts/ui/snow_overlay.gd", "suites": ["test_snow_overlay", "test_graphics_and_settings_overhaul", "test_visual_design"]},
+    {"pattern": "scripts/ui/ui_style.gd", "suites": "ALL"},
+    {"pattern": "scripts/ui/*.gd", "suites": ["test_hud", "test_ui_overhaul", "test_ui_style", "test_ui_ux_overhaul", "test_game_scene", "test_phase4_4_qa", "test_campaign_screen", "test_galaxy_selection"], "fallback": true},
+    {"pattern": "scripts/world/hoth_world.gd", "suites": ["test_hoth_campaign", "test_hoth_world", "test_snow_overlay", "test_visual_design", "test_routes_system", "test_orbit_camera", "test_game_scene", "test_phase4_4_qa", "test_graphics_and_settings_overhaul"]},
+    {"pattern": "scripts/world/route_visuals.gd", "suites": ["test_routes_system", "test_hoth_campaign", "test_hoth_world", "test_visual_design", "test_phase2_integration"]},
+    {"pattern": "scripts/world/level_themes.gd", "suites": ["test_hoth_campaign", "test_hoth_world", "test_visual_design", "test_phase4_4_qa"]},
+    {"pattern": "scripts/world/event_visuals.gd", "suites": ["test_dynamic_events", "test_hoth_world", "test_visual_design", "test_phase2_integration"]},
+    {"pattern": "scripts/world/hoth_weather.gd", "suites": ["test_snow_overlay", "test_graphics_and_settings_overhaul", "test_hoth_world", "test_visual_design"]},
+    {"pattern": "scripts/world/hoth_environment.gd", "suites": ["test_hoth_world", "test_visual_design", "test_graphics_and_settings_overhaul"]},
+    {"pattern": "scripts/world/*.gd", "suites": ["test_hoth_campaign", "test_hoth_world", "test_visual_design", "test_game_scene", "test_character_overhaul", "test_orbit_camera", "test_graphics_and_settings_overhaul", "test_snow_overlay"], "fallback": true},
+    {"pattern": "scripts/*.gd", "suites": "ALL", "fallback": true},
+    {"pattern": "tools/**/*.gd", "suites": ["test_workflow_tools"]},
+    {"pattern": "tools/**/*.ps1", "suites": ["test_workflow_tools"]},
+    {"pattern": "tests/test_profiles.json", "suites": ["test_workflow_tools"]},
+    {"pattern": "tests/test_runner.gd", "suites": "ALL"},
+    {"pattern": "tests/test_case.gd", "suites": "ALL"},
+    {"pattern": "tests/test_*.gd", "suites": ["@self", "test_workflow_tools"]},
+    {"pattern": "scenes/**", "suites": "ALL"},
+    {"pattern": "project.godot", "suites": "ALL"},
+    {"pattern": "*.md", "suites": []},
+    {"pattern": "docs/**", "suites": []},
+    {"pattern": "*.uid", "suites": []},
+    {"pattern": ".godot/**", "suites": []}
+  ]
+}

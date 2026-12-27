@@ -14,9 +14,9 @@ signal cancelled
 signal return_to_menu_requested
 signal preview_changed(next: Dictionary)
 
-const PANEL_W := 980.0
-const PANEL_H := 820.0
-const TABS_WIDTH := 208.0
+const PANEL_W := 920.0
+const PANEL_H := 752.0
+const TABS_WIDTH := 178.0
 
 const TABS := [
 	{"id": "display", "icon": "▣", "label": "Anzeige"},
@@ -46,7 +46,8 @@ const OPTION_SETS := {
 	"env_detail": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
 	"decor": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
 	"fps_limit": {"labels": ["Unbegrenzt", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps"], "values": [0, 30, 60, 90, 120, 144, 165, 240]},
-	"default_speed": {"labels": ["1× (Normal)", "2×", "3×"], "values": [1, 2, 3]},
+	"default_speed": {"labels": ["1× (Normal)", "2×", "3×", "4×"], "values": [1, 2, 3, 4]},
+	"prep_time": {"labels": ["5 s", "10 s", "15 s", "20 s"], "values": [5, 10, 15, 20]},
 }
 
 const SWITCH_SECTION := {
@@ -58,6 +59,7 @@ const SWITCH_SECTION := {
 	"inertia": "camera",
 	"invert_x": "camera",
 	"invert_y": "camera",
+	"invert_zoom": "camera",
 	"auto_start_new": "gameplay",
 	"pause_on_blur": "gameplay",
 	"show_all_hp": "gameplay",
@@ -66,12 +68,15 @@ const SWITCH_SECTION := {
 	"show_tooltips": "gameplay",
 	"show_hints": "gameplay",
 	"confirm_dialogs": "gameplay",
+	"show_fps": "gameplay",
+	"situation_expanded": "gameplay",
 	"reduce_motion": "a11y",
 	"high_contrast": "a11y",
 }
 
 const SELECT_SECTION := {
 	"default_speed": "gameplay",
+	"prep_time": "gameplay",
 }
 
 const QUALITY_HINTS := {
@@ -346,50 +351,47 @@ func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", UIStyle.dialog_box())
+	_panel.add_theme_stylebox_override("panel", UIStyle.holo_sheet_box(UIStyle.EMBER, 16.0))
 	center.add_child(_panel)
 	var panel_col := VBoxContainer.new()
 	panel_col.add_theme_constant_override("separation", 0)
 	_panel.add_child(panel_col)
 
-	# Kopf
+	# Kopf: Ember-Kante, Titelblock, Kontext und Schließen.
 	var head_margin := MarginContainer.new()
-	head_margin.add_theme_constant_override("margin_left", 22)
-	head_margin.add_theme_constant_override("margin_right", 20)
-	head_margin.add_theme_constant_override("margin_top", 16)
-	head_margin.add_theme_constant_override("margin_bottom", 14)
+	head_margin.add_theme_constant_override("margin_left", 18)
+	head_margin.add_theme_constant_override("margin_right", 12)
+	head_margin.add_theme_constant_override("margin_top", 11)
+	head_margin.add_theme_constant_override("margin_bottom", 9)
 	panel_col.add_child(head_margin)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 16)
+	head.add_theme_constant_override("separation", 10)
 	head_margin.add_child(head)
-	var head_badge := PanelContainer.new()
-	head_badge.custom_minimum_size = Vector2(38, 38)
-	head_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head_badge.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(UIStyle.WAVE, 11.0))
-	var head_glyph := UIStyle.label("⚙", 17, UIStyle.WAVE, 600)
-	head_glyph.add_theme_font_override("font", UIStyle.icon_font(600))
-	head_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	head_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	head_badge.add_child(head_glyph)
-	head.add_child(head_badge)
+	var accent_bar := ColorRect.new()
+	accent_bar.color = UIStyle.EMBER
+	accent_bar.custom_minimum_size = Vector2(3, 32)
+	accent_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	accent_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(accent_bar)
 	var title_col := VBoxContainer.new()
-	title_col.add_theme_constant_override("separation", 1)
+	title_col.add_theme_constant_override("separation", -2)
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(title_col)
-	title_col.add_child(UIStyle.eyebrow("Konfiguration"))
-	title_col.add_child(UIStyle.label("Einstellungen", 22, UIStyle.TEXT_BRIGHT, 600, false, false, 0.2))
-	_context_label = UIStyle.label("Hauptmenü", 11, UIStyle.MUTED, 400, false, false, 0.45)
+	var head_eyebrow := UIStyle.eyebrow("Konfiguration", UIStyle.HOLO_SOFT)
+	head_eyebrow.add_theme_font_size_override("font_size", 9)
+	title_col.add_child(head_eyebrow)
+	title_col.add_child(UIStyle.label("Einstellungen", 21, UIStyle.TEXT_BRIGHT, 700, true, false, 0.4))
+	_context_label = UIStyle.label("Hauptmenü", 11, UIStyle.MUTED, 400, false, false, 0.35)
 	_context_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_context_label)
 	_close_button = _make_icon_button("✕", "Schließen (Esc)")
 	_close_button.pressed.connect(_on_cancel_pressed)
 	head.add_child(_close_button)
 
-	panel_col.add_child(_make_divider(UIStyle.DIVIDER))
+	panel_col.add_child(_make_divider(Color(0.62, 0.82, 1.0, 0.14)))
 
-	# Körper: Tabs + Inhalt
+	# Körper: ruhige Reiterleiste + Inhalt
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 0)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -399,14 +401,29 @@ func _build() -> void:
 	var tabs_panel := PanelContainer.new()
 	tabs_panel.custom_minimum_size = Vector2(TABS_WIDTH, 0)
 	tabs_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tabs_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 0.0), 11, 10, 11, 10))
+	tabs_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(Color(4.0 / 255.0, 9.0 / 255.0, 16.0 / 255.0, 0.36), 0.0), 9, 10, 9, 10))
 	body.add_child(tabs_panel)
 	var tabs_col := VBoxContainer.new()
-	tabs_col.add_theme_constant_override("separation", 3)
+	tabs_col.add_theme_constant_override("separation", 2)
 	tabs_panel.add_child(tabs_col)
-	for tab in TABS:
-		tabs_col.add_child(_make_tab_button(str(tab["id"]), str(tab["icon"]), str(tab["label"])))
-	body.add_child(_make_vertical_divider(Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.14)))
+	for i in TABS.size():
+		if i == 0 or i == 3 or i == 4 or i == 6:
+			var group_titles := {0: "Darstellung", 3: "Audio", 4: "Steuerung", 6: "Spiel"}
+			var group_pad := MarginContainer.new()
+			group_pad.add_theme_constant_override("margin_top", 0 if i == 0 else 7)
+			group_pad.add_theme_constant_override("margin_left", 4)
+			group_pad.add_theme_constant_override("margin_bottom", 1)
+			group_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var group_label := UIStyle.label(str(group_titles[i]), 8, Color(0.62, 0.72, 0.82, 0.55), 700, false, true, 1.0)
+			group_pad.add_child(group_label)
+			tabs_col.add_child(group_pad)
+		var tab: Dictionary = TABS[i]
+		tabs_col.add_child(_make_tab_button(str(tab["id"]), "%02d" % (i + 1), str(tab["label"])))
+	var tabs_spacer := Control.new()
+	tabs_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tabs_col.add_child(tabs_spacer)
+	body.add_child(_make_vertical_divider(Color(0.62, 0.82, 1.0, 0.12)))
 
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -417,10 +434,10 @@ func _build() -> void:
 	body.add_child(_scroll)
 	var content_margin := MarginContainer.new()
 	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_margin.add_theme_constant_override("margin_left", 24)
-	content_margin.add_theme_constant_override("margin_right", 24)
-	content_margin.add_theme_constant_override("margin_top", 16)
-	content_margin.add_theme_constant_override("margin_bottom", 24)
+	content_margin.add_theme_constant_override("margin_left", 18)
+	content_margin.add_theme_constant_override("margin_right", 18)
+	content_margin.add_theme_constant_override("margin_top", 11)
+	content_margin.add_theme_constant_override("margin_bottom", 16)
 	_scroll.add_child(content_margin)
 	var panes_root := VBoxContainer.new()
 	panes_root.add_theme_constant_override("separation", 0)
@@ -435,30 +452,32 @@ func _build() -> void:
 	_build_gameplay_pane(panes_root)
 	_build_a11y_pane(panes_root)
 
-	panel_col.add_child(_make_divider(UIStyle.DIVIDER))
+	panel_col.add_child(_make_divider(Color(0.62, 0.82, 1.0, 0.14)))
 
-	# Fuß
+	# Fuß: flache Leiste mit Ember-Bestätigung.
 	var foot := PanelContainer.new()
-	foot.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.SETTINGS_FOOT_BG, 0.0), 20, 12, 20, 12))
+	foot.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(Color(5.0 / 255.0, 11.0 / 255.0, 19.0 / 255.0, 0.55), 0.0), 14, 8, 14, 8))
 	panel_col.add_child(foot)
 	var foot_row := HBoxContainer.new()
-	foot_row.add_theme_constant_override("separation", 12)
+	foot_row.add_theme_constant_override("separation", 7)
 	foot.add_child(foot_row)
-	_reset_button = _make_btn("Standardwerte", "ghost", 16, 9, 13)
+	_reset_button = _make_btn("Standardwerte", "ghost", 11, 6, 11)
 	_reset_button.pressed.connect(_on_reset_pressed)
 	foot_row.add_child(_reset_button)
-	_notice_label = UIStyle.label("", 12, UIStyle.EYEBROW)
+	_notice_label = UIStyle.label("", 11, UIStyle.EYEBROW)
 	_notice_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notice_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_notice_label.clip_text = true
 	foot_row.add_child(_notice_label)
-	_cancel_button = _make_btn("Abbrechen", "default", 16, 9, 13)
+	_cancel_button = _make_btn("Abbrechen", "ghost", 13, 6, 12)
 	_cancel_button.pressed.connect(_on_cancel_pressed)
 	foot_row.add_child(_cancel_button)
-	_apply_button = _make_btn("Übernehmen", "primary", 16, 9, 13)
-	_apply_button.add_theme_color_override("font_color", Color.WHITE)
-	_apply_button.add_theme_color_override("font_hover_color", Color.WHITE)
-	_apply_button.add_theme_color_override("font_pressed_color", Color.WHITE)
-	_apply_button.add_theme_color_override("font_focus_color", Color.WHITE)
+	_apply_button = _make_btn("Übernehmen", "primary", 16, 6, 12)
+	_apply_button.add_theme_color_override("font_color", UIStyle.SIGNAL_INK)
+	_apply_button.add_theme_color_override("font_hover_color", UIStyle.SIGNAL_INK)
+	_apply_button.add_theme_color_override("font_pressed_color", UIStyle.SIGNAL_INK)
+	_apply_button.add_theme_color_override("font_focus_color", UIStyle.SIGNAL_INK)
+	_apply_button.add_theme_color_override("font_disabled_color", UIStyle.SIGNAL_INK)
 	_apply_button.pressed.connect(_on_apply_pressed)
 	foot_row.add_child(_apply_button)
 
@@ -471,12 +490,16 @@ func _build() -> void:
 func _build_display_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("display")
 	parent.add_child(pane)
-	pane.add_child(_make_intro("Fensterdarstellung, Auflösung, V-Sync und Bildrate. Auflösung und Darstellungsmodus werden beim Übernehmen zur Bestätigung vorübergehend aktiviert; ohne Bestätigung kehrt das Spiel automatisch zur vorherigen Einstellung zurück."))
+	pane.add_child(_make_intro("Fensterdarstellung, Auflösung, V-Sync, Bildrate und GUI-Größe. Auflösung und Darstellungsmodus werden beim Übernehmen zur Bestätigung vorübergehend aktiviert; ohne Bestätigung kehrt das Spiel automatisch zur vorherigen Einstellung zurück."))
 	_add_section(pane, "Anzeige")
 	_add_resolution_row(pane)
 	_add_option_row(pane, "display_mode", "Darstellungsmodus", "Fenster, randloses Fenster (rahmenlos, bildschirmfüllend) oder Vollbild.")
 	_add_switch_row(pane, "vsync", "V-Sync", "Gleicht die Bildrate an den Bildschirm an. Verhindert Bildrisse, kann Eingaben aber leicht verzögern. Wirkt sofort.")
 	_add_option_row(pane, "fps_limit", "FPS-Limit", "Obergrenze der Bilder pro Sekunde. „Unbegrenzt“ überlässt die Bildrate dem Bildschirm bzw. V-Sync. Wirkt sofort.")
+	_add_section(pane, "Oberfläche")
+	_add_slider_row(pane, "ui_scale", "GUI-Größe (UI-Skalierung)", "Skaliert sämtliche Menüs, das HUD und die Einstellungen (80–140 %). Die 3D-Welt und die Auflösung bleiben unverändert. Wirkt sofort zur Vorschau.", 80.0, 140.0, 5.0, "%", "a11y")
+	_add_section(pane, "Diagnose")
+	_add_switch_row(pane, "show_fps", "FPS-Anzeige", "Zeigt die aktuelle Bildrate als kompaktes Modul in der Statusleiste des HUD an. Reine Anzeige – Schaden, Tempo und Balance bleiben unverändert.")
 	_add_section(pane, "Standard")
 	_add_display_reset_row(pane)
 
@@ -534,7 +557,7 @@ func _build_sound_pane(parent: VBoxContainer) -> void:
 	_add_switch_row(pane, "mute_music", "Musik deaktivieren", "Schaltet nur den Musik-Bus stumm – Umgebung und Effekte laufen weiter.")
 	_add_switch_row(pane, "mute_ambience", "Umgebung deaktivieren", "Schaltet nur den Umgebungs-Bus stumm – Musik und Effekte laufen weiter.")
 	_add_section(pane, "Test")
-	_sound_test_button = _make_btn("Testton abspielen", "ghost", 16, 9, 13)
+	_sound_test_button = _make_btn("Testton abspielen", "ghost", 11, 5, 11)
 	_sound_test_button.pressed.connect(_on_sound_test_pressed)
 	_add_row(pane, "Test-Sound", "Spielt einen kurzen Testton über den aktuellen Einstellungs-Entwurf (Bus Benutzeroberfläche) ab.", _sound_test_button)
 
@@ -563,7 +586,7 @@ func _build_keys_pane(parent: VBoxContainer) -> void:
 	var actions_row := HBoxContainer.new()
 	actions_row.add_theme_constant_override("separation", 8)
 	actions_margin.add_child(actions_row)
-	_keys_reset_button = _make_btn("Standardbelegung wiederherstellen", "ghost", 16, 9, 13)
+	_keys_reset_button = _make_btn("Standardbelegung wiederherstellen", "ghost", 11, 5, 11)
 	_keys_reset_button.pressed.connect(_reset_keys_defaults)
 	actions_row.add_child(_keys_reset_button)
 
@@ -580,6 +603,7 @@ func _build_camera_pane(parent: VBoxContainer) -> void:
 	_add_switch_row(pane, "inertia", "Kamera-Trägheit", "Die Kamera läuft nach dem Ziehen kurz weich nach.")
 	_add_switch_row(pane, "invert_x", "Horizontale Achse umkehren", "Dreht die Drehrichtung der Kamera um (Ziehen und Q/E).")
 	_add_switch_row(pane, "invert_y", "Vertikale Achse umkehren", "Dreht die Kipprichtung der Kamera um (Ziehen und R/F).")
+	_add_switch_row(pane, "invert_zoom", "Zoomrichtung umkehren", "Dreht die Mausrad-Richtung um: Mausrad nach oben zoomt dann aus der Szene heraus.")
 
 
 func _build_gameplay_pane(parent: VBoxContainer) -> void:
@@ -588,6 +612,7 @@ func _build_gameplay_pane(parent: VBoxContainer) -> void:
 	pane.add_child(_make_intro("Spielablauf, Anzeigen, Bildschirmbewegung und Dialoge. Alle Optionen sind reine Anzeige- oder Bedienvoreinstellungen und ändern weder Schaden noch Balance."))
 	_add_section(pane, "Spielablauf")
 	_add_option_row(pane, "default_speed", "Standard-Spielgeschwindigkeit", "Tempo, mit dem eine neue Schlacht startet (jederzeit im HUD änderbar).", "gameplay")
+	_add_option_row(pane, "prep_time", "Vorbereitungszeit zwischen Wellen", "Dauer des Autostart-Countdowns im Vorbereitungsfenster nach einer abgeschlossenen Welle (manueller Start ist jederzeit möglich).", "gameplay")
 	_add_switch_row(pane, "auto_start_new", "Autostart für neue Partien", "Startet die nächste Welle in neuen Spielen automatisch nach kurzer Pause.")
 	_add_switch_row(pane, "pause_on_blur", "Pause bei Fokusverlust", "Pausiert das Spiel, wenn das Fenster in den Hintergrund gerät.")
 	_add_section(pane, "Anzeige und Hinweise")
@@ -596,33 +621,30 @@ func _build_gameplay_pane(parent: VBoxContainer) -> void:
 	_add_switch_row(pane, "screen_shake", "Bildschirmwackeln", "Kurzes Wackeln bei Explosionen, Basisverlust und Bossabschüssen. Aus = ruhigeres Bild.")
 	_add_switch_row(pane, "show_tooltips", "Tooltips anzeigen", "Einblendungen mit Erklärungen beim Überfahren von Schaltflächen.")
 	_add_switch_row(pane, "show_hints", "Hinweise anzeigen", "Hilfetexte und Wellen-Hinweise im laufenden Spiel.")
+	_add_switch_row(pane, "situation_expanded", "Einsatzlage ausgeklappt starten", "Zeigt Ziele, Routen und Ereignis im HUD nach jedem Schlachtstart sofort geöffnet (sonst eingeklappt; im Spiel über „Details“ umschaltbar).")
 	_add_section(pane, "Dialoge")
 	_add_switch_row(pane, "confirm_dialogs", "Bestätigungsdialoge", "Sicherheitsabfrage vor dem Verlassen einer laufenden Schlacht.")
 
 	_return_margin = MarginContainer.new()
-	_return_margin.add_theme_constant_override("margin_top", 18)
+	_return_margin.add_theme_constant_override("margin_top", 12)
 	_return_margin.visible = false
 	pane.add_child(_return_margin)
 	var return_box := PanelContainer.new()
-	return_box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.return_box(), 16, 14, 16, 14))
+	return_box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(UIStyle.WARNING), 11, 8, 11, 8))
 	_return_margin.add_child(return_box)
 	var return_row := HBoxContainer.new()
-	return_row.add_theme_constant_override("separation", 16)
+	return_row.add_theme_constant_override("separation", 12)
 	return_box.add_child(return_row)
 	var return_text := VBoxContainer.new()
-	return_text.add_theme_constant_override("separation", 2)
+	return_text.add_theme_constant_override("separation", 1)
 	return_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return_row.add_child(return_text)
-	return_text.add_child(UIStyle.label("Aktuelle Schlacht verlassen", 13, UIStyle.RETURN_BOX_TITLE, 600))
-	var return_desc := UIStyle.label("Die laufende Schlacht geht verloren und wird nicht gespeichert. Über „Neue Schlacht“ im Hauptmenü beginnst du von vorn.", 12, UIStyle.RETURN_BOX_TEXT)
+	return_text.add_child(UIStyle.label("Aktuelle Schlacht verlassen", 12, UIStyle.RETURN_BOX_TITLE, 600))
+	var return_desc := UIStyle.label("Die laufende Schlacht geht verloren und wird nicht gespeichert. Über „Neue Schlacht“ im Hauptmenü beginnst du von vorn.", 11, UIStyle.RETURN_BOX_TEXT)
 	return_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return_desc.add_theme_constant_override("line_spacing", 2)
 	return_text.add_child(return_desc)
-	_return_button = _make_btn("Zurück zum Hauptmenü", "danger", 16, 9, 13)
-	_return_button.add_theme_color_override("font_color", UIStyle.DANGER_TEXT)
-	_return_button.add_theme_color_override("font_hover_color", UIStyle.DANGER_TEXT)
-	_return_button.add_theme_color_override("font_pressed_color", UIStyle.DANGER_TEXT)
-	_return_button.add_theme_color_override("font_focus_color", UIStyle.DANGER_TEXT)
+	_return_button = _make_btn("Zurück zum Hauptmenü", "ghost", 11, 5, 11)
 	_return_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_return_button.pressed.connect(_open_return_confirm)
 	return_row.add_child(_return_button)
@@ -631,36 +653,36 @@ func _build_gameplay_pane(parent: VBoxContainer) -> void:
 func _build_a11y_pane(parent: VBoxContainer) -> void:
 	var pane := _make_pane("a11y")
 	parent.add_child(pane)
-	pane.add_child(_make_intro("Barrierefreiheit: Skalierung der Oberfläche, reduzierte Bewegung und erhöhter Szenenkontrast. Alle Optionen wirken sofort zur Vorschau."))
-	_add_section(pane, "Oberfläche")
-	_add_slider_row(pane, "ui_scale", "UI-Skalierung", "Vergrößert oder verkleinert sämtliche Menüs, das HUD und die Einstellungen (80–140 %). Die 3D-Welt bleibt unverändert.", 80.0, 140.0, 5.0, "%", "a11y")
+	pane.add_child(_make_intro("Barrierefreiheit: reduzierte Bewegung und erhöhter Szenenkontrast. Beide Optionen wirken sofort zur Vorschau."))
 	_add_section(pane, "Bewegung und Kontrast")
 	_add_switch_row(pane, "reduce_motion", "Reduzierte Bewegung", "Stoppt die Kamerafahrt im Hauptmenü, überspringt Kamerafahrten sofort und schaltet das Bildschirmwackeln ab.")
 	_add_switch_row(pane, "high_contrast", "Erhöhter Szenenkontrast", "Hebt Kontrast und Sättigung der 3D-Szene an, damit helle und dunkle Bereiche deutlicher trennen.")
+	_add_section(pane, "Oberfläche")
+	pane.add_child(_make_note("GUI-Größe (UI-Skalierung): Reiter „Anzeige“ → Abschnitt „Oberfläche“. Dort lässt sich die gesamte Oberfläche von 80 % bis 140 % skalieren."))
 
 
 func _add_quality_hint(pane: VBoxContainer) -> void:
-	_quality_hint = UIStyle.label("", 12, UIStyle.TEXT_SOFT)
+	_quality_hint = UIStyle.label("", 11, UIStyle.TEXT_SOFT)
 	_quality_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_quality_hint.add_theme_constant_override("line_spacing", 2)
+	_quality_hint.add_theme_constant_override("line_spacing", 1)
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 8.0), 12, 9, 12, 9))
+	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(), 10, 6, 10, 6))
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_quality_hint)
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_top", 4)
-	pad.add_theme_constant_override("margin_bottom", 10)
+	pad.add_theme_constant_override("margin_top", 3)
+	pad.add_theme_constant_override("margin_bottom", 6)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_child(box)
 	pane.add_child(pad)
 
 
 func _make_note(text: String) -> Control:
-	var label := UIStyle.label(text, 12, UIStyle.TEXT_SOFT)
+	var label := UIStyle.label(text, 11, UIStyle.TEXT_SOFT)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_constant_override("line_spacing", 2)
+	label.add_theme_constant_override("line_spacing", 1)
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.flat_box(UIStyle.TAB_PANEL_BG, 8.0), 12, 9, 12, 9))
+	box.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.hud_inset_box(), 10, 6, 10, 6))
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(label)
 	return box
@@ -677,11 +699,11 @@ func _make_pane(id: String) -> VBoxContainer:
 
 
 func _make_intro(text: String) -> MarginContainer:
-	var label := UIStyle.label(text, 13, UIStyle.PANE_INTRO)
+	var label := UIStyle.label(text, 11, UIStyle.PANE_INTRO)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_constant_override("line_spacing", 3)
+	label.add_theme_constant_override("line_spacing", 1)
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_bottom", 4)
+	margin.add_theme_constant_override("margin_bottom", 2)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(label)
 	return margin
@@ -690,21 +712,21 @@ func _make_intro(text: String) -> MarginContainer:
 ## Abschnitts-Überschrift mit Farbbalken und Trennlinie.
 func _add_section(pane: VBoxContainer, title: String) -> void:
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_top", 18)
-	pad.add_theme_constant_override("margin_bottom", 6)
+	pad.add_theme_constant_override("margin_top", 12)
+	pad.add_theme_constant_override("margin_bottom", 4)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pane.add_child(pad)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 9)
+	row.add_theme_constant_override("separation", 7)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_child(row)
 	var accent := ColorRect.new()
-	accent.color = UIStyle.WAVE
-	accent.custom_minimum_size = Vector2(3, 11)
+	accent.color = UIStyle.EMBER
+	accent.custom_minimum_size = Vector2(2, 9)
 	accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(accent)
-	var head := UIStyle.label(title.to_upper(), 11, UIStyle.EYEBROW, 700, false, false, 1.1)
+	var head := UIStyle.label(title.to_upper(), 9, UIStyle.ICE, 700, false, false, 1.2)
 	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(head)
 	var line := _make_divider(UIStyle.DIVIDER)
@@ -737,11 +759,11 @@ func _add_option_row_with(pane: VBoxContainer, key: String, title: String, desc:
 func _add_slider_row(pane: VBoxContainer, key: String, title: String, desc: String, min_value: float, max_value: float, step: float, suffix: String, section: String) -> void:
 	var slider := _make_slider(min_value, max_value, step)
 	slider.tooltip_text = desc
-	var value_label := UIStyle.label("0", 13, UIStyle.RANGE_VALUE)
-	value_label.custom_minimum_size = Vector2(52, 0)
+	var value_label := UIStyle.label("0", 12, UIStyle.RANGE_VALUE)
+	value_label.custom_minimum_size = Vector2(46, 0)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var box := HBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 8)
 	box.add_child(slider)
 	box.add_child(value_label)
 	_sliders[key] = {"control": slider, "value_label": value_label, "suffix": suffix, "section": section}
@@ -759,30 +781,30 @@ func _add_switch_row(pane: VBoxContainer, key: String, title: String, desc: Stri
 
 
 func _add_display_reset_row(pane: VBoxContainer, _unused: String = "") -> void:
-	_display_reset_button = _make_btn("Anzeige auf Standard zurücksetzen", "ghost", 16, 9, 13)
+	_display_reset_button = _make_btn("Anzeige auf Standard zurücksetzen", "ghost", 11, 5, 11)
 	_display_reset_button.pressed.connect(_on_reset_display_pressed)
 	_add_row(pane, "Anzeige-Standard", "Setzt Auflösung, Darstellungsmodus, V-Sync und FPS-Limit auf die Standardwerte zurück (Fenster 1360 × 860, V-Sync an, unbegrenzt).", _display_reset_button)
 
 
 func _add_row(pane: VBoxContainer, title: String, desc: String, control: Control) -> void:
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_top", 9)
-	pad.add_theme_constant_override("margin_bottom", 9)
+	pad.add_theme_constant_override("margin_top", 5)
+	pad.add_theme_constant_override("margin_bottom", 5)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pane.add_child(pad)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 14)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_child(row)
 	var text_col := VBoxContainer.new()
-	text_col.add_theme_constant_override("separation", 2)
+	text_col.add_theme_constant_override("separation", 1)
 	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(text_col)
-	text_col.add_child(UIStyle.label(title, 14, UIStyle.TEXT, 500))
-	var desc_label := UIStyle.label(desc, 12, UIStyle.SET_DESC)
+	text_col.add_child(UIStyle.label(title, 13, UIStyle.TEXT, 500))
+	var desc_label := UIStyle.label(desc, 10, UIStyle.SET_DESC)
 	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_label.add_theme_constant_override("line_spacing", 1)
+	desc_label.add_theme_constant_override("line_spacing", 0)
 	text_col.add_child(desc_label)
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(control)
@@ -795,18 +817,21 @@ func _make_select(labels: Array, values: Array) -> OptionButton:
 	select.focus_mode = Control.FOCUS_ALL
 	select.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	UIStyle.apply_button(select,
-		UIStyle.padded(UIStyle.select_box(false), 10, 8, 30, 8),
-		UIStyle.padded(UIStyle.select_box(true), 10, 8, 30, 8),
-		UIStyle.padded(UIStyle.select_box(true), 10, 8, 30, 8),
-		UIStyle.padded(UIStyle.select_box(false), 10, 8, 30, 8),
-		UIStyle.TEXT, 13, 400, false, null, null, null, 8.0)
+		UIStyle.padded(UIStyle.select_box(false), 9, 5, 26, 5),
+		UIStyle.padded(UIStyle.select_box(true), 9, 5, 26, 5),
+		UIStyle.padded(UIStyle.select_box(true), 9, 5, 26, 5),
+		UIStyle.padded(UIStyle.select_box(false), 9, 5, 26, 5),
+		UIStyle.TEXT, 12, 400, false, null, null, null, 5.0)
 	for i in labels.size():
 		select.add_item(str(labels[i]), i)
 	var popup := select.get_popup()
-	popup.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.make_box(UIStyle.SELECT_BG, UIStyle.SELECT_BG, Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.45), 8.0), 6, 6, 6, 6))
-	popup.add_theme_stylebox_override("hover", UIStyle.padded(UIStyle.flat_box(UIStyle.BTN_HOVER_BG, 6.0), 8, 6, 8, 6))
+	var popup_box := UIStyle.make_box(UIStyle.SELECT_BG, UIStyle.SELECT_BG, Color(0.62, 0.82, 1.0, 0.42), 0.0, 1.1)
+	popup_box.chamfer = 5.0
+	popup_box.chamfer_mask = 5
+	popup.add_theme_stylebox_override("panel", UIStyle.padded(popup_box, 5, 5, 5, 5))
+	popup.add_theme_stylebox_override("hover", UIStyle.padded(UIStyle.flat_box(UIStyle.BTN_HOVER_BG, 3.0), 8, 5, 8, 5))
 	popup.add_theme_font_override("font", UIStyle.body_font(400))
-	popup.add_theme_font_size_override("font_size", 13)
+	popup.add_theme_font_size_override("font_size", 12)
 	popup.add_theme_color_override("font_color", UIStyle.TEXT)
 	popup.add_theme_color_override("font_hover_color", Color.WHITE)
 	select.set_meta("values", values)
@@ -818,7 +843,7 @@ func _make_slider(min_value: float, max_value: float, step: float) -> HSlider:
 	slider.min_value = min_value
 	slider.max_value = max_value
 	slider.step = step
-	slider.custom_minimum_size = Vector2(200, 22)
+	slider.custom_minimum_size = Vector2(200, 20)
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.focus_mode = Control.FOCUS_ALL
 	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -834,31 +859,30 @@ func _make_slider(min_value: float, max_value: float, step: float) -> HSlider:
 func _make_tab_button(id: String, icon_glyph: String, label_text: String) -> Button:
 	var button := Button.new()
 	button.name = "Tab_" + id
-	button.custom_minimum_size = Vector2(0, 38)
+	button.custom_minimum_size = Vector2(0, 30)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
 	button.pressed.connect(func() -> void: select_tab(id))
 	_actions_connect_hover(button, id)
 	var content := MarginContainer.new()
 	content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	content.add_theme_constant_override("margin_left", 12)
-	content.add_theme_constant_override("margin_right", 10)
-	content.add_theme_constant_override("margin_top", 8)
-	content.add_theme_constant_override("margin_bottom", 8)
+	content.add_theme_constant_override("margin_left", 10)
+	content.add_theme_constant_override("margin_right", 8)
+	content.add_theme_constant_override("margin_top", 0)
+	content.add_theme_constant_override("margin_bottom", 0)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(content)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(row)
-	var icon_label := UIStyle.label(icon_glyph, 15, UIStyle.TAB_TEXT, 400)
-	icon_label.add_theme_font_override("font", UIStyle.icon_font(400))
+	var icon_label := UIStyle.label(icon_glyph, 9, Color(0.62, 0.82, 1.0, 0.5), 600, true, false, 0.6)
 	icon_label.custom_minimum_size = Vector2(18, 0)
-	icon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	icon_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(icon_label)
-	var text_label := UIStyle.label(label_text, 14, UIStyle.TAB_TEXT, 400)
+	var text_label := UIStyle.label(label_text, 13, UIStyle.TEXT_SOFT, 500)
 	text_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(text_label)
 	_tab_buttons[id] = {"button": button, "icon": icon_label, "label": text_label}
@@ -885,33 +909,34 @@ func _style_tab(id: String, active: bool, hover: bool = false) -> void:
 	var icon_label: Label = entry["icon"]
 	var text_label: Label = entry["label"]
 	UIStyle.apply_button(button,
-		UIStyle.tab_button_box(active, false),
-		UIStyle.tab_button_box(active, true),
-		UIStyle.tab_button_box(active, true),
-		UIStyle.tab_button_box(active, false),
-		Color.WHITE, 14, 400, false, null, null, null, 9.0)
-	var color := Color.WHITE if (active or hover) else UIStyle.TAB_TEXT
-	icon_label.add_theme_color_override("font_color", Color(color.r, color.g, color.b, 0.85))
+		UIStyle.nav_tab_box(active, false),
+		UIStyle.nav_tab_box(active, true),
+		UIStyle.nav_tab_box(active, true),
+		UIStyle.nav_tab_box(active, false),
+		UIStyle.TEXT, 13, 500, false, null, null, null, 4.0)
+	var color := UIStyle.EMBER.lightened(0.18) if active else (UIStyle.TEXT_BRIGHT if hover else UIStyle.TEXT_SOFT)
+	var icon_color := UIStyle.EMBER if active else Color(UIStyle.ICE.r, UIStyle.ICE.g, UIStyle.ICE.b, 0.80 if hover else 0.42)
+	icon_label.add_theme_color_override("font_color", icon_color)
 	text_label.add_theme_color_override("font_color", color)
 	text_label.add_theme_font_override("font", UIStyle.body_font(600 if active else 400))
 
 
 func _make_key_row(action_id: String, label_text: String, desc: String) -> Control:
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_top", 7)
-	pad.add_theme_constant_override("margin_bottom", 7)
+	pad.add_theme_constant_override("margin_top", 4)
+	pad.add_theme_constant_override("margin_bottom", 4)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_child(row)
 	var text_col := VBoxContainer.new()
-	text_col.add_theme_constant_override("separation", 1)
+	text_col.add_theme_constant_override("separation", 0)
 	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(text_col)
-	text_col.add_child(UIStyle.label(label_text, 13, UIStyle.TEXT))
-	text_col.add_child(UIStyle.label(desc, 11, UIStyle.SET_DESC))
+	text_col.add_child(UIStyle.label(label_text, 12, UIStyle.TEXT))
+	text_col.add_child(UIStyle.label(desc, 10, UIStyle.SET_DESC))
 	var button := Button.new()
 	button.name = "Key_" + action_id
 	button.custom_minimum_size = Vector2(112, 0)
@@ -949,15 +974,15 @@ func _make_icon_button(glyph: String, tooltip: String) -> Button:
 	var button := Button.new()
 	button.text = glyph
 	button.tooltip_text = tooltip
-	button.custom_minimum_size = Vector2(32, 32)
+	button.custom_minimum_size = Vector2(28, 28)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.focus_mode = Control.FOCUS_ALL
 	UIStyle.apply_button(button,
-		UIStyle.icon_button_box(16.0, false, false),
-		UIStyle.icon_button_box(16.0, true, false),
-		UIStyle.icon_button_box(16.0, true, true),
-		UIStyle.icon_button_box(16.0, false, false),
-		UIStyle.ICON_TEXT, 14, 600, false, Color.WHITE, Color.WHITE, null, 16.0)
+		UIStyle.command_button_box("ghost"),
+		UIStyle.command_button_box("ghost", true),
+		UIStyle.command_button_box("ghost", true),
+		UIStyle.command_button_box("ghost", false, true),
+		UIStyle.TEXT, 12, 600, false, UIStyle.TEXT_BRIGHT, UIStyle.TEXT_BRIGHT, null, 4.0)
 	button.add_theme_font_override("font", UIStyle.icon_font(600))
 	UIStyle.attach_motion(button, 1.08, 0.94)
 	return button
@@ -968,18 +993,25 @@ func _make_btn(text: String, kind: String, pad_h: int, pad_v: int, font_size: in
 	button.text = text
 	button.focus_mode = Control.FOCUS_ALL
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var box_kind := "ghost"
 	var color := UIStyle.TEXT
-	if kind == "ghost":
-		color = UIStyle.BTN_GHOST_TEXT
+	var hover_color := UIStyle.TEXT_BRIGHT
+	if kind == "primary":
+		box_kind = "signal"
+		color = UIStyle.SIGNAL_INK
+		hover_color = UIStyle.SIGNAL_INK
 	elif kind == "danger":
-		color = UIStyle.DANGER_TEXT
-	var hover_color := Color.WHITE if kind == "ghost" else color
+		box_kind = "danger"
+		color = Color("#ffe1e4")
+		hover_color = Color("#fff0f2")
+	elif kind == "ghost":
+		color = UIStyle.TEXT
 	UIStyle.apply_button(button,
-		UIStyle.padded(UIStyle.dialog_button_box(kind, false), pad_h, pad_v, pad_h, pad_v),
-		UIStyle.padded(UIStyle.dialog_button_box(kind, true), pad_h, pad_v, pad_h, pad_v),
-		UIStyle.padded(UIStyle.dialog_button_box(kind, true), pad_h, pad_v, pad_h, pad_v),
-		UIStyle.padded(UIStyle.dialog_button_box(kind, false), pad_h, pad_v, pad_h, pad_v),
-		color, font_size, 600, false, hover_color, hover_color, color, 9.0)
+		UIStyle.padded(UIStyle.command_button_box(box_kind), pad_h, pad_v, pad_h, pad_v),
+		UIStyle.padded(UIStyle.command_button_box(box_kind, true), pad_h, pad_v, pad_h, pad_v),
+		UIStyle.padded(UIStyle.command_button_box(box_kind, true), pad_h, pad_v, pad_h, pad_v),
+		UIStyle.padded(UIStyle.command_button_box(box_kind, false, true), pad_h, pad_v, pad_h, pad_v),
+		color, font_size, 600, false, hover_color, hover_color, color, 4.0)
 	UIStyle.attach_motion(button, 1.03, 0.97)
 	return button
 
@@ -1180,11 +1212,11 @@ func _update_key_buttons() -> void:
 		var capturing := id == _capturing_action
 		button.text = "Taste drücken…" if capturing else GameSettings.key_label(GameSettings.key_for(_draft["keys"], id))
 		UIStyle.apply_button(button,
-			UIStyle.padded(UIStyle.keybind_box(capturing, false), 10, 6, 10, 6),
-			UIStyle.padded(UIStyle.keybind_box(capturing, true), 10, 6, 10, 6),
-			UIStyle.padded(UIStyle.keybind_box(capturing, true), 10, 6, 10, 6),
-			UIStyle.padded(UIStyle.keybind_box(false, false), 10, 6, 10, 6),
-			UIStyle.CAPTURE_TEXT if capturing else UIStyle.TEXT, 12, 600, false, null, null, null, 8.0)
+			UIStyle.padded(UIStyle.keybind_box(capturing, false), 8, 4, 8, 4),
+			UIStyle.padded(UIStyle.keybind_box(capturing, true), 8, 4, 8, 4),
+			UIStyle.padded(UIStyle.keybind_box(capturing, true), 8, 4, 8, 4),
+			UIStyle.padded(UIStyle.keybind_box(false, false), 8, 4, 8, 4),
+			UIStyle.CAPTURE_TEXT if capturing else UIStyle.TEXT, 11, 600, false, null, null, null, 4.0)
 
 
 func _start_key_capture(action_id: String) -> void:

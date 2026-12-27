@@ -28,13 +28,15 @@ namespace AudioSynth
             RegisterEnemies(tasks);
             RegisterAmbience(tasks);
             RegisterMusic(tasks);
+            RegisterCombatOverhaul(tasks);
 
             var sw = Stopwatch.StartNew();
             int done = 0, failed = 0;
             object gate = new object();
             Parallel.ForEach(tasks, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) }, t =>
             {
-                if (filters.Count > 0 && !filters.Contains(t.Category)) { Interlocked.Increment(ref done); return; }
+                string filterKey = string.IsNullOrEmpty(t.Filter) ? t.Category : t.Filter;
+                if (filters.Count > 0 && !filters.Contains(filterKey)) { Interlocked.Increment(ref done); return; }
                 string dir = Path.Combine(audioRoot, t.Category);
                 string path = Path.Combine(dir, t.FileName + ".wav");
                 try
@@ -61,7 +63,36 @@ namespace AudioSynth
         }
 
         public class Built { public Stereo Buf; }
-        public class BuildTask { public string Category; public string FileName; public Func<Stereo> Build; }
+        public class BuildTask { public string Category; public string Filter; public string FileName; public Func<Stereo> Build; }
+
+        // Zusatzaufgaben (Kampfsystem-Overhaul): landen im echten Kategorie-Ordner, lassen sich
+        // über den Filter "combat" aber einzeln neu erzeugen (ohne die bestehenden WAVs anzufassen).
+        static void AddCombat(List<BuildTask> list, string cat, string name, Func<Random, double[]> fn, int seed)
+        {
+            list.Add(new BuildTask { Category = cat, Filter = "combat", FileName = name, Build = () => MonoToStereo(fn(new Random(seed))) });
+        }
+
+        static void RegisterCombatOverhaul(List<BuildTask> t)
+        {
+            AddCombat(t, "weapons", "ability_whirl", r => Sfx.AbilityWhirl(r), 301);
+            AddCombat(t, "weapons", "ability_force_push", r => Sfx.AbilityForcePush(r), 302);
+            AddCombat(t, "weapons", "ability_precision_salvo", r => Sfx.AbilityPrecisionSalvo(r), 303);
+            AddCombat(t, "weapons", "ability_ion_emp", r => Sfx.AbilityIonEmp(r), 304);
+            AddCombat(t, "weapons", "hit_shield_1", r => Sfx.HitShield(r, 0), 305);
+            AddCombat(t, "weapons", "hit_shield_2", r => Sfx.HitShield(r, 1), 306);
+            AddCombat(t, "weapons", "hit_scout_1", r => Sfx.HitShield(r, 0), 307);
+            AddCombat(t, "enemies", "scout_dash", r => Sfx.ScoutDash(r), 310);
+            AddCombat(t, "enemies", "enemy_death_scout_1", r => Sfx.EnemyDeathScout(r, 0), 311);
+            AddCombat(t, "enemies", "enemy_death_scout_2", r => Sfx.EnemyDeathScout(r, 1), 312);
+            AddCombat(t, "enemies", "shield_activate", r => Sfx.ShieldActivate(r), 313);
+            AddCombat(t, "enemies", "shield_overload", r => Sfx.ShieldOverload(r), 314);
+            AddCombat(t, "enemies", "repair_weld", r => Sfx.RepairWeld(r), 315);
+            AddCombat(t, "events", "boss_phase_shield", r => Sfx.BossPhaseShield(r), 320);
+            AddCombat(t, "events", "boss_phase_critical", r => Sfx.BossPhaseCritical(r), 321);
+            AddCombat(t, "events", "boss_destroy", r => Sfx.BossDestroy(r), 322);
+            AddCombat(t, "events", "event_synergy", r => Sfx.EventSynergy(r), 323);
+            AddCombat(t, "ui", "ability_ready", r => Sfx.AbilityReady(r), 324);
+        }
 
         static void Add(List<BuildTask> list, string cat, string name, Func<Random, Stereo> fn, int seed)
         {

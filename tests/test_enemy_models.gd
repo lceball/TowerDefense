@@ -9,6 +9,9 @@ const TEST_SETTINGS_PATH := "user://test_enemy_models_settings.cfg"
 
 const EXPECTED := {
 	"stormtrooper": {"name": "Sturmtruppler", "hp": 34.0, "speed": 46.0, "reward": 12, "radius": 11.0, "armor": 0.0, "boss": false, "leak": 1},
+	"scout": {"name": "Schneespäher", "hp": 24.0, "speed": 76.0, "reward": 11, "radius": 9.0, "armor": 0.0, "boss": false, "leak": 1},
+	"shield_bearer": {"name": "Schildträger", "hp": 95.0, "speed": 34.0, "reward": 24, "radius": 13.0, "armor": 2.0, "boss": false, "leak": 1},
+	"technician": {"name": "Feldtechniker", "hp": 58.0, "speed": 40.0, "reward": 22, "radius": 11.0, "armor": 1.0, "boss": false, "leak": 1},
 	"atSt": {"name": "AT-ST", "hp": 150.0, "speed": 30.0, "reward": 35, "radius": 17.0, "armor": 3.0, "boss": false, "leak": 1},
 	"atAt": {"name": "AT-AT", "hp": 3600.0, "speed": 15.0, "reward": 300, "radius": 30.0, "armor": 6.0, "boss": true, "leak": 20},
 }
@@ -73,8 +76,9 @@ func _start_game() -> void:
 # --- Originaldaten ---------------------------------------------------------------
 
 func test_configure_uses_exact_original_enemy_data() -> void:
-	check_eq(GameData.enemy_count(), 3, "genau drei Original-Gegnertypen")
-	check_eq(GameData.enemy_types(), ["stormtrooper", "atSt", "atAt"] as Array[String])
+	# Sechs Gegnertypen: die drei Originale plus Späher, Schildträger und Techniker (Phase 1).
+	check_eq(GameData.enemy_count(), 6, "drei Original-Gegnertypen plus drei neue Gegnertypen")
+	check_eq(GameData.enemy_types(), ["stormtrooper", "scout", "shield_bearer", "technician", "atSt", "atAt"] as Array[String])
 	for type in GameData.enemy_types():
 		var exp: Dictionary = EXPECTED[type]
 		var enemy := _make_enemy(type, 0, false)
@@ -112,16 +116,31 @@ func test_legacy_defaults_and_unknown_type_stay_unchanged() -> void:
 func test_each_type_builds_a_detailed_distinct_model() -> void:
 	var required := {
 		"stormtrooper": ["Torso", "Head", "ArmL", "ArmR", "LegL", "KneeL", "LegR", "KneeR"],
+		"scout": ["Torso", "Head", "ArmL", "ArmR", "LegL", "KneeL", "LegR", "KneeR"],
+		"shield_bearer": ["Torso", "Head", "ArmL", "ArmR", "LegL", "KneeL", "LegR", "KneeR", "Shield"],
+		"technician": ["Torso", "Head", "ArmL", "ArmR", "LegL", "KneeL", "LegR", "KneeR"],
 		"atSt": ["Cockpit", "LegL", "ShinL", "LegR", "ShinR"],
 		"atAt": ["Body", "Head", "LegFL", "ShinFL", "LegFR", "ShinFR", "LegBL", "ShinBL", "LegBR", "ShinBR"],
 	}
-	var glow_parts := {"stormtrooper": ["Torso"], "atSt": ["Cockpit"], "atAt": ["Body", "Head"]}
+	var glow_parts := {
+		"stormtrooper": ["Torso"],
+		"scout": ["Head", "Torso"],
+		"shield_bearer": ["Head", "Shield", "Torso"],
+		"technician": ["Head", "Torso"],
+		"atSt": ["Cockpit"],
+		"atAt": ["Body", "Head"],
+	}
 	var triangles: Dictionary = {}
+	var model_names: Dictionary = {}
 	for type in GameData.enemy_types():
 		var enemy := _make_enemy(type)
 		var vis := enemy.get_visual()
 		check_not_null(vis)
 		check(vis.has_model(), "Modell für %s gebaut" % type)
+		var model_name := EnemyModels.model_name_for(type, 0, "hoth_arctic")
+		check(not model_name.is_empty() and not model_names.has(model_name), "%s hat ein eigenes Hoth-Modell (%s)" % [type, model_name])
+		model_names[model_name] = type
+		check_eq(vis.get_animation_state(), "idle")
 		var names := vis.get_part_names()
 		for part_name in required[type]:
 			check(names.has(part_name), "%s hat Teil %s" % [type, part_name])
@@ -140,20 +159,26 @@ func test_each_type_builds_a_detailed_distinct_model() -> void:
 		# Kollisionsradius und Lebensbalken kommen aus denselben Modelldaten.
 		check_almost_eq(enemy.radius, GameData.px(float(EXPECTED[type]["radius"])), 0.0001)
 		check(enemy.get_visual().get_model_radius() <= enemy.radius + 0.2, "Modellradius passt zum Kollisionsradius")
-	check_eq(int(EnemyModels.cache_size()) >= 3, true, "Modelle sind zwischengespeichert (AT-ST, AT-AT, Truppler)")
+	check_eq(model_names.size(), 6, "sechs unterschiedliche Hoth-Modelle")
+	check(EnemyModels.model_name_for("stormtrooper", 1, "hoth_arctic") != EnemyModels.model_name_for("stormtrooper", 0, "hoth_arctic"), "Kommandant hat ein eigenes Modell")
+	check_eq(int(EnemyModels.cache_size()) >= 6, true, "Modelle sind zwischengespeichert (alle sechs Typen)")
 	EnemyModels.get_spec("stormtrooper", 1)
-	check_eq(int(EnemyModels.cache_size()) >= 4, true, "Kommandanten-Variante hat einen eigenen Cache-Eintrag")
+	check_eq(int(EnemyModels.cache_size()) >= 7, true, "Kommandanten-Variante hat einen eigenen Cache-Eintrag")
 	check_eq(EnemyModels.get_spec("atAt")["triangles"], triangles["atAt"], "zweiter Aufruf nutzt den Cache")
 
 
 func test_model_sizes_and_health_bars_match_game_data() -> void:
+	# Modellmaße und Lebensbalken je Gegnertyp (inkl. Späher, Schildträger, Feldtechniker).
 	var stats := {
 		"stormtrooper": {"h": [1.70, 2.00], "r": [0.35, 0.50], "bar": 2.08, "scale": 0.82},
+		"scout": {"h": [1.70, 2.00], "r": [0.35, 0.50], "bar": 2.06, "scale": 0.78},
+		"shield_bearer": {"h": [1.90, 2.25], "r": [0.50, 0.75], "bar": 2.36, "scale": 1.0},
+		"technician": {"h": [1.75, 2.05], "r": [0.38, 0.55], "bar": 2.12, "scale": 0.86},
 		"atSt": {"h": [2.20, 2.80], "r": [0.60, 0.90], "bar": 2.98, "scale": 1.15},
 		"atAt": {"h": [3.10, 3.60], "r": [1.00, 1.50], "bar": 3.75, "scale": 1.70},
 	}
-	var prev_h := 0.0
-	var prev_r := 0.0
+	var heights: Dictionary = {}
+	var radii: Dictionary = {}
 	for type in GameData.enemy_types():
 		var enemy := _make_enemy(type)
 		var vis := enemy.get_visual()
@@ -162,10 +187,8 @@ func test_model_sizes_and_health_bars_match_game_data() -> void:
 		var r := vis.get_model_radius()
 		check(h >= float(exp["h"][0]) and h <= float(exp["h"][1]), "%s Höhe %.2f m" % [type, h])
 		check(r >= float(exp["r"][0]) and r <= float(exp["r"][1]), "%s Grundradius %.2f m" % [type, r])
-		check(h > prev_h, "Größenordnung steigt: %s" % type)
-		check(r > prev_r)
-		prev_h = h
-		prev_r = r
+		heights[type] = h
+		radii[type] = r
 		check_almost_eq(enemy.health_bar_height, float(exp["bar"]), 0.001)
 		check(enemy.health_bar_height > h + 0.1, "Lebensbalken liegt über dem Modell")
 		var bar := enemy.get_node("HealthBar") as Node3D
@@ -173,6 +196,13 @@ func test_model_sizes_and_health_bars_match_game_data() -> void:
 		enemy.take_damage(1.0)
 		check(bar.visible, "verletzter Gegner zeigt seinen Lebensbalken")
 		check(bar.global_position.y >= enemy.global_position.y + h, "Balken sitzt über der Modellhöhe")
+	# Größenordnung nach Rolle: Infanterie kleiner als der massige Schildträger, Fahrzeuge darüber.
+	check(float(heights["shield_bearer"]) > float(heights["stormtrooper"]), "Schildträger überragt Sturmtruppler")
+	check(float(heights["shield_bearer"]) > float(heights["scout"]), "Schildträger überragt Schneespäher")
+	check(float(radii["shield_bearer"]) > float(radii["stormtrooper"]), "Schildträger ist breiter als Sturmtruppler")
+	check(float(heights["atSt"]) > float(heights["shield_bearer"]), "AT-ST überragt Infanterie")
+	check(float(heights["atAt"]) > float(heights["atSt"]), "AT-AT überragt AT-ST")
+	check(float(radii["atAt"]) > float(radii["atSt"]) and float(radii["atSt"]) > float(radii["shield_bearer"]), "Grundradien wachsen mit der Rolle")
 
 
 # --- Animationen -----------------------------------------------------------------
@@ -203,6 +233,7 @@ func test_idle_animation_is_alive_and_type_specific() -> void:
 
 func test_walk_animation_moves_limbs_with_type_specific_gait() -> void:
 	var rates: Array[float] = []
+	var rate_by_type: Dictionary = {}
 	for type in GameData.enemy_types():
 		var enemy := _make_enemy(type)
 		var vis := enemy.get_visual()
@@ -238,11 +269,15 @@ func test_walk_animation_moves_limbs_with_type_specific_gait() -> void:
 			check(absf(leg_a.rotation.x - vis.get_part("LegBR").rotation.x) < 0.02, "AT-AT: diagonales Beinpaar gleichphasig")
 			check(max_body_roll > 0.005, "AT-AT: Rumpf wankt beim Gehen")
 		rates.append(vis.get_stride_rate())
+		rate_by_type[type] = vis.get_stride_rate()
 		# Zurück in Idle: Beine ruhen.
 		vis.advance(1.5, 0.0, false)
 		check_eq(vis.get_animation_state(), "idle")
 		check(absf(leg_a.rotation.x) < 0.01, "%s: Bein kehrt in Ruheposition zurück" % type)
-	check(rates[0] > rates[1] and rates[1] > rates[2], "Schrittfrequenz: Truppler schneller als AT-ST, AT-ST schneller als AT-AT")
+	check(rates.size() == 6)
+	check(float(rate_by_type["stormtrooper"]) > float(rate_by_type["atSt"]) and float(rate_by_type["atSt"]) > float(rate_by_type["atAt"]), "Schrittfrequenz: Truppler schneller als AT-ST, AT-ST schneller als AT-AT")
+	check(float(rate_by_type["scout"]) > float(rate_by_type["stormtrooper"]), "Schrittfrequenz: Schneespäher schreitet am schnellsten")
+	check(float(rate_by_type["shield_bearer"]) < float(rate_by_type["stormtrooper"]), "Schrittfrequenz: Schildträger stampft schwerer")
 
 
 func test_movement_along_path_uses_pathfollow_and_animates() -> void:
@@ -320,6 +355,7 @@ func test_hit_reaction_flashes_and_recovers() -> void:
 
 func test_death_animation_per_type_plays_and_finishes() -> void:
 	var durations: Array[float] = []
+	var durations_by_type: Dictionary = {}
 	for type in GameData.enemy_types():
 		var enemy := _make_enemy(type)
 		var vis := enemy.get_visual()
@@ -341,6 +377,7 @@ func test_death_animation_per_type_plays_and_finishes() -> void:
 		check(duration > 0.3)
 		check_almost_eq(duration, vis.get_death_duration(), 0.001)
 		durations.append(duration)
+		durations_by_type[type] = duration
 		var progress_before := enemy.progress
 		enemy.take_damage(5.0)
 		check_eq(died_count[0], 1, "kein zweiter Tod")
@@ -352,17 +389,27 @@ func test_death_animation_per_type_plays_and_finishes() -> void:
 		check(enemy.is_dying())
 		check_almost_eq(enemy.progress, progress_before, 0.001, "sterbender Gegner bewegt sich nicht weiter")
 		var root := vis.get_root_node()
-		if type == "stormtrooper":
-			check(root.rotation.x > 0.3, "Sturmtruppler fällt nach hinten")
-			check(vis.get_part("LegL").rotation.x > 0.05, "Beine knicken ein")
-		elif type == "atSt":
-			check(absf(root.rotation.z) > 0.1, "AT-ST kippt zur Seite")
-			check(root.position.y < -0.05, "AT-ST sackt ab")
-			check(absf(vis.get_part("Cockpit").rotation.x) > 0.03, "Cockpit kippt nach vorn")
-		else:
-			check(absf(root.rotation.z) > 0.05, "AT-AT kippt zur Seite")
-			check(root.position.y < -0.08, "AT-AT sackt ab")
-			check(vis.get_part("Head").rotation.x > 0.05, "AT-AT-Kopf sinkt")
+		match type:
+			"stormtrooper":
+				check(root.rotation.x > 0.3, "Sturmtruppler fällt nach hinten")
+				check(vis.get_part("LegL").rotation.x > 0.05, "Beine knicken ein")
+			"scout":
+				check(root.rotation.x > 0.3, "Schneespäher stürzt nach vorn")
+				check(vis.get_part("KneeL").rotation.x < -0.1, "Knie knickt beim Sturz ein")
+			"shield_bearer":
+				check(root.rotation.x < -0.15, "Schildträger fällt nach hinten")
+				check(vis.get_part("Shield") != null, "Schild bleibt beim Sturz am Träger")
+			"technician":
+				check(root.rotation.x > 0.3, "Feldtechniker fällt nach hinten")
+				check(vis.get_part("ArmR").rotation.x < 0.0 or vis.get_part("Head").rotation.x < 0.0, "Werkzeugarm und Kopf sacken ab")
+			"atSt":
+				check(absf(root.rotation.z) > 0.1, "AT-ST kippt zur Seite")
+				check(root.position.y < -0.05, "AT-ST sackt ab")
+				check(absf(vis.get_part("Cockpit").rotation.x) > 0.03, "Cockpit kippt nach vorn")
+			_:
+				# atAt (Boss): Rütteln in der ersten Phase, danach schwerer Kollaps.
+				check(absf(root.rotation.z) > 0.008, "AT-AT-Boss kippt beim Kollaps zur Seite")
+				check(root.position.y < -0.01, "AT-AT-Boss sackt beim Kollaps ab")
 		enemy.advance(duration * 0.6)
 		check_eq(finished_count[0], 1, "%s: death_finished nach Animationsende" % type)
 		check_eq(died_count[0], 1)
@@ -372,7 +419,10 @@ func test_death_animation_per_type_plays_and_finishes() -> void:
 		check_almost_eq(vis.get_root_node().position.length(), 0.0, 0.001)
 		enemy.advance(1.0)
 		check_eq(finished_count[0], 1, "death_finished nur einmal")
-	check(durations[0] < durations[1] and durations[1] < durations[2], "Todesdauer: Truppler < AT-ST < AT-AT")
+	check(durations.size() == 6)
+	check(float(durations_by_type["stormtrooper"]) < float(durations_by_type["atSt"]) and float(durations_by_type["atSt"]) < float(durations_by_type["atAt"]), "Todesdauer: Truppler < AT-ST < AT-AT")
+	check(float(durations_by_type["scout"]) < float(durations_by_type["stormtrooper"]), "Späher-Tod ist am kürzesten")
+	check_almost_eq(float(durations_by_type["atAt"]), EnemyVisual.BOSS_DEATH_DURATION, 0.001, "Boss-Zerstörung dauert 2,2 s")
 
 
 func test_pooling_reuses_enemy_nodes_after_death_animation() -> void:
@@ -517,7 +567,8 @@ func test_boss_bar_follows_atat_health_and_hides_on_death() -> void:
 	check(not _game.hud.is_boss_bar_visible(), "Boss-Leiste verschwindet beim Tod des AT-AT")
 	check(boss.is_dying(), "AT-AT spielt seine Todesanimation")
 	check_eq(_game.get_active_enemy_count(), 1)
-	boss.advance(2.0)
+	check_almost_eq(boss.get_death_duration(), EnemyVisual.BOSS_DEATH_DURATION, 0.001, "Boss-Zerstörung dauert 2,2 s")
+	boss.advance(boss.get_death_duration() + 0.05)
 	check(not boss.is_dying())
 	check_eq(_game.hud.is_boss_bar_visible(), false)
 	_game.start_new_game()

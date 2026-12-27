@@ -50,7 +50,7 @@ und echte Engine-Eigenschaften gebunden; es gibt keine dekorativen Schalter.
 | `sound` | Master-, Musik-, Effektlautstärke (0–100 %), Stummschaltung |
 | `keys` | 16 Tastenbelegungen (Keycodes) |
 | `camera` | Empfindlichkeit, Trägheit, Rotations-/Zoomtempo, Achsen-Invertierung |
-| `gameplay` | Starttempo, Autostart, Fokus-Pause, Lebensbalken, Schadenszahlen, Bildschirmwackeln, Tooltips, Hinweise, Bestätigungsdialoge |
+| `gameplay` | Starttempo, Autostart, Vorbereitungszeit (`prep_time`), Fokus-Pause, Lebensbalken, Schadenszahlen, Bildschirmwackeln, Tooltips, Hinweise, Bestätigungsdialoge |
 | `a11y` | UI-Skalierung, reduzierte Bewegung, erhöhter Szenenkontrast |
 
 ---
@@ -105,6 +105,7 @@ steht im Auswahlfeld „Grafikprofil“ auf dem Tab **Grafikqualität**.
   Die physische Größe wird als `screen_get_size() × max(screen_get_scale(), 1)` bestimmt,
   weil Windows bei Skalierung (z. B. 133 %) die logische Größe meldet
   (auf dem Referenz-PC: gemeldet 1920×1080, physisch 2560×1440).
+- **GUI-Größe & Diagnose (Runde 4):** Im Reiter Anzeige skaliert der Regler „GUI-Größe (UI-Skalierung)“ die gesamte Oberfläche (`a11y.ui_scale`, 80–140 %); „FPS-Anzeige“ blendet ein kompaktes FPS-Modul in der HUD-Statusleiste ein (`gameplay.show_fps`).
 - **Sicherheit bei Anzeigeänderungen:** Ändert „Übernehmen“ Auflösung oder
   Darstellungsmodus, wird die neue Anzeige **vorübergehend** aktiviert und
   `DisplayConfirmDialog` erscheint (10 s Frist, „Behalten“ per Knopf oder Enter,
@@ -317,6 +318,7 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `camera.zoom_speed` | 100 | 50–200 (Schritt 5) % | Mausrad-Schrittweite `pow(1.145, -steps × zoom_speed/100)` |
 | `camera.invert_x` | `false` | bool | Drehrichtung umkehren (Drag und Q/E) |
 | `camera.invert_y` | `false` | bool | Kipprichtung umkehren (Drag und R/F) |
+| `camera.invert_zoom` | `false` | bool | Mausrad-Richtung umkehren: positiver Schritt zoomt heraus (`zoom_at`) |
 
 - Standardwerte (100 %, Trägheit an, keine Invertierung) entsprechen exakt dem bisherigen
   Spielgefühl. Alle Werte wirken sofort zur Vorschau.
@@ -330,8 +332,9 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 
 | Schlüssel | Standard | Werte | Wirkung |
 |---|---|---|---|
-| `gameplay.default_speed` | 1 | 1, 2, 3 | Starttempo einer neuen Schlacht (`Game.start_new_game` → `_speed`, `Engine.time_scale`, HUD-Tempo). Im Spiel jederzeit änderbar. |
+| `gameplay.default_speed` | 1 | 1, 2, 3, 4 | Starttempo einer neuen Schlacht (`Game.start_new_game` → `_speed`, `Engine.time_scale`, HUD-Tempo 1×–4×). Im Spiel jederzeit änderbar. |
 | `gameplay.auto_start_new` | `false` | bool | Neue Partien starten mit aktivem Autostart (2,5 s Countdown, wie HUD-Knopf A). |
+| `gameplay.prep_time` | 10 | 5, 10, 15, 20 (Sekunden) | Dauer des Autostart-Countdowns im Vorbereitungsfenster nach einer abgeschlossenen Welle 1–9 (Phase 2; manueller Start jederzeit möglich, vor Welle 1 weiter 2,5 s). Ungültige Werte fallen beim Laden auf 10 s zurück. |
 | `gameplay.pause_on_blur` | `true` | bool | Pausiert bei Fokusverlust des Fensters. |
 | `gameplay.show_all_hp` | `false` | bool | `Enemy.set_always_show_health_bar`: Lebensbalken auch bei unverletzten Gegnern (bestehende und neue). |
 | `gameplay.show_damage_numbers` | `true` | bool | `CombatFX.play_damage_number` bei Treffern (`Game._on_projectile_hit` und Flächenschaden in `_on_projectile_exploded`, nur wenn aktiv): aufsteigende Zahl über dem Gegner, Flächenschaden mit „!“. Reine Anzeige. |
@@ -339,6 +342,8 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `gameplay.show_tooltips` | `true` | bool | HUD-Tooltips ein/aus (`HUD.set_show_tooltips`); Texte werden gespeichert (Meta `_eb_tooltip`) und beim Wieder-Einschalten exakt wiederhergestellt. |
 | `gameplay.show_hints` | `true` | bool | Hilfetexte, Bau-/Sicht-Hinweise und Hilfe-Overlay aus (`HUD.set_show_hints`, `set_help_visible`). |
 | `gameplay.confirm_dialogs` | `true` | bool | Sicherheitsabfrage vor „Zurück zum Hauptmenü“ aus der laufenden Schlacht (Tab Gameplay). Der Anzeige-Bestätigungsdialog für Auflösung/Modus bleibt davon unberührt. |
+| `gameplay.show_fps` | `false` | bool | Blendet in der HUD-Statusleiste ein kompaktes FPS-Modul ein (`HUD.set_show_fps`, Aktualisierung 4×/s). Reine Anzeige. |
+| `gameplay.situation_expanded` | `false` | bool | Einsatzlage (Ziele, Routen, Ereignis) startet in jeder neuen Schlacht ausgeklappt (`HUD.set_situation_expanded` in `start_new_game` und nach „Übernehmen“). Im Spiel jederzeit über „Details“ umschaltbar. |
 
 - **Keine Balance-Wirkung:** Schadenszahlen, Lebensbalken, Wackeln, Tooltips und Hinweise
   ändern weder Schaden noch Treffererkennung, Belohnungen oder Wellen. Tests prüfen, dass
@@ -350,7 +355,7 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 
 | Schlüssel | Standard | Werte | Wirkung |
 |---|---|---|---|
-| `a11y.ui_scale` | 100 | 80–140 (Schritt 5) % | `Window.content_scale_factor = ui_scale/100` (Menü, HUD, Einstellungen; die 3D-Welt bleibt unverändert). Sofort live und im ganzen Spiel wirksam. |
+| `a11y.ui_scale` | 100 | 80–140 (Schritt 5) % | **GUI-Größe:** Regler im Reiter Anzeige → Oberfläche. `Window.content_scale_factor = ui_scale/100` (Menü, HUD, Einstellungen; die 3D-Welt bleibt unverändert). Sofort live und im ganzen Spiel wirksam. |
 | `a11y.reduce_motion` | `false` | bool | `CameraRig.set_reduce_motion`: stoppt den Kamera-Drift im Hauptmenü, überspringt Kamerafahrten sofort (`go_to_gameplay`/`go_to_menu` ohne Animation) und schaltet das Bildschirmwackeln ab. |
 | `a11y.high_contrast` | `false` | bool | `HothEnvironment._apply_environment_graphics`: `adjustment_contrast` 1,24 statt 1,10 und `adjustment_saturation` 1,20 statt 1,12 (Szenenkontrast; UI-Farben unverändert). |
 
@@ -368,14 +373,14 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 ## 15. Einstellungsoberfläche (Teil 7.3)
 
 - Panel `SettingsPanel` (Layer 62), max. 980 × 820 px, links 8 Registerkarten:
-  1. **Anzeige** – Auflösung, Darstellungsmodus, V-Sync, FPS-Limit, „Anzeige auf Standard zurücksetzen“
+  1. **Anzeige** – Auflösung, Darstellungsmodus, V-Sync, FPS-Limit, **GUI-Größe (UI-Skalierung 80–140 %)**, **FPS-Anzeige**, „Anzeige auf Standard zurücksetzen“
   2. **Grafikqualität** – Grafikprofil, Profilhinweis, 3D-Renderauflösung, Skalierungsmodus, Kantenglättung, Schattenqualität, SSAO
   3. **Erweiterte Grafik** – Glow, Nebel, Texturfilter, Anisotropie (Neustart), Partikelqualität, Schneefall, Umgebungsdetail, Dekorationssichtweite, Hinweis zu nicht verwendeten Effekten
   4. **Sound** – 8 Bus-Regler (Master, Musik, Umgebung, Waffen, Explosionen, Einheiten, Gegner, Benutzeroberfläche), 3 Schalter (Ton, Musik, Umgebung), Test-Sound
   5. **Steuerung** – 16 Tastenfelder, Konfliktmeldung, Standardbelegung
-  6. **Kamera** – Empfindlichkeit, Rotationstempo, Zoomtempo, Trägheit, Achsen umkehren
-  7. **Gameplay** – Startgeschwindigkeit, Autostart, Fokus-Pause, Lebensbalken, Schadenszahlen, Bildschirmwackeln, Tooltips, Hinweise, Bestätigungsdialoge, „Aktuelle Schlacht verlassen“
-  8. **Barrierefreiheit** – UI-Skalierung, reduzierte Bewegung, erhöhter Szenenkontrast
+  6. **Kamera** – Empfindlichkeit, Rotationstempo, Zoomtempo, Trägheit, Achsen umkehren, Zoomrichtung umkehren
+  7. **Gameplay** – Startgeschwindigkeit (1×–4×), Autostart, Vorbereitungszeit zwischen Wellen (5/10/15/20 s), Fokus-Pause, Lebensbalken, Schadenszahlen, Bildschirmwackeln, Tooltips, Hinweise, Einsatzlage ausgeklappt starten, Bestätigungsdialoge, „Aktuelle Schlacht verlassen“
+  8. **Barrierefreiheit** – reduzierte Bewegung, erhöhter Szenenkontrast (Hinweis auf GUI-Größe im Reiter Anzeige)
 - Steuerelemente: `OptionButton` für Stufen, `HSlider` für kontinuierliche Werte (Prozente),
   `SwitchButton` für Ein/Aus, Schaltflächen „Standardwerte“, „Abbrechen“, „Übernehmen“.
   Jede Zeile hat Titel, Erklärungstext und Tooltip.
@@ -427,7 +432,8 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `camera.zoom_speed` | `100` | 50–200 | sofort | – |
 | `camera.invert_x` | `false` | bool | sofort | – |
 | `camera.invert_y` | `false` | bool | sofort | – |
-| `gameplay.default_speed` | `1` | 1/2/3 | neue Partie | – |
+| `camera.invert_zoom` | `false` | bool | sofort | – |
+| `gameplay.default_speed` | `1` | 1/2/3/4 | neue Partie | – |
 | `gameplay.auto_start_new` | `false` | bool | neue Partie | – |
 | `gameplay.pause_on_blur` | `true` | bool | sofort | – |
 | `gameplay.show_all_hp` | `false` | bool | sofort | – |
@@ -436,7 +442,9 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `gameplay.show_tooltips` | `true` | bool | sofort | – |
 | `gameplay.show_hints` | `true` | bool | sofort | – |
 | `gameplay.confirm_dialogs` | `true` | bool | sofort | – |
-| `a11y.ui_scale` | `100` | 80–140 (5er-Schritte) | sofort | – |
+| `gameplay.show_fps` | `false` | bool | sofort | – |
+| `gameplay.situation_expanded` | `false` | bool | ab Übernehmen / neuer Partie | – |
+| `a11y.ui_scale` | `100` | 80–140 (5er-Schritte) | sofort (Reiter Anzeige → GUI-Größe) | – |
 | `a11y.reduce_motion` | `false` | bool | sofort | – |
 | `a11y.high_contrast` | `false` | bool | sofort | – |
 

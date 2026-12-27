@@ -14,6 +14,8 @@ static func build() -> Dictionary:
 	_build_cockpit(parts)
 	_build_leg(parts, "LegL", "ShinL", Vector3(-0.385, 1.30, 0.02), -1.0)
 	_build_leg(parts, "LegR", "ShinR", Vector3(0.385, 1.30, 0.02), 1.0)
+	# Arktik-Ausrüstung der Hoth-Fraktion (Eisschild, Wintertarnung, Heizofen, Gamaschen).
+	EnemyModelHothKit.apply_at_st(parts)
 	return {"parts": parts, "height": 2.42, "radius": 0.78, "bar_y": 2.98, "bar_scale": 1.15}
 
 

@@ -84,10 +84,14 @@ func _advance_projectile(projectile: Projectile, max_frames: int = 600) -> void:
 
 func _pool_enemies() -> Array[Enemy]:
 	var result: Array[Enemy] = []
-	for child in _game.map.path.get_children():
-		var enemy := child as Enemy
-		if enemy != null:
-			result.append(enemy)
+	for route_id in RouteData.ORDER:
+		var route_path := _game.map.get_route_path(route_id)
+		if route_path == null:
+			continue
+		for child in route_path.get_children():
+			var enemy := child as Enemy
+			if enemy != null:
+				result.append(enemy)
 	return result
 
 
@@ -161,13 +165,26 @@ func test_hit_damage_original_formula_with_ion_bonus_and_armor() -> void:
 	check_almost_eq(GameData.hit_damage(9.0, 3.0), GameData.damage_after_armor(9.0, 3.0))
 
 
-func test_ion_bonus_comes_from_upgrade_levels() -> void:
-	check_almost_eq(float(GameData.tower_stats("clone_heavy", 1)["ion_bonus"]), 2.0)
-	check_almost_eq(float(GameData.tower_stats("clone_heavy", 2)["ion_bonus"]), 3.0)
-	check_almost_eq(float(GameData.tower_stats("clone_heavy", 3)["ion_bonus"]), 4.5)
-	check_almost_eq(float(GameData.tower_stats("clone_trooper", 3)["ion_bonus"]), 0.0)
-	check_almost_eq(float(GameData.tower_stats("ahsoka", 3)["ion_bonus"]), 0.0)
-	check_almost_eq(float(GameData.tower_stats("anakin", 3)["ion_bonus"]), 0.0)
+func test_ion_bonus_comes_from_base_and_skill_tree() -> void:
+	# Basiswert bleibt für jede Stufe gleich (keine Credit-Ausbaustufen mehr).
+	for lvl in [1, 2, 3, 9]:
+		check_almost_eq(float(GameData.tower_stats("clone_heavy", lvl)["ion_bonus"]), 2.0)
+	check_almost_eq(float(GameData.tower_stats("clone_trooper", 1)["ion_bonus"]), 0.0)
+	check_almost_eq(float(GameData.tower_stats("ahsoka", 1)["ion_bonus"]), 0.0)
+	check_almost_eq(float(GameData.tower_stats("anakin", 1)["ion_bonus"]), 0.0)
+	# Ionenspezialisierung kommt aus dem Skill Tree des 212th: b1 +12 %, b2 +10 %, b3 +8 %.
+	var tower := TOWER_SCENE.instantiate() as Tower
+	tower.configure("clone_heavy")
+	root.add_child(tower)
+	tower.set_physics_process(false)
+	_extra.append(tower)
+	check_almost_eq(float(tower.stats["ion_bonus"]), 2.0)
+	tower.add_xp(100000.0)
+	check(tower.unlock_skill("ct212_b1"))
+	check_almost_eq(float(tower.stats["ion_bonus"]), 2.0 * 1.12, 0.0001, "Aufgeladener Schuss: +12 % Ionenbonus")
+	check(tower.unlock_skill("ct212_b2"))
+	check(tower.unlock_skill("ct212_b3"))
+	check_almost_eq(float(tower.stats["ion_bonus"]), 2.0 * 1.30, 0.0001, "Ionensturm-Kette: ×1,30 – jeder Effekt genau einmal")
 
 
 func test_blaster_projectile_applies_armor_and_damages_once() -> void:
@@ -388,7 +405,6 @@ func test_sabre_splash_hits_all_living_enemies_in_radius_once() -> void:
 	var credits_before := _game.economy.resources
 	var tower := TOWER_SCENE.instantiate() as Tower
 	tower.configure("ahsoka")
-	tower.upgrade()
 	root.add_child(tower)
 	tower.set_physics_process(false)
 	_extra.append(tower)
@@ -438,7 +454,6 @@ func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 	var credits_before := _game.economy.resources
 	var tower := TOWER_SCENE.instantiate() as Tower
 	tower.configure("ahsoka")
-	tower.upgrade()
 	root.add_child(tower)
 	tower.set_physics_process(false)
 	_extra.append(tower)
@@ -457,7 +472,7 @@ func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 	check_eq(_visible_reward_texts(), ["+12"] as Array[String])
 	var all_texts := _all_visible_texts()
 	check_eq(all_texts.size(), 4, "drei Schadenszahlen plus eine Belohnung")
-	check(all_texts.has("39!") and all_texts.has("38!") and all_texts.has("37!"), "Schadenszahlen zeigen die angerichtete Höhe")
+	check(all_texts.has("34!") and all_texts.has("38!") and all_texts.has("37!"), "Schadenszahlen zeigen den tatsächlichen LP-Verlust (Sturmtruppler 34 LP, kein Überkill): %s" % str(all_texts))
 	# Der sterbende Truppler bleibt im Radius, darf aber keinen Schaden oder Ruhm mehr erhalten.
 	check(trooper.is_dying())
 	var credits_after := _game.economy.resources
@@ -473,7 +488,7 @@ func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 	check_eq(_game.economy.resources, credits_after, "keine zweite Belohnung für den sterbenden Truppler")
 
 
-func test_sabre_upgraded_splash_radius_and_damage_in_game() -> void:
+func test_sabre_splash_radius_grows_with_skill_tree_in_game() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
 	var center := Vector3(1.5, 0.0, -3.5)
@@ -483,22 +498,40 @@ func test_sabre_upgraded_splash_radius_and_damage_in_game() -> void:
 	borderline.set_physics_process(false)
 	var center_p := _map_progress_at(1.5, -3.5)
 	inner.progress = center_p + 0.5          # 0,5 m vom Zentrum
-	borderline.progress = center_p + 1.65    # Stufe 2 (1,575 m) verfehlt, Stufe 3 (1,811 m) trifft
+	borderline.progress = center_p + 1.65    # Basis (1,575 m) verfehlt, Gebündelter Wurf (1,89 m) trifft
 	inner.max_health = 200.0
 	inner.health = 200.0
 	borderline.max_health = 200.0
 	borderline.health = 200.0
-	var splash_l3 := float(GameData.tower_stats("ahsoka", 3)["splash"])
-	check(splash_l3 > 1.65, "Stufe 3: Radius 42 * 1,15 px")
-	check(splash_l3 < 1.9)
-	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), inner, 81.0, {
-		"kind": "sabre", "speed": 11.25, "level": 3, "splash": splash_l3, "land_pos": center, "travel_time": 0.2,
+	# Der Basiswurfradius reicht nicht an den Grenzgegner heran.
+	var base_splash := float(GameData.tower_stats("ahsoka", 1)["throw_splash"])
+	check(base_splash < 1.65, "Basisradius 1,575 m verfehlt den Grenzgegner")
+	var first := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), inner, 81.0, {
+		"kind": "sabre", "speed": 11.25, "level": 1, "splash": base_splash, "land_pos": center, "travel_time": 0.2,
 		"armor_pierce": 0.6,
 	})
-	_advance_projectile(shell)
+	_advance_projectile(first)
 	check_almost_eq(inner.health, 200.0 - 81.0, 0.001)
-	check_almost_eq(borderline.health, 200.0 - 81.0, 0.001, "größerer Radius der Stufe 3 trifft weiter entfernten Gegner")
-	check_almost_eq(fx.get_last_explosion().get_radius(), splash_l3, 0.001)
+	check_almost_eq(borderline.health, 200.0, 0.001, "außerhalb des Basisradius kein Schaden")
+	# Skill Tree: Lichtschwertwurf + Gebündelter Wurf (+20 % Wurfradius) an einer echten Einheit.
+	_game.economy.earn(430)
+	check(_game.place_tower_at(Vector2(-15.0, 2.0), "ahsoka"))
+	var tower := _game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower
+	tower.add_xp(100000.0)
+	check(tower.unlock_skill("ahsoka_b1"))
+	check(tower.unlock_skill("ahsoka_b2"))
+	var splash_b2 := float(tower.stats["splash"])
+	check(splash_b2 > 1.65, "Gebündelter Wurf: Radius 42 * 1,20 px")
+	check(splash_b2 < 1.9)
+	check_almost_eq(splash_b2, float(GameData.tower_stats("ahsoka", 1)["throw_splash"]) * 1.20, 0.0001, "Flächenbonus genau einmal angewendet")
+	var shell := _game.projectile_pool.fire_typed(Vector3(0, 1.0, 0), inner, 81.0, {
+		"kind": "sabre", "speed": 11.25, "level": 1, "splash": splash_b2, "land_pos": center, "travel_time": 0.2,
+		"armor_pierce": 0.6, "tower": tower,
+	})
+	_advance_projectile(shell)
+	check_almost_eq(inner.health, 200.0 - 81.0 * 2.0, 0.001, "zweiter Treffer auf den inneren Gegner")
+	check_almost_eq(borderline.health, 200.0 - 81.0, 0.001, "größerer Skill-Radius trifft weiter entfernten Gegner")
+	check_almost_eq(fx.get_last_explosion().get_radius(), splash_b2, 0.001)
 	check_eq(fx.get_last_explosion().get_kind(), "sabre")
 
 
@@ -515,8 +548,9 @@ func test_game_routes_tower_types_to_distinct_projectiles() -> void:
 		check(_game.place_tower_at(points[i], types[i]), "Turm %s baubar" % types[i])
 		towers.append(_game.towers_root.get_child(_game.towers_root.get_child_count() - 1) as Tower)
 	check_eq(towers.size(), 3)
-	# Ahsoka wirft ihr Lichtschwert erst ab Stufe 2.
-	check(towers[2].upgrade(), "Ahsoka auf Stufe 2 aufwerten")
+	# Ahsoka wirft ihr Lichtschwert erst mit dem Skill-Tree-Knoten Lichtschwertwurf.
+	towers[2].add_xp(100000.0)
+	check(towers[2].unlock_skill("ahsoka_b1"), "Lichtschwertwurf per Skill Tree freischalten")
 	var target := _game.spawn_enemy("atAt", 1, 1.0, 1.0, 0)
 	target.set_physics_process(false)
 	target.progress = 36.4
@@ -678,7 +712,8 @@ func test_death_effects_for_all_types_match_original_and_chain_for_boss() -> voi
 		enemy.take_damage(500.0)
 		check_eq(_game.economy.resources, credits_after)
 		check_eq(fx.deaths_played, deaths_before + 1)
-		enemy.advance(2.0)
+		# 3 s: deckt auch die verlängerte Boss-Zerstörung (2,2 s) ab.
+		enemy.advance(3.0)
 		check(not enemy.is_dying())
 	# Boss-Kette: Nachexplosionen starten zeitversetzt.
 	var played_before := fx.explosions_played

@@ -107,6 +107,8 @@ var _attack_period: float = 0.588
 var _engaged: bool = false
 var _combo_index: int = 0
 var _trigger_tip: Vector3 = Vector3.ZERO
+var _whirl_time: float = 0.0
+const WHIRL_DURATION := 0.62
 
 
 # =================================================================================
@@ -129,6 +131,7 @@ func build(head: Node3D, level: int, cloth_mat: Material, metal_mat: Material, s
 	_last_tip = [Vector3.ZERO, Vector3.ZERO]
 	_has_last = [false, false]
 	_combo_index = 0
+	_whirl_time = 0.0
 	_build_parts(cloth_mat, metal_mat, skin_mat, glow_mat)
 	_build_sabres(metal_mat, cloth_mat, blade_core_mat, blade_halo_mat)
 	_build_trails()
@@ -172,6 +175,7 @@ func set_engaged(engaged: bool) -> void:
 ## Startet eine Angriffsanimation (oder den Wurf). Gibt nichts zurück; die aktuelle
 ## Pose wird sofort auf den Kontakt-Key gesetzt, damit Treffer/Funken an der Klinge liegen.
 func trigger(is_throw: bool, sabre_index: int) -> void:
+	_whirl_time = 0.0
 	if not is_throw:
 		var move_name: String = COMBO_ORDER[_combo_index % COMBO_ORDER.size()]
 		_combo_index += 1
@@ -182,6 +186,37 @@ func trigger(is_throw: bool, sabre_index: int) -> void:
 		return
 	_begin_clip(_clips["throw_r" if sabre_index == 0 else "throw_l"], 0.06)
 	_trigger_tip = _pose_tip_local(_eval(_clip, 0.0), sabre_index)
+
+
+## Startet den Doppelklingenwirbel (Spezialfähigkeit): eigene Choreografie beider Klingen
+## auf einem flachen Ring um den Körper. Die bestehenden Angriffs-Clips (auch der rechte
+## Spin "obi_spin_high") bleiben unverändert.
+func trigger_whirl() -> void:
+	if _clips.is_empty() or not _clips.has("whirl_dual"):
+		return
+	_begin_clip(_clips["whirl_dual"], 0.06)
+	_whirl_time = WHIRL_DURATION
+	var contact := _eval(_clip, 0.0)
+	_trigger_tip = _pose_tip_local(contact, 0)
+	_emit_sparks(0, _trigger_tip)
+	_emit_sparks(1, _pose_tip_local(contact, 1))
+
+
+## True, solange der Doppelklingenwirbel läuft (für Tests und FX).
+func is_whirling() -> bool:
+	return _whirl_time > 0.0
+
+
+## Klingenrichtung des aktuellen Wirbels (Name des aktiven Clips, für Tests).
+func get_active_clip_name() -> String:
+	if _clips.is_empty():
+		return ""
+	if _clip == _clips.get("whirl_dual", {}):
+		return "whirl_dual"
+	for key in _clips:
+		if _clips[key] == _clip:
+			return str(key)
+	return ""
 
 
 ## Weltposition der Klingenspitze beim Kontakt-Key des zuletzt ausgelösten Angriffs
@@ -276,6 +311,8 @@ func update(delta: float) -> void:
 			_pose = target
 	_apply_pose(_pose)
 	_update_trails(delta)
+	if delta > 0.0:
+		_whirl_time = maxf(0.0, _whirl_time - delta)
 
 
 func _mix(base: Dictionary, over: Dictionary) -> Dictionary:
@@ -1219,6 +1256,28 @@ func _build_clips() -> void:
 		})),
 	]
 	_clips["throw_l"] = {"duration": 0.70, "loop": false, "keys": throw_l}
+
+	# --- 6) Doppelklingenwirbel (Spezialfähigkeit): beide Klingen kreisen versetzt (180°
+	#         auseinander) auf einem flachen Ring um den Körper; Oberkörper, Hüfte und
+	#         Standbein folgen der Drehung, der Kopf bleibt am Ziel. ----------------------
+	var whirl: Array = []
+	var whirl_steps := 16
+	for i in whirl_steps + 1:
+		var u := float(i) / float(whirl_steps)
+		var phi := u * TAU
+		var a := phi - 0.35
+		var pose := _mix(S, {
+			"pel": Vector3(0.02 * cos(phi), -0.10 + 0.025 * sin(2.0 * phi), -0.05),
+			"pel_rot": Vector3(0.05, 0.16 * sin(phi + 0.4), 0.03 * cos(phi)),
+			"torso": Vector3(0.10, 0.32 * sin(phi + 0.4), 0.06 * cos(phi)),
+			"head": Vector3(0.0, -0.26 * sin(phi + 0.4), 0.0),
+			"footL": Vector3(-0.23, 0.10, -0.22), "footR": Vector3(0.24, 0.11, 0.22),
+			"handR": Vector3(0.10 + 0.31 * cos(a), 0.22 + 0.04 * sin(2.0 * phi), -0.25 + 0.22 * sin(a)),
+			"bladeR": Vector2(1.05 + phi, 0.08),
+			"poleR": Vector3(0.8, -0.5, 0.3),
+		})
+		whirl.append(_key(u * WHIRL_DURATION, pose, "linear"))
+	_clips["whirl_dual"] = {"duration": WHIRL_DURATION, "loop": false, "keys": whirl}
 	# Die linke Hand (Shoto) hat eine eigene Zeitleiste pro Bewegung: eigene Key-Zeiten,
 	# eigenes Easing (schnelle "out"-Hiebe, "in"-Ausholen, weiches Nachführen) und eigene
 	# Figuren (Reverse-Grip-Flinten, Iaido-Ziehen, Deckungstreppe, Bodenfeger, Fechter-
@@ -1343,6 +1402,14 @@ func _left_timelines() -> void:
 		_lk(0.56, Vector3(-0.32, 0.06, -0.14), Vector2(-2.45, -0.85), "in"),
 		_lk(0.70, g_hand, g_blade),
 	]
+	var whirl_l: Array = []
+	for i in 17:
+		var phi := float(i) / 16.0 * TAU
+		var aL := phi + PI + 0.35
+		whirl_l.append(_lk(float(i) / 16.0 * WHIRL_DURATION,
+			Vector3(-0.10 + 0.31 * cos(aL), 0.24 + 0.04 * sin(2.0 * phi), -0.25 + 0.22 * sin(aL)),
+			Vector2(-1.05 + phi, 0.10), "linear"))
+	_clips["whirl_dual"]["left"] = whirl_l
 	_clips["throw_l"]["left"] = [
 		_lk(0.0, Vector3(-0.06, 0.24, -0.44), Vector2(-0.08, 0.12)),
 		_lk(0.16, Vector3(-0.16, 0.10, -0.36), Vector2(-0.30, 0.00), "out"),

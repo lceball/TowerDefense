@@ -32,6 +32,9 @@ var _spawn_timer: float = 0.0
 var _definitions: Array = []
 var _queue: Array[Dictionary] = []
 var _spawn_clock: float = 0.0
+## Route des zuletzt gespawnten Gegners (vor enemy_type_spawn_requested gesetzt).
+var _last_spawn_route: String = RouteData.DEFAULT_ROUTE
+var _queue_order: int = 0
 
 
 func _physics_process(delta: float) -> void:
@@ -58,11 +61,33 @@ func total_waves() -> int:
 
 
 ## Label of wave 1..total_waves, or "" when the wave does not exist.
+## Routenverteilung einer Welle als { route_id: count } (nur Definitionsmodus).
+func route_counts_for_wave(wave_number: int) -> Dictionary:
+	var counts := {}
+	for rid in RouteData.ORDER:
+		counts[rid] = 0
+	if not uses_definitions() or wave_number < 1 or wave_number > _definitions.size():
+		return counts
+	return RouteData.wave_route_counts(_definitions[wave_number - 1])
+
+
+## Route des zuletzt über enemy_type_spawn_requested gemeldeten Gegners.
+func get_last_spawn_route() -> String:
+	return _last_spawn_route
+
+
 func get_wave_label(wave_number: int) -> String:
 	if wave_number < 1 or wave_number > _definitions.size():
 		return ""
 	var definition: Dictionary = _definitions[wave_number - 1]
 	return str(definition.get("label", ""))
+
+
+## Vollständige Wellendefinition 1..total_waves (leer außerhalb); für Wellenvorschau.
+func get_wave_definition(wave_number: int) -> Dictionary:
+	if wave_number < 1 or wave_number > _definitions.size():
+		return {}
+	return _definitions[wave_number - 1] as Dictionary
 
 
 func get_next_wave_label() -> String:
@@ -120,6 +145,8 @@ func start_next_wave() -> bool:
 	_spawn_timer = 0.0
 	_spawn_clock = 0.0
 	_queue.clear()
+	_queue_order = 0
+	_last_spawn_route = RouteData.DEFAULT_ROUTE
 	if uses_definitions():
 		_build_spawn_queue(current_wave)
 	wave_started.emit(current_wave, _to_spawn)
@@ -135,6 +162,8 @@ func reset() -> void:
 	_spawn_timer = 0.0
 	_spawn_clock = 0.0
 	_queue.clear()
+	_queue_order = 0
+	_last_spawn_route = RouteData.DEFAULT_ROUTE
 
 
 func abort() -> void:
@@ -143,6 +172,41 @@ func abort() -> void:
 	_alive = 0
 	_spawn_timer = 0.0
 	_queue.clear()
+
+
+## Fügt einer laufenden Welle zusätzliche Gegnergruppen hinzu (dynamisches Ereignis
+## "Feindliche Verstärkung"). Die Gegner laufen über die normale Spawn-Queue und den
+## bestehenden Pool; _to_spawn wächst mit, damit Wellenabschluss und Fortschritt stimmen.
+## entries: [{ type, count, interval?, delay? }]. Gibt die Anzahl neuer Gegner zurück.
+func queue_reinforcements(route: String, entries: Array) -> int:
+	if not _active or not uses_definitions():
+		return 0
+	var route_id := RouteData.normalize(route)
+	var added := 0
+	for raw_entry in entries:
+		if not raw_entry is Dictionary:
+			continue
+		var entry: Dictionary = raw_entry
+		var enemy_type := str(entry.get("type", ""))
+		if not GameData.is_enemy_type(enemy_type):
+			continue
+		var count := int(entry.get("count", 0))
+		var interval := float(entry.get("interval", 1.0))
+		var delay := float(entry.get("delay", 0.0))
+		for i in count:
+			_queue.append({"time": _spawn_clock + delay + float(i) * interval, "type": enemy_type, "route": route_id, "order": _queue_order})
+			_queue_order += 1
+			added += 1
+	if added > 0:
+		_to_spawn += added
+		_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var time_a := float(a["time"])
+			var time_b := float(b["time"])
+			if not is_equal_approx(time_a, time_b):
+				return time_a < time_b
+			return int(a["order"]) < int(b["order"])
+		)
+	return added
 
 
 func is_wave_active() -> bool:
@@ -186,15 +250,16 @@ func notify_enemy_resolved() -> void:
 
 func _build_spawn_queue(wave_number: int) -> void:
 	var definition: Dictionary = _definitions[wave_number - 1]
-	var order := 0
 	for group in definition.get("spawn", []):
 		var enemy_type := str(group.get("type", ""))
 		var count := int(group.get("count", 0))
 		var interval := float(group.get("interval", 1.0))
 		var delay := float(group.get("delay", 0.0))
 		for i in count:
-			_queue.append({"time": delay + float(i) * interval, "type": enemy_type, "order": order})
-			order += 1
+			# Route deterministisch je Gruppe: feste "route" oder reihum "routes".
+			var route_id := RouteData.route_for_group(group, i)
+			_queue.append({"time": delay + float(i) * interval, "type": enemy_type, "route": route_id, "order": _queue_order})
+			_queue_order += 1
 	_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var time_a := float(a["time"])
 		var time_b := float(b["time"])
@@ -210,6 +275,7 @@ func _advance_definitions(delta: float) -> void:
 		var entry: Dictionary = _queue.pop_front()
 		_spawned += 1
 		_alive += 1
+		_last_spawn_route = RouteData.normalize(str(entry.get("route", RouteData.DEFAULT_ROUTE)))
 		enemy_type_spawn_requested.emit(current_wave, str(entry["type"]))
 	_check_completion()
 

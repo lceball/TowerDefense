@@ -37,6 +37,10 @@ var _flash_color: Color = Color(1.0, 0.86, 0.45)
 var _flash_size: float = 0.24
 var _flash_duration: float = 0.10
 var _glow_base_energy: float = 1.7
+## Skill-Tree-Energie: 0 = keine Skills (Darstellung wie bisher), bis 1 = Capstone.
+## Erhöht Leuchten und Klingenschein leicht, ohne die Lesbarkeit zu stören.
+var _skill_energy: float = 0.0
+var _skill_color: Color = Color.WHITE
 var _phase: float = 0.0
 
 # Materialien
@@ -74,6 +78,9 @@ var _slash_duration: float = 0.30
 var _throw_timer: float = 0.0
 var _throw_saber: int = 0
 var _throw_duration: float = 0.36
+var _push_timer: float = 0.0
+var _push_duration: float = 0.72
+var _ability_glow: float = 0.0
 var _hide_timers: Array[float] = []
 # Ahsoka: prozedurales Rig mit Körper-, Arm- und Beinanimation (nur für tower_type "ahsoka").
 var _ahsoka_rig = null
@@ -145,6 +152,8 @@ func _reset_state() -> void:
 	_slash_saber = 0
 	_throw_timer = 0.0
 	_throw_saber = 0
+	_push_timer = 0.0
+	_ability_glow = 0.0
 	_hide_timers.clear()
 	_ahsoka_rig = null
 	_clone_rigs.clear()
@@ -544,6 +553,20 @@ func _build_ahsoka() -> void:
 
 ## Übergibt die Angriffsdauer (1 / Feuerrate) an das Rig: höhere Stufen spielen die
 ## Kombinationen schneller, ohne die Choreografie zu wechseln.
+## Setzt die sichtbare Skill-Energie (0..1) und die Farbe des aktiven Zweigs.
+## Wird nach jedem build() erneut aufgerufen, weil build() die Materialien neu anlegt.
+func set_skill_energy(strength: float, color: Color = Color.WHITE) -> void:
+	_skill_energy = clampf(strength, 0.0, 1.0)
+	if color != Color.WHITE:
+		_skill_color = color
+	if _skill_energy <= 0.0:
+		_skill_color = Color.WHITE
+
+
+func get_skill_energy() -> float:
+	return _skill_energy
+
+
 func set_attack_period(period: float) -> void:
 	_attack_period = maxf(period, 0.08)
 	if _ahsoka_rig != null:
@@ -651,7 +674,10 @@ func _update_anakin_pose(delta: float) -> void:
 		_aim_blend = target
 	var attack := ""
 	var p := 0.0
-	if _throw_timer > 0.0 and _throw_saber == 0 and _barrels.size() > 0:
+	if _push_timer > 0.0:
+		attack = "push"
+		p = clampf(1.0 - _push_timer / maxf(_push_duration, 0.001), 0.0, 1.0)
+	elif _throw_timer > 0.0 and _throw_saber == 0 and _barrels.size() > 0:
 		attack = "throw"
 		p = clampf(1.0 - _throw_timer / maxf(_throw_duration, 0.001), 0.0, 1.0)
 	elif _slash_timer > 0.0:
@@ -708,7 +734,7 @@ func play_fire(is_throw: bool = false) -> Vector3:
 			_barrels[sabre_index].visible = true
 			if _ahsoka_rig != null:
 				_ahsoka_rig.on_sabre_returned(sabre_index)
-		var throwing := is_throw and level >= 2
+		var throwing := is_throw
 		if throwing:
 			_throw_timer = _throw_duration
 			_throw_saber = sabre_index
@@ -739,6 +765,35 @@ func play_fire(is_throw: bool = false) -> Vector3:
 	return _muzzles[idx].global_position
 
 
+## Startet die Darstellung der aktiven Spezialfähigkeit (Körperanimation).
+## Die flächigen Effekte (Ring, Welle, Funken) setzt das Spiel über CombatFX.
+func play_ability(type: String) -> void:
+	match type:
+		"ahsoka":
+			_kick = 1.0
+			_slash_timer = _slash_duration
+			if _ahsoka_rig != null:
+				_ahsoka_rig.trigger_whirl()
+		"anakin":
+			_kick = 1.2
+			_push_timer = _push_duration
+			_update_anakin_pose(0.0)
+		"clone_heavy":
+			_kick = 1.3
+			_ability_glow = 1.0
+		_:
+			_kick = 0.7
+
+
+## True, solange die Fähigkeitsanimation einer Einheit läuft (für Tests).
+func is_ability_animating() -> bool:
+	if _push_timer > 0.0 or _ability_glow > 0.0:
+		return true
+	if _ahsoka_rig != null and _ahsoka_rig.is_whirling():
+		return true
+	return false
+
+
 ## Kurzes Aufleuchten nach einem Upgrade.
 func play_upgrade() -> void:
 	_upgrade_timer = 1.0
@@ -758,6 +813,8 @@ func advance(delta: float) -> void:
 	_flash_time = maxf(0.0, _flash_time - delta)
 	_upgrade_timer = maxf(0.0, _upgrade_timer - delta)
 	_kick = move_toward(_kick, 0.0, delta * 5.0)
+	# Fähigkeits-Glühen läuft für alle Turmtypen ab (auch Klone, nicht nur Jedi).
+	_ability_glow = maxf(0.0, _ability_glow - delta * 1.6)
 	if _flash_time <= 0.0:
 		for f in _flash_nodes:
 			if f.visible:
@@ -770,6 +827,7 @@ func advance(delta: float) -> void:
 					_barrels[i].visible = true
 		_slash_timer = maxf(0.0, _slash_timer - delta)
 		_throw_timer = maxf(0.0, _throw_timer - delta)
+		_push_timer = maxf(0.0, _push_timer - delta)
 		if _ahsoka_rig != null:
 			# Ahsoka: komplettes Rig (Körper, beide Arme, Beine, Lichtspuren).
 			_ahsoka_rig.update(delta)
@@ -796,12 +854,13 @@ func advance(delta: float) -> void:
 		_head.position.y = _head_rest_y + _kick * 0.012
 	if _glow_mat != null:
 		var pulse := 0.5 + 0.5 * sin(_time * 3.2 + _phase)
-		_glow_mat.emission_energy_multiplier = _glow_base_energy + pulse * 0.4 + _kick * 1.4 + _upgrade_timer * 2.4
+		_glow_mat.emission_energy_multiplier = _glow_base_energy + _skill_energy * 0.5 + pulse * 0.4 + _kick * 1.4 + _upgrade_timer * 2.4 + _ability_glow * 3.2
 	if _blade_core_mat != null:
 		var bpulse := 0.5 + 0.5 * sin(_time * 3.2 + _phase)
-		var core_base := 2.6 if _ahsoka_rig != null else 2.2
+		var core_base := (2.6 if _ahsoka_rig != null else 2.2) + _skill_energy * 0.9
 		_blade_core_mat.emission_energy_multiplier = core_base + bpulse * 0.6 + _kick * 1.5 + _upgrade_timer * 2.2
-		_blade_halo_mat.albedo_color = Color(_sabre_color().r, _sabre_color().g, _sabre_color().b, 0.50 + 0.10 * bpulse + _upgrade_timer * 0.22)
+		var halo_col := _sabre_color().lerp(_skill_color, 0.30 * _skill_energy) if _skill_energy > 0.0 else _sabre_color()
+		_blade_halo_mat.albedo_color = Color(halo_col.r, halo_col.g, halo_col.b, 0.50 + 0.10 * bpulse + _skill_energy * 0.10 + _upgrade_timer * 0.22)
 	if _flash_time > 0.0:
 		var t := clampf(_flash_time / maxf(_flash_duration, 0.001), 0.0, 1.0)
 		if _active_flash >= 0 and _active_flash < _flash_nodes.size():

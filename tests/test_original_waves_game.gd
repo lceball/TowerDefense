@@ -34,11 +34,16 @@ func after_each() -> void:
 
 
 func _pool_enemies() -> Array[Enemy]:
+	# Phase 2: Gegner hängen an ihrer jeweiligen Route (main, north, south).
 	var result: Array[Enemy] = []
-	for child in _game.map.path.get_children():
-		var enemy := child as Enemy
-		if enemy != null:
-			result.append(enemy)
+	for route_id in RouteData.ORDER:
+		var route_path := _game.map.get_route_path(route_id)
+		if route_path == null:
+			continue
+		for child in route_path.get_children():
+			var enemy := child as Enemy
+			if enemy != null:
+				result.append(enemy)
 	return result
 
 
@@ -52,7 +57,8 @@ func _kill_everything_and_finish_animations() -> Array[Enemy]:
 		enemy.take_damage(1000000.0)
 	for enemy in _pool_enemies():
 		if enemy.is_dying():
-			enemy.advance(2.0)
+			# 3 s deckt auch die verlängerte Boss-Zerstörung (2,2 s) sicher ab.
+			enemy.advance(3.0)
 	return killed
 
 
@@ -89,15 +95,23 @@ func test_game_uses_original_wave_definitions_and_hud_texts() -> void:
 
 
 func test_all_ten_original_waves_composition_order_bonuses_and_victory() -> void:
-	# Originalzusammensetzung je Welle: [Sturmtruppler, AT-ST, AT-AT].
+	# Zusammensetzung je Welle (Kampfsystem-Overhaul):
+	# [Sturmtruppler, Schneespäher, Schildträger, Feldtechniker, AT-ST, AT-AT].
 	var expected_counts := [
-		[10, 0, 0], [14, 0, 0], [12, 1, 0], [16, 2, 0], [18, 3, 0],
-		[22, 4, 0], [24, 5, 0], [30, 6, 0], [36, 8, 0], [24, 4, 1],
+		[10, 0, 0, 0, 0, 0], [12, 4, 0, 0, 0, 0], [10, 6, 0, 0, 1, 0], [12, 5, 2, 0, 2, 0], [12, 5, 2, 1, 3, 0],
+		[14, 6, 3, 2, 3, 0], [16, 6, 4, 2, 4, 0], [18, 10, 4, 3, 5, 0], [22, 10, 5, 4, 6, 0], [18, 6, 2, 3, 4, 1],
 	]
+	var type_order: Array[String] = ["stormtrooper", "scout", "shield_bearer", "technician", "atSt", "atAt"]
+	var rewards := {"stormtrooper": 12, "scout": 11, "shield_bearer": 24, "technician": 22, "atSt": 35, "atAt": 300}
 	var total_bonus := 0
 	var total_rewards := 0
 	var total_start_bonus := 0
+	var total_enemies := 0
 	var expected_resources := 200
+	# Phase 2: Schwelle „Schwere Bedrohung“ (12 mechanische Kills) wird in Welle 7 erreicht
+	# und vergibt einmalig +50 Credits.
+	var mechanical_kills := 0
+	var objective_rewards := 0
 	check_eq(_game.economy.resources, 200)
 	check_eq(_game.economy.lives, 20)
 
@@ -114,44 +128,58 @@ func test_all_ten_original_waves_composition_order_bonuses_and_victory() -> void
 		check_eq(_game.hud.get_wave_value(), "%d / 10" % wave)
 		check_eq(_game.hud.get_wave_button().text, "Welle %d läuft" % wave)
 		check(_game.hud.get_wave_button().disabled)
-		check_eq(_game.hud.get_wave_info_text(), "Gegner erscheinen: 0 / %d · %s" % [int(expected_counts[wave - 1][0]) + int(expected_counts[wave - 1][1]) + int(expected_counts[wave - 1][2]), label])
+		var total := 0
+		for c in expected_counts[wave - 1]:
+			total += int(c)
+		total_enemies += total
+		check_eq(_game.hud.get_wave_info_text(), "Gegner erscheinen: 0 / %d · %s" % [total, label])
 
 		var spawned_types: Array[String] = []
 		_spawn_wave_enemies(spawned_types)
 		var active := _game.get_active_enemies()
-		var total := int(expected_counts[wave - 1][0]) + int(expected_counts[wave - 1][1]) + int(expected_counts[wave - 1][2])
 		check_eq(active.size(), total, "Welle %d: vollständige Gegnerzahl" % wave)
 		check_eq(spawned_types.size(), total)
 		var counts := _type_counts(active)
-		check_eq(int(counts.get("stormtrooper", 0)), int(expected_counts[wave - 1][0]), "Welle %d: Sturmtruppler" % wave)
-		check_eq(int(counts.get("atSt", 0)), int(expected_counts[wave - 1][1]), "Welle %d: AT-ST" % wave)
-		check_eq(int(counts.get("atAt", 0)), int(expected_counts[wave - 1][2]), "Welle %d: AT-AT" % wave)
+		for i in type_order.size():
+			check_eq(int(counts.get(type_order[i], 0)), int(expected_counts[wave - 1][i]), "Welle %d: %s" % [wave, type_order[i]])
 
-		# Spawn-Reihenfolge laut Original (config.js: stagger je Gruppe, Reihenfolge der Gruppen).
-		if wave <= 2:
-			check(not spawned_types.has("atSt") and not spawned_types.has("atAt"), "Welle %d: nur Sturmtruppler" % wave)
+		# Spawn-Reihenfolge: unabhängige Referenz aus den Gruppendaten (Zeitpunkt delay + i*interval,
+		# bei Gleichstand bleibt die Gruppenreihenfolge erhalten).
+		var expected_groups: Array = GameData.wave(wave)["spawn"]
+		var schedule: Array = []
+		for g in expected_groups.size():
+			var group: Dictionary = expected_groups[g]
+			var group_delay := float(group.get("delay", 0.0))
+			var group_interval := float(group.get("interval", 1.0))
+			for n in int(group["count"]):
+				schedule.append([group_delay + float(n) * group_interval, g, str(group["type"])])
+		schedule.sort_custom(func(a: Array, b: Array) -> bool:
+			if not is_equal_approx(float(a[0]), float(b[0])):
+				return float(a[0]) < float(b[0])
+			return int(a[1]) < int(b[1]))
+		var expected_order: Array[String] = []
+		for entry in schedule:
+			expected_order.append(str(entry[2]))
+		check_eq(spawned_types, expected_order, "Welle %d: Spawn-Reihenfolge laut Gruppendaten" % wave)
+
+		# Rollen der Wellen: W1 nur Sturmtruppler, W2 führt Späher ein, W5 den Techniker, W10 beginnt mit dem Boss.
+		if wave == 1:
+			check(not spawned_types.has("atSt") and not spawned_types.has("atAt") and not spawned_types.has("scout"), "Welle 1: nur Sturmtruppler")
 			check_eq(spawned_types[0], "stormtrooper")
-		elif wave < 10:
-			check_eq(spawned_types[0], "stormtrooper", "Welle %d beginnt mit Sturmtrupplern" % wave)
-			if wave <= 5:
-				check_eq(spawned_types[total - 1], "stormtrooper", "Welle %d: letzter Truppler kommt nach dem AT-ST" % wave)
-			else:
-				check_eq(spawned_types[total - 1], "atSt", "Welle %d endet mit dem letzten AT-ST" % wave)
-			if wave == 3:
-				# 12 Truppler (0,8 s Abstand) und 1 AT-ST (Verzögerung 4,0 s): Position 6 (Index 6).
-				check_eq(spawned_types[6], "atSt", "Welle 3: AT-ST erscheint nach dem 6. Sturmtruppler")
-				check_eq(spawned_types[5], "stormtrooper")
-				check_eq(spawned_types[7], "stormtrooper")
-		else:
+		elif wave == 2:
+			check_eq(spawned_types[0], "stormtrooper")
+			check_eq(spawned_types[12], "scout", "Welle 2: erster Späher nach 5,0 s")
+		elif wave == 5:
+			check(spawned_types.has("technician") and not spawned_types.has("atAt"), "Welle 5: erster Feldtechniker")
+		elif wave == 10:
 			check_eq(spawned_types[0], "atAt", "Welle 10 beginnt mit dem AT-AT")
-			check_eq(spawned_types[total - 1], "atSt", "Welle 10 endet mit dem letzten AT-ST")
 
-		# Lebensskalierung wie im Original (Boss nicht skaliert).
+		# Lebensskalierung (Boss nicht skaliert).
 		var hp_scale := GameData.enemy_health_multiplier(wave, false)
 		for enemy in active:
-			if enemy.get_type() == "stormtrooper":
-				check_almost_eq(enemy.max_health, 34.0 * hp_scale, 0.01, "Welle %d: Truppler-LP skaliert" % wave)
-				break
+			var base_hp := float(GameData.enemy(enemy.get_type())["hp"])
+			var expected_hp := base_hp if enemy.is_boss() else base_hp * hp_scale
+			check_almost_eq(enemy.max_health, expected_hp, 0.01, "Welle %d: %s-LP skaliert" % [wave, enemy.get_type()])
 		if wave == 10:
 			check_eq(_game.hud.get_boss_title_text(), "AT-AT  ·  3600 / 3600", "Boss mit unskalierten 3600 LP")
 			check(_game.hud.is_boss_bar_visible())
@@ -167,17 +195,20 @@ func test_all_ten_original_waves_composition_order_bonuses_and_victory() -> void
 		# Abschluss: alle Gegner töten (Todesanimationen laufen zu Ende).
 		var credits_before_kills := _game.economy.resources
 		var rewards_this_wave := 0
-		for enemy in active:
-			match enemy.get_type():
-				"stormtrooper": rewards_this_wave += 12
-				"atSt": rewards_this_wave += 35
-				"atAt": rewards_this_wave += 300
+		for i in type_order.size():
+			rewards_this_wave += int(expected_counts[wave - 1][i]) * int(rewards[type_order[i]])
+		var mechanical_before := mechanical_kills
+		mechanical_kills += int(expected_counts[wave - 1][4]) + int(expected_counts[wave - 1][5])
+		var objective_gain := 0
+		if mechanical_before < 12 and mechanical_kills >= 12:
+			objective_gain = 50
+			objective_rewards += 50
 		var killed := _kill_everything_and_finish_animations()
 		check_eq(killed.size(), total)
 		total_rewards += rewards_this_wave
 		total_bonus += clear_bonus
-		expected_resources += rewards_this_wave + clear_bonus
-		check_eq(_game.economy.resources, credits_before_kills + rewards_this_wave + clear_bonus, "Welle %d: Belohnungen + Abschlussbonus +%d" % [wave, clear_bonus])
+		expected_resources += rewards_this_wave + clear_bonus + objective_gain
+		check_eq(_game.economy.resources, credits_before_kills + rewards_this_wave + clear_bonus + objective_gain, "Welle %d: Belohnungen + Abschlussbonus +%d + Zielbonus +%d" % [wave, clear_bonus, objective_gain])
 		check_eq(_game.get_active_enemy_count(), 0)
 		check_eq(_game.get_enemy_pool_active_count(), 0, "Welle %d: alle Gegner zurück im Pool" % wave)
 		check(not _game.wave_manager.is_wave_active())
@@ -205,11 +236,13 @@ func test_all_ten_original_waves_composition_order_bonuses_and_victory() -> void
 			check(_game.hud.get_end_text().contains("10 von 10 Wellen"), "Siegestext nennt alle zehn Wellen")
 			check_eq(_game.get_active_enemy_count(), 0)
 
-	# Gesamtsummen aus den Originaldaten.
+	# Gesamtsummen aus den Overhaul-Wellendaten.
+	check_eq(total_enemies, 268, "268 Gegner über alle zehn Wellen")
 	check_eq(total_start_bonus, 190, "Startboni: 10 + 12 + ... + 28")
-	check_eq(total_rewards, 206 * 12 + 33 * 35 + 300, "Belohnungen aller 280 Gegner")
 	check_eq(total_bonus, 25 * 10 + 5 * 55, "Abschlussboni: 25 + 5 * Welle")
-	check_eq(_game.economy.resources, 200 + 190 + total_rewards + 525)
+	check_eq(total_rewards, 4504, "Belohnungen aller 268 Gegner")
+	check_eq(objective_rewards, 50, "nur die Schwere-Bedrohung-Belohnung wird in diesem Lauf vergeben")
+	check_eq(_game.economy.resources, 200 + 190 + total_rewards + 525 + 50)
 	check_eq(expected_resources, _game.economy.resources)
 
 
@@ -230,18 +263,22 @@ func test_autostart_starts_waves_and_stops_after_toggle() -> void:
 	check_almost_eq(_game.get_autostart_timer(), 0.0, 0.001)
 	check(not _game.hud.is_phase_badge_visible())
 
-	# Welle 1 abschließen: Autostart plant Welle 2 mit Originalnamen.
+	# Welle 1 abschließen: Autostart plant Welle 2 mit Originalnamen und der
+	# Vorbereitungszeit aus den Gameplay-Einstellungen (Standard 10 s, Phase 2).
 	_game.wave_manager.advance(1000.0)
 	_kill_everything_and_finish_animations()
 	check(not _game.wave_manager.is_wave_active())
 	check(_game.is_autostart())
-	check_almost_eq(_game.get_autostart_timer(), 2.5, 0.001)
+	check_almost_eq(_game.get_autostart_timer(), 10.0, 0.001)
+	check_eq(_game.get_autostart_timer(), _game.prep_duration())
+	check(_game.hud.is_prep_window_visible(), "Vorbereitungsfenster erscheint nach Wellenabschluss")
 	check(_game.hud.is_phase_badge_visible())
-	check_eq(_game.hud.get_phase_badge_text(), "Autostart · Welle 2 („Vorstoß“) beginnt in 2.5 s")
-	check_eq(_game.hud.get_wave_info_text(), "Autostart: Welle 2 („Vorstoß“) beginnt in 2.5 s")
-	_game._process(2.6)
+	check_eq(_game.hud.get_phase_badge_text(), "Autostart · Welle 2 („Vorstoß“) beginnt in 10.0 s")
+	check_eq(_game.hud.get_wave_info_text(), "Autostart: Welle 2 („Vorstoß“) beginnt in 10.0 s")
+	_game._process(10.1)
 	check(_game.wave_manager.is_wave_active())
 	check_eq(_game.wave_manager.current_wave, 2)
+	check(not _game.hud.is_prep_window_visible(), "Vorbereitungsfenster schließt beim Wellenstart")
 	check_eq(_game.economy.resources, 200 + 10 + 120 + 30 + 12)
 
 	# Während Welle 2 Autostart abschalten: nach dem Abschluss kein Timer, keine Phase.

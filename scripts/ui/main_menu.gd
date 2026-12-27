@@ -224,8 +224,8 @@ func _build() -> void:
 	var glow_gradient := Gradient.new()
 	glow_gradient.offsets = PackedFloat32Array([0.0, 0.50, 1.0])
 	glow_gradient.colors = PackedColorArray([
-		Color(0.24, 0.48, 0.88, 0.30),
-		Color(0.12, 0.28, 0.60, 0.12),
+		Color(0.24, 0.48, 0.88, 0.20),
+		Color(0.12, 0.28, 0.60, 0.08),
 		Color(0.0, 0.0, 0.0, 0.0),
 	])
 	var glow_tex := GradientTexture2D.new()
@@ -272,13 +272,13 @@ func _build() -> void:
 	top_row.add_theme_constant_override("separation", 10)
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_margin.add_child(top_row)
-	var tick := Panel.new()
-	tick.custom_minimum_size = Vector2(4, 13)
+	var tick := ColorRect.new()
+	tick.color = UIStyle.EMBER
+	tick.custom_minimum_size = Vector2(3, 11)
 	tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tick.add_theme_stylebox_override("panel", UIStyle.flat_box(UIStyle.ACCENT, 2.0))
 	top_row.add_child(tick)
-	top_row.add_child(UIStyle.label(TOP_LEFT_TEXT, 11, UIStyle.MENU_TOP_TEXT, 600, false, true, 1.7))
+	top_row.add_child(UIStyle.label(TOP_LEFT_TEXT, 10, UIStyle.MENU_TOP_TEXT, 600, false, true, 1.5))
 	var top_spacer := Control.new()
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -286,14 +286,14 @@ func _build() -> void:
 	var sector_chip := PanelContainer.new()
 	sector_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sector_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sector_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(UIStyle.ACCENT), 8, 2, 8, 3))
-	sector_chip.add_child(UIStyle.label(SECTOR_TEXT, 9, UIStyle.ACCENT.lightened(0.25), 700, false, true, 0.9))
+	sector_chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.tag_box(UIStyle.EMBER), 7, 1, 7, 2))
+	sector_chip.add_child(UIStyle.label(SECTOR_TEXT, 9, UIStyle.EMBER.lightened(0.22), 700, false, true, 0.9))
 	top_row.add_child(sector_chip)
 	var ver_spacer := Control.new()
-	ver_spacer.custom_minimum_size = Vector2(4, 0)
+	ver_spacer.custom_minimum_size = Vector2(6, 0)
 	ver_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.add_child(ver_spacer)
-	top_row.add_child(UIStyle.label(VERSION_TEXT, 11, UIStyle.MENU_VERSION_TEXT, 600, false, true, 0.9))
+	top_row.add_child(UIStyle.label(VERSION_TEXT, 10, UIStyle.MENU_VERSION_TEXT, 600, false, true, 0.9))
 
 	# Inhalt: Marke links, Kommandozentrale rechts, vertikal zentriert.
 	_content_margin = MarginContainer.new()
@@ -306,7 +306,7 @@ func _build() -> void:
 	center_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_content_margin.add_child(center_col)
 	_content_row = HBoxContainer.new()
-	_content_row.add_theme_constant_override("separation", 48)
+	_content_row.add_theme_constant_override("separation", 56)
 	_content_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_content_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center_col.add_child(_content_row)
@@ -326,12 +326,12 @@ func _build() -> void:
 	_kicker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_brand.add_child(_kicker)
 	var kicker_line := ColorRect.new()
-	kicker_line.color = Color(UIStyle.EYEBROW.r, UIStyle.EYEBROW.g, UIStyle.EYEBROW.b, 0.55)
-	kicker_line.custom_minimum_size = Vector2(38, 2)
+	kicker_line.color = UIStyle.EMBER
+	kicker_line.custom_minimum_size = Vector2(28, 2)
 	kicker_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	kicker_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_kicker.add_child(kicker_line)
-	_kicker.add_child(UIStyle.label(KICKER_TEXT, 11, UIStyle.EYEBROW, 700, false, true, 2.2))
+	_kicker.add_child(UIStyle.label(KICKER_TEXT, 10, UIStyle.EMBER, 700, false, true, 2.0))
 
 	# Titelblock: STAR über FIGHT, exakt über die Schriftmetrik ausgerichtet.
 	_title_block = Control.new()
@@ -349,81 +349,82 @@ func _build() -> void:
 	_title_block.add_child(_base_label)
 
 	_sub_margin = MarginContainer.new()
-	_sub_margin.add_theme_constant_override("margin_top", 14)
+	_sub_margin.add_theme_constant_override("margin_top", 12)
 	_sub_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_brand.add_child(_sub_margin)
-	_sub_label = UIStyle.label("KAMPF UM DIE GALAXIS", 20, UIStyle.ACCENT, 500, true, true, 7.0)
+	_sub_label = UIStyle.label("KAMPF UM DIE GALAXIS", 18, UIStyle.ICE, 500, true, true, 6.0)
 	_sub_margin.add_child(_sub_label)
 
 	# Drei kompakte Merkmale unter dem Untertitel.
 	var chips_margin := MarginContainer.new()
 	chips_margin.name = "TitleChips"
-	chips_margin.add_theme_constant_override("margin_top", 14)
+	chips_margin.add_theme_constant_override("margin_top", 10)
 	chips_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_brand.add_child(chips_margin)
 	var chips := HBoxContainer.new()
-	chips.add_theme_constant_override("separation", 6)
+	chips.add_theme_constant_override("separation", 5)
 	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chips_margin.add_child(chips)
-	for chip_entry in [["ZEHN WELLEN", UIStyle.WAVE], ["VIER TURMTYPEN", UIStyle.ACCENT], ["AT-AT-BOSS", UIStyle.WARNING]]:
+	for chip_entry in [["ZEHN WELLEN", UIStyle.ICE], ["VIER TURMTYPEN", UIStyle.EMBER], ["AT-AT-BOSS", UIStyle.WARNING]]:
 		var chip := PanelContainer.new()
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var chip_color: Color = chip_entry[1]
-		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.chip_box(chip_color), 10, 3, 10, 4))
-		chip.add_child(UIStyle.label(str(chip_entry[0]), 10, chip_color.lightened(0.25), 700, false, false, 0.9))
+		chip.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.tag_box(chip_color, false), 7, 1, 7, 2))
+		chip.add_child(UIStyle.label(str(chip_entry[0]), 9, chip_color.lightened(0.20), 700, false, false, 0.9))
 		chips.add_child(chip)
 
 	var lead_margin := MarginContainer.new()
-	lead_margin.add_theme_constant_override("margin_top", 22)
+	lead_margin.add_theme_constant_override("margin_top", 14)
 	lead_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_brand.add_child(lead_margin)
 	_lead_row = HBoxContainer.new()
 	_lead_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lead_margin.add_child(_lead_row)
-	_lead_label = UIStyle.label(LEAD_TEXT, 14, UIStyle.TEXT_LEAD)
+	_lead_label = UIStyle.label(LEAD_TEXT, 13, UIStyle.TEXT_LEAD)
 	_lead_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_lead_label.custom_minimum_size = Vector2(356, 0)
-	_lead_label.add_theme_constant_override("line_spacing", 5)
+	_lead_label.custom_minimum_size = Vector2(400, 0)
+	_lead_label.add_theme_constant_override("line_spacing", 4)
 	_lead_row.add_child(_lead_label)
 	var lead_spacer := Control.new()
 	lead_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lead_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lead_row.add_child(lead_spacer)
 
-	# Kommandozentrale: Glasplatte mit Kopfzeile und den Aktionsbuttons.
+	# Kommandozentrale: scharfe, abgeschrägte Feldterminal-Platte mit Ember-Kante.
 	_actions_panel = PanelContainer.new()
 	_actions_panel.name = "ActionsPanel"
-	_actions_panel.custom_minimum_size = Vector2(356, 0)
+	_actions_panel.custom_minimum_size = Vector2(328, 0)
 	_actions_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_actions_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_actions_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var panel_box := UIStyle.make_box(
-		Color(13.0 / 255.0, 24.0 / 255.0, 40.0 / 255.0, 0.60),
-		Color(7.0 / 255.0, 14.0 / 255.0, 25.0 / 255.0, 0.72),
-		Color(124.0 / 255.0, 168.0 / 255.0, 212.0 / 255.0, 0.26), 20.0)
-	panel_box.shadow_color = Color(0.0, 0.0, 0.0, 0.46)
-	panel_box.shadow_size = 28.0
-	panel_box.shadow_offset = Vector2(0.0, 12.0)
-	panel_box.highlight_color = Color(1.0, 1.0, 1.0, 0.07)
-	panel_box.accent_top_color = Color(UIStyle.FOCUS_RING.r, UIStyle.FOCUS_RING.g, UIStyle.FOCUS_RING.b, 0.45)
-	panel_box.accent_top_width = 2.0
-	_actions_panel.add_theme_stylebox_override("panel", UIStyle.padded(panel_box, 14, 14, 14, 14))
+	_actions_panel.add_theme_stylebox_override("panel", UIStyle.padded(UIStyle.command_panel_box(UIStyle.EMBER, 16.0), 12, 12, 12, 12))
 	_content_row.add_child(_actions_panel)
 	var panel_col := VBoxContainer.new()
-	panel_col.add_theme_constant_override("separation", 10)
+	panel_col.add_theme_constant_override("separation", 8)
 	panel_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_actions_panel.add_child(panel_col)
 	var panel_head := HBoxContainer.new()
+	panel_head.add_theme_constant_override("separation", 6)
 	panel_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel_col.add_child(panel_head)
-	panel_head.add_child(UIStyle.label(PANEL_HEADER_TEXT, 10, UIStyle.EYEBROW, 700, false, true, 1.8))
+	var head_tick := ColorRect.new()
+	head_tick.color = UIStyle.EMBER
+	head_tick.custom_minimum_size = Vector2(2, 10)
+	head_tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head_tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel_head.add_child(head_tick)
+	var head_label := UIStyle.label(PANEL_HEADER_TEXT, 10, UIStyle.TEXT, 700, false, true, 1.6)
+	head_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel_head.add_child(head_label)
 	var head_spacer := Control.new()
 	head_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel_head.add_child(head_spacer)
-	panel_head.add_child(UIStyle.label(PANEL_STATUS_TEXT, 10, UIStyle.SUCCESS, 700, false, true, 1.1))
+	var status_label := UIStyle.label(PANEL_STATUS_TEXT, 9, UIStyle.SUCCESS_BRIGHT, 700, false, true, 0.9)
+	status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel_head.add_child(status_label)
 	var divider := ColorRect.new()
-	divider.color = UIStyle.SECTION_RULE
+	divider.color = Color(0.62, 0.82, 1.0, 0.16)
 	divider.custom_minimum_size = Vector2(0, 1)
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel_col.add_child(divider)
@@ -431,15 +432,20 @@ func _build() -> void:
 	_actions = VBoxContainer.new()
 	_actions.name = "Actions"
 	_actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_actions.add_theme_constant_override("separation", 9)
+	_actions.add_theme_constant_override("separation", 4)
 	_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel_col.add_child(_actions)
 
-	_add_action_button("start", "Spiel starten", "Neue Schlacht beginnen", "primary", "▶")
-	_add_action_button("continue", "Fortsetzen", "Kein Spielstand vorhanden", "disabled", "↻")
-	_add_action_button("settings", "Einstellungen", "Grafik, Sound, Steuerung und Spiel", "normal", "⚙")
-	_add_action_button("help", "Hilfe & Anleitung", "Türme, Gegner, Steuerung und Tipps", "normal", "?")
-	_add_action_button("quit", "Spiel beenden", "", "quiet", "✕")
+	_add_action_button("start", "Spiel starten", "Neue Schlacht beginnen", "primary", "wave")
+	_add_action_button("continue", "Fortsetzen", "Kein Spielstand vorhanden", "disabled", "clock")
+	_add_action_button("settings", "Einstellungen", "Grafik, Sound, Steuerung und Spiel", "normal", "settings")
+	_add_action_button("help", "Hilfe & Anleitung", "Türme, Gegner, Steuerung und Tipps", "normal", "help")
+	var quit_gap := MarginContainer.new()
+	quit_gap.add_theme_constant_override("margin_top", 3)
+	quit_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quit_gap.add_child(divider.duplicate())
+	_actions.add_child(quit_gap)
+	_add_action_button("quit", "Spiel beenden", "", "quiet", "close")
 
 	# Fußzeile.
 	_foot_margin = MarginContainer.new()
@@ -455,100 +461,98 @@ func _build() -> void:
 	foot_row.add_theme_constant_override("separation", 10)
 	foot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_margin.add_child(foot_row)
-	foot_row.add_child(UIStyle.label("◆", 8, Color(UIStyle.ACCENT.r, UIStyle.ACCENT.g, UIStyle.ACCENT.b, 0.75)))
-	foot_row.add_child(UIStyle.label(FOOT_LEFT_TEXT, 11, UIStyle.FOOTER_TEXT, 400, false, false, 0.2))
+	var foot_tick := ColorRect.new()
+	foot_tick.color = UIStyle.EMBER
+	foot_tick.custom_minimum_size = Vector2(12, 2)
+	foot_tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	foot_tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	foot_row.add_child(foot_tick)
+	foot_row.add_child(UIStyle.label(FOOT_LEFT_TEXT, 10, UIStyle.FOOTER_TEXT, 400, false, false, 0.2))
 	var foot_spacer := Control.new()
 	foot_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	foot_row.add_child(foot_spacer)
-	_foot_right = UIStyle.label(FOOT_RIGHT_TEXT, 11, UIStyle.FOOTER_TEXT, 400, false, false, 0.2)
+	_foot_right = UIStyle.label(FOOT_RIGHT_TEXT, 10, UIStyle.FOOTER_TEXT, 400, false, false, 0.2)
 	foot_row.add_child(_foot_right)
 
 
-func _add_action_button(id: String, label_text: String, sub_text: String, kind: String, glyph: String = "") -> void:
+func _add_action_button(id: String, label_text: String, sub_text: String, kind: String, icon_kind: String = "") -> void:
 	var primary := kind == "primary"
 	var disabled := kind == "disabled"
 	var quiet := kind == "quiet"
-	var top_pad := 9.0 if quiet else 12.0
+	var min_height := 34 if quiet else (58 if primary else 49)
 	var button := Button.new()
 	button.name = "Button_" + id
 	button.focus_mode = Control.FOCUS_ALL
-	button.custom_minimum_size = Vector2(0, 38 if quiet else 62)
+	button.custom_minimum_size = Vector2(0, min_height)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_contents = true
 	button.disabled = disabled
-	var normal := UIStyle.padded(UIStyle.menu_button_box(primary, false, disabled, quiet), 14, top_pad, 15, top_pad)
-	var hover := UIStyle.padded(UIStyle.menu_button_box(primary, true, false, quiet), 14, top_pad, 15, top_pad)
-	var disabled_box := UIStyle.padded(UIStyle.menu_button_box(primary, false, true, quiet), 14, top_pad, 15, top_pad)
+	var box_kind := "signal" if primary else ("quiet" if quiet else "ghost")
+	var normal := UIStyle.padded(UIStyle.command_button_box(box_kind, false, disabled, false), 10, 6, 10, 6)
+	var hover := UIStyle.padded(UIStyle.command_button_box(box_kind, true, false, false), 10, 6, 10, 6)
+	var disabled_box := UIStyle.padded(UIStyle.command_button_box(box_kind, false, true, false), 10, 6, 10, 6)
 	var title_color := UIStyle.TEXT
-	var sub_color := UIStyle.PRIMARY_TEXT_SUB if primary else UIStyle.MUTED
-	if disabled:
-		title_color = UIStyle.MENU_DISABLED_TEXT
-		sub_color = UIStyle.MENU_DISABLED_SUB
+	var sub_color := Color(0.66, 0.76, 0.86, 0.82)
+	var icon_color := UIStyle.ICE
+	if primary:
+		title_color = UIStyle.SIGNAL_INK
+		sub_color = Color(0.11, 0.09, 0.03, 0.82)
+		icon_color = UIStyle.SIGNAL_INK
+	elif disabled:
+		title_color = Color(0.74, 0.80, 0.88, 0.52)
+		sub_color = Color(0.68, 0.75, 0.84, 0.40)
+		icon_color = Color(0.68, 0.76, 0.86, 0.42)
 	elif quiet:
-		title_color = UIStyle.QUIET_TEXT
-	UIStyle.apply_button(button, normal, hover, hover, disabled_box, title_color, 16, 600, false, null, null, UIStyle.MENU_DISABLED_TEXT, 12.0)
+		title_color = Color(0.72, 0.79, 0.87, 0.82)
+		icon_color = Color(0.72, 0.79, 0.87, 0.62)
+	var title_size := 12 if quiet else (15 if primary else 14)
+	UIStyle.apply_button(button, normal, hover, hover, disabled_box, title_color, title_size, 600, false, null, null, title_color, 12.0)
 	if not disabled:
-		UIStyle.attach_motion(button, 0.985, 0.97)
+		UIStyle.attach_motion(button, 0.99, 0.975)
 	_actions.add_child(button)
 
 	var content := MarginContainer.new()
 	content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	content.add_theme_constant_override("margin_left", 14)
-	content.add_theme_constant_override("margin_right", 15)
-	content.add_theme_constant_override("margin_top", int(top_pad))
-	content.add_theme_constant_override("margin_bottom", int(top_pad))
+	content.add_theme_constant_override("margin_left", 11)
+	content.add_theme_constant_override("margin_right", 9)
+	content.add_theme_constant_override("margin_top", 0)
+	content.add_theme_constant_override("margin_bottom", 0)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(content)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 9)
 	row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(row)
 
-	# Icon links: primärer Button mit gefüllter Plakette, sonst dezentes Symbol.
-	var glyph_color := title_color
-	if primary:
-		glyph_color = Color(1.0, 1.0, 1.0, 0.95)
-	var icon_holder := PanelContainer.new()
-	icon_holder.custom_minimum_size = Vector2(30, 30)
-	icon_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	icon_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if primary:
-		icon_holder.add_theme_stylebox_override("panel", UIStyle.icon_badge_box(Color.WHITE, 9.0))
-	else:
-		icon_holder.add_theme_stylebox_override("panel", UIStyle.flat_box(Color(1.0, 1.0, 1.0, 0.035), 9.0, Color(1.0, 1.0, 1.0, 0.08), 1.0))
-	var glyph_label := UIStyle.label(glyph, 13, glyph_color, 600)
-	glyph_label.add_theme_font_override("font", UIStyle.icon_font(600))
-	glyph_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	glyph_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	icon_holder.add_child(glyph_label)
-	row.add_child(icon_holder)
+	var row_icon := UIIcon.new(icon_kind, icon_color, 16.0 if not quiet else 13.0)
+	row_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(row_icon)
 
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 2)
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", -1)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(col)
 
-	var title_size := 14 if quiet else 16
-	var title_weight := 500 if (quiet or disabled) else 600
-	var title_label := UIStyle.label(label_text, title_size, title_color, title_weight, false, false, 0.16 if not quiet else 0.0)
+	var title_weight := 700 if primary else (500 if (quiet or disabled) else 600)
+	var title_label := UIStyle.label(label_text, title_size, title_color, title_weight, false, false, 0.18 if not quiet else 0.0)
 	col.add_child(title_label)
 	if not sub_text.is_empty():
-		col.add_child(UIStyle.label(sub_text, 12, sub_color))
+		col.add_child(UIStyle.label(sub_text, 10, sub_color))
 
-	# Dezenter Pfeil rechts bei aktiven Buttons.
 	if not disabled and not quiet:
-		var chevron := UIStyle.label("›", 20, UIStyle.MUTED if not primary else Color(1.0, 1.0, 1.0, 0.85), 500, true)
+		var chevron_color := icon_color if primary else Color(UIStyle.ICE.r, UIStyle.ICE.g, UIStyle.ICE.b, 0.65)
+		var chevron := UIIcon.new("chevron_right", chevron_color, 11.0)
 		chevron.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(chevron)
 
 	_buttons[id] = button
 	_button_content[id] = content
 	if not disabled:
-		button.mouse_entered.connect(func() -> void: _slide_content(id, 3.0))
+		button.mouse_entered.connect(func() -> void: _slide_content(id, 4.0))
 		button.mouse_exited.connect(func() -> void: _slide_content(id, 0.0))
 	match id:
 		"start":
@@ -590,9 +594,9 @@ func _apply_layout() -> void:
 	var h := _root.size.y
 	if w <= 0.0 or h <= 0.0:
 		return
-	var mx := clampf(w * 0.06, 24.0, 100.0)
-	var top_pad := clampf(h * 0.085, 52.0, 88.0)
-	var bottom_pad := clampf(h * 0.07, 46.0, 70.0)
+	var mx := clampf(w * 0.058, 22.0, 92.0)
+	var top_pad := clampf(h * 0.08, 46.0, 82.0)
+	var bottom_pad := clampf(h * 0.065, 40.0, 64.0)
 	_content_margin.add_theme_constant_override("margin_left", int(mx))
 	_content_margin.add_theme_constant_override("margin_right", int(mx))
 	_content_margin.add_theme_constant_override("margin_top", int(top_pad))
@@ -606,14 +610,14 @@ func _apply_layout() -> void:
 
 	var small_height := h <= 700.0
 	var compact_width := w <= 900.0
-	var base_size := clampf(w * 0.11, 76.0, 150.0)
+	var base_size := clampf(w * 0.102, 68.0, 140.0)
 	if small_height:
-		base_size = clampf(w * 0.09, 52.0, 96.0)
+		base_size = clampf(w * 0.088, 50.0, 92.0)
 	elif compact_width:
-		base_size = clampf(w * 0.15, 64.0, 112.0)
+		base_size = clampf(w * 0.14, 60.0, 104.0)
 	base_size = roundf(base_size)
-	var echo_size := roundf(base_size * 0.4)
-	var sub_size := roundf(clampf(w * 0.0155, 15.0, 20.0))
+	var echo_size := roundf(base_size * 0.40)
+	var sub_size := roundf(clampf(w * 0.014, 13.0, 18.0))
 
 	_echo_label.add_theme_font_size_override("font_size", int(echo_size))
 	_echo_label.add_theme_font_override("font", UIStyle.spaced(UIStyle.display_font(300), echo_size * 0.4))
@@ -636,14 +640,14 @@ func _apply_layout() -> void:
 	_base_label.position = Vector2(0.0, base_ink_top - base_ink_offset)
 	_base_label.set_ink(base_ink_offset, base_cap * 1.02)
 	_title_block.custom_minimum_size = Vector2(0.0, base_ink_top + base_cap + base_size * 0.05)
-	_sub_margin.add_theme_constant_override("margin_top", int(round(base_size * 0.12)))
+	_sub_margin.add_theme_constant_override("margin_top", int(round(base_size * 0.10)))
 
 	_kicker.visible = not (small_height or compact_width)
 	_lead_row.visible = not (small_height or compact_width)
 	_foot_right.visible = not compact_width
-	_content_row.add_theme_constant_override("separation", 24 if (small_height or compact_width) else 48)
-	_actions.add_theme_constant_override("separation", 7 if small_height else 9)
-	_actions_panel.custom_minimum_size = Vector2(300.0 if compact_width else 356.0, 0.0)
+	_content_row.add_theme_constant_override("separation", 22 if (small_height or compact_width) else 56)
+	_actions.add_theme_constant_override("separation", 3 if small_height else 4)
+	_actions_panel.custom_minimum_size = Vector2(280.0 if compact_width else 328.0, 0.0)
 
 
 func _finish_close() -> void:
@@ -700,10 +704,10 @@ class MenuDust extends Control:
 
 ## Dezente Eckklammern als Bilderrahmen um das Menü.
 class MenuFrame extends Control:
-	const INSET := 16.0
-	const ARM := 26.0
-	const COLOR := Color(0.56, 0.72, 0.90, 0.30)
-	const ACCENT := Color(0.961, 0.82, 0.26, 0.85)
+	const INSET := 14.0
+	const ARM := 20.0
+	const COLOR := Color(0.58, 0.76, 0.94, 0.26)
+	const ACCENT := Color(0.961, 0.82, 0.26, 0.80)
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE

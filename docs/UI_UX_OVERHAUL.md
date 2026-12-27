@@ -661,3 +661,118 @@ Doku, `project.godot`, `AGENTS.md`, `PROJECT_STATUS.md`; liegt außerhalb des Pr
   Erwartungen an das entfernte Zahnrad und den neuen Pause-Tooltip angepasst;
   vollständiger Lauf **365/365 grün** (34 Suiten), Smoke-Test Exit 0; Fenster-QA mit 26
   Screenshots und 0 Fehlern; `PROJECT_STATUS.md` und `AGENTS.md` (§5a) fortgeschrieben.
+
+---
+
+## 14. Phase-2-Erweiterungen im HUD (26.12.2026)
+
+Die Phase-2-Systeme sind in das bestehende Hologramm-HUD integriert (Details:
+`docs/PHASE_2_GAMEPLAY_OVERHAUL.md`, Screenshots:
+`docs/screenshots/phase2_gameplay_1920x1080/`):
+
+- **Einsatzlage-Panel** links oben (x = 12, y = 76, Breite 318, in `_blockers`):
+  Primärziel, Missionstext, sieben Missionsziele mit `✓` / `○` / `✗` und Fortschritt
+  („4 / 12 schwere Gegner“), Zähler „x / 7“, Routen mit Farbpunkt, Gegnerzahl und
+  Bedrohungsstufe (`hoch` ab 13, `mittel` ab 6, `gering` ab 1, `frei`) sowie
+  Ereigniszeile. Aktualisierung ereignisgesteuert (`_refresh_situation`), die
+  Ereignis-Restzeit im 0,1-s-Raster über `HUD.set_situation_event_text` (leichtes
+  Label-Update, kein Panel-Neuaufbau).
+- **Wellensteuerung:** Routenvorschau `Routen: …` in Klartext + Farbe
+  (`HUD.set_wave_preview` / `get_wave_routes_text`).
+- **Vorbereitungsfenster** oben mittig (Breite 436, y = 74, `PrepWindow`, in `_blockers`):
+  Kopf „VORBEREITUNG“ + Countdown „Start in x.x s“ bzw. „Manuell starten“,
+  Zusammenfassung der abgeschlossenen Welle (Abschlussbonus, Basis-Leben, besiegte
+  Gegner gesamt), Vorschau der nächsten Welle (Gegner, Routen farbig, Besonderheiten,
+  Boss/Elite), großer grüner Startknopf „Welle N starten“, Hinweiszeile. Kein
+  Vollbildmenü; Spielwelt bleibt sichtbar. API: `show_prep_window`, 
+  `update_prep_countdown`, `hide_prep_window`, `is_prep_window_visible`,
+  `get_prep_start_button`, `get_autostart_button`.
+- **Event-Banner** oben mittig (y = 84): Icon, Titel, Beschreibung, Status
+  `Warnung · x.x s` / `Aktiv · x.x s`; rot für nachteilige, grün für vorteilhafte
+  Ereignisse. `show_event_banner`, `update_event_banner_status`, `hide_event_banner`.
+- **Phasen-Badge:** dunkler Hintergrund (`UIStyle.phase_badge_box`, 86 % Deckkraft,
+  Holo-Rahmen) statt des zu hellen Inset-Box-Stils; Schriftgröße wird in
+  `_layout_top_badges` automatisch auf die Lücke zwischen Kommandozeile und rechter
+  Spalte verkleinert (12 → min. 9 px). Der vollständige Text bleibt in
+  `get_phase_badge_text()` erhalten.
+- **Toasts:** im Vorbereitungsfenster y = 470 (unter dem Panel); ein beim Öffnen
+  laufender Toast wird mit neuer Position neu gestartet, damit kein alter Tween die
+  Position zurückzieht.
+- **End-Overlay:** zusätzliche Chips „Ziele x / y“, „Wertung S/A/B/C“, „Medaillen n“
+  und ein zweispaltiges Zielraster („MISSIONSZIELE“, ✓ erfüllt / ✗ verfehlt); Panel
+  bleibt bei 7/7 Zielen vollständig im 1280×720-Layout (geprüft bei 1920×1080).
+- **Routen auf der Karte:** farbige Pfosten/Pfeile/Schilder je Route, farbige
+  Alarmringe entlang der Pfade passend zur Gegnerzahl der Welle.
+- **QA 1920×1080:** 11 Screenshots, alle gesichtet; gefundene Mängel (Badge-Kontrast/
+  Überlauf, Toast-Überlappung mit der Boss-Vorschau, veraltete Ereignis-Restzeit)
+  behoben und mit Regressionstests in `test_prep_window.gd` bzw.
+  `test_dynamic_events.gd` abgesichert.
+
+---
+
+## 15. Runde 3 – Komplette Oberflächenüberarbeitung „Frostline / Echo Base Field Terminal“ (26.12.2026)
+
+Ziel: Das HUD war zu groß und unübersichtlich; alle Oberflächen (Hauptmenü, Levelauswahl,
+HUD, Pausenmenü, Guide, Bestätigungsdialoge, Einstellungen) wurden auf eine gemeinsame,
+kompakte Designsprache gebracht. Spiel-Logik, Daten, Balance, Level, Einheiten und
+Gegnertypen sind unverändert; alle öffentlichen APIs, Signale, Node-Namen, Texte und
+Bedienfunktionen bleiben erhalten.
+
+- **Designsystem (`scripts/ui/ui_style.gd`, `glass_stylebox.gd`):** neue Tokens `EMBER`
+  (`#f5d142`), `ICE` (`#8fd8ff`), `MOSS`, `PLATE_*`, `SIGNAL_INK`; neue Bausteine
+  `command_panel_box`, `tag_box`, `command_button_box` (signal/primary/wave/skill/danger/
+  ghost/quiet), `roster_card_box`, `nav_tab_box`; optionale Scanlinien in `GlassStyleBox`.
+  Alle `holo_*`-, `hud_*`- und `backpack_*`-Boxen neu gestaltet (dunkle Platten, abgeschrägte
+  Ecken, haarfeine Frostlinien, Ember-Akzent). Legacy-Tokens und Test-Verträge in
+  `ui_style.gd` bleiben unverändert. Pause-Badge jetzt ebenfalls abgeschrägt.
+- **HUD kompakt (logisch 1280×720):** Außenrand 10 px; Kennzahlen-Dock, Einsatzlage
+  (224 px, standardmäßig eingeklappt mit „Details ▾“ / „Zuklappen ▴“ und neuen Gettern
+  `is_situation_expanded`, `set_situation_expanded`, `get_situation_toggle_button`),
+  Wellen-Dock (236 px; Titel + State-Tag in einer Zeile, 32-px-Startknopf, 5-px-Balken,
+  einzeilige Fußzeile mit 1×–4× und Autostart), Trupp-Dock (236 px; Leerzustand einzeilig,
+  aktiv mit 42-px-Porträt, kompaktem Werteraster und Skill/Verkaufen nebeneinander),
+  Hilfe (336 px, 11 px Text) und Rucksack (516×186, Karten 118×122, Porträt 24 px,
+  Kosten 12 px, Beschreibung 10 px). Blocker: geschlossen 5, Rucksack offen 6, Prep sichtbar 6,
+  Hilfe +1; keine Überlappungen (Tests grün). Boss-Leiste 420 px, Event-Banner 360 px;
+  bei aktiver Boss-Leiste rutscht das Event-Banner automatisch darunter. End-Overlay 520 px
+  mit kompakterem Raster.
+- **Hauptmenü:** linke Marke (Kicker, STAR/FIGHT, Subtitle, Chip-Tags, Lead) und rechte
+  Kommando-Platte (328 px, Ember-Primärbutton „Spiel starten“, ruhige Aktionszeilen mit
+  Icons, Trenner vor „Spiel beenden“). Texte, Signale und Gradient-Farben unverändert.
+- **Levelauswahl:** Planetenkarte 700×270 (Bild 212, CTA unten bündig), Einsatzkarten
+  544×144 als 2×3-Datenblätter (Bild 176×112 links, Einsatz-Nr + Status-Chip, Name,
+  2-zeilige Beschreibung, Schwierigkeit + Fortschritt, Chevron), linksbündiger Kopf mit
+  Ember-Regel, Zähler-Tag rechts, `OpsGrid`-Hintergrund. Alle Texte/Zähler erhalten.
+- **Einstellungen:** Platte 920×752 (im 1280×720-Viewport auf 684 px Höhe begrenzt),
+  Tab-Leiste 178 px mit Nummern 01–08 und Gruppenüberschriften (Darstellung, Audio,
+  Steuerung, Spiel), aktive Zeile in Ember; kompakte Zeilen (13/10 px), Selects 200 px,
+  Slider 200 px, Key-Buttons ≥112 px, Footer mit Ghost-Buttons und Ember-Übernehmen;
+  „Aktuelle Schlacht verlassen“ als Insets-Panel. Alle TABS, Panes, Getter und Texte erhalten.
+- **Pausenmenü (380 px, Ember-Sheet), Guide (Ember-Sheet, neue Abschnittsköpfe mit
+  Ember-Tick, 12/11 px Text), Bestätigungsdialog (408 px):** kompaktere Aktionslisten,
+  gleiche Ember-/Signal-Hierarchie, gleiche Texte und Button-IDs.
+- **Tests:** `test_hud.gd` (Typografie/kompakte Größen) und `test_ui_ux_overhaul.gd`
+  (Rucksackmaße, Beschreibungsgröße) an die neue Kompaktierung angepasst; alle übrigen
+  UI-/Integrations-/Szenentests unverändert grün. Fokussierter Lauf 121/121 (11 Suiten),
+  vollständige Regression 487/487 grün (49 Suiten, Exit 0, 0 `SCRIPT ERROR`).
+- **Visuelle QA 1920×1080:** 25 Fenster-Screenshots (Hauptmenü, Planeten- und Kartenansicht
+  gesperrt/freigeschaltet, sechs Einstellungsreiter inkl. In-Game-Kontext, Guide, Pause,
+  HUD mit Toast, Rucksack offen/gewählt, Turm gewählt, Einsatzlage aufgeklappt, Hilfe, Boss,
+  Boss + Ereignis, Ereignis + Pausen-Badge, Vorbereitungsfenster, Sieg, Niederlage),
+  alle gesichtet; gefundene Punkte (Ghost-Button-Kontrast, CTA-Ausrichtung der Planetenkarte,
+  Guide-Abschnittsköpfe, Boss-/Event-Überlagerung, Pfeil am Einsatzlage-Schalter) direkt
+  behoben und nach Aufnahme erneut geprüft.
+
+---
+
+## 16. Runde 4 – Esc öffnet das Pausenmenü & neue Einstellungen (26.12.2026)
+
+- **Esc-Verhalten im Spiel:** `Game._handle_escape()` öffnet ohne aktive Bauauswahl, Turmauswahl oder Hilfe nicht mehr die Einstellungen, sondern das Pausenmenü (`open_pause_menu()`; Weiter, Einstellungen, Hilfe & Anleitung, Neue Schlacht, Zum Hauptmenü, Spiel verlassen). Reihenfolge bleibt: Bauauswahl → Turmauswahl → Hilfe → Pausenmenü. Die Taste **P** öffnet die Einstellungen weiterhin direkt. Hilfe-Text im HUD, Handbuch und Tooltip-Kommentare wurden angepasst; `test_game_scene.gd` prüft das neue Esc-Verhalten.
+- **GUI-Größe prominent:** Der vorhandene Regler `a11y.ui_scale` (80–140 %, 5-%-Schritte, `content_scale_factor`) liegt jetzt im Reiter **Anzeige → Oberfläche** als „GUI-Größe (UI-Skalierung)“ und skaliert Menüs, HUD und Einstellungen live zur Vorschau. Der Reiter Barrierefreiheit enthält einen Hinweis auf den neuen Ort; Key, Werte und Tests bleiben unverändert.
+- **Neue Einstellungen (alle mit Default, `sanitize`, Panel-Control, Anwendung, Speicherung und Tests):**
+  - `gameplay.show_fps` („FPS-Anzeige“, Standard aus): kompaktes FPS-Modul in der HUD-Statusleiste, 4×/s aktualisiert; reine Anzeige.
+  - `gameplay.situation_expanded` („Einsatzlage ausgeklappt starten“, Standard aus): Einsatzlage startet in neuen Schlachten ausgeklappt; im Spiel weiter über „Details“ umschaltbar.
+  - `camera.invert_zoom` („Zoomrichtung umkehren“, Standard aus): Mausrad-Richtung umgekehrt (`CameraRig.invert_zoom`).
+  - `gameplay.default_speed` erlaubt zusätzlich **4×** (passend zur HUD-Tempozeile 1×–4×).
+- **Tests:** `test_game_settings.gd`, `test_settings_panel.gd`, `test_graphics_and_settings_overhaul.gd`, `test_orbit_camera.gd`, `test_game_scene.gd` erweitert/angepasst; fokussierte Läufe 130/130 und 49/49 grün, vollständige Regression **487/487 grün** (49 Suiten, Exit 0, 0 `SCRIPT ERROR`, 1 vorbestehende ObjectDB-Leakwarnung).
+- **Visuelle QA 1920×1080:** 6 Screenshots (Anzeige-, Gameplay-, Kamera-, Barrierefreiheit-Reiter sowie HUD mit/ohne FPS-Modul), alle gesichtet; GUI-Größe und FPS-Schalter passen ohne Scrollen in den Reiter Anzeige, das FPS-Modul fügt sich ohne Überlappung in die Statusleiste ein.

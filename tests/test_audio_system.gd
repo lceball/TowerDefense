@@ -161,8 +161,9 @@ func test_all_audio_files_exist_load_and_are_routed() -> void:
 			for file_name in dir.get_files():
 				if file_name.ends_with(".wav"):
 					on_disk["res://assets/audio/%s/%s" % [cat, file_name]] = true
-	check_eq(on_disk.size(), 109, "109 prozedural erzeugte WAV-Dateien")
-	check_eq(referenced.size(), 109, "alle 109 Dateien sind registriert")
+	# 109 Originaldateien + 18 neue Sounds des Kampfsystem-Overhauls (Fähigkeiten, neue Gegner, Bossphasen).
+	check_eq(on_disk.size(), 127, "127 prozedural erzeugte WAV-Dateien")
+	check_eq(referenced.size(), 127, "alle 127 Dateien sind registriert")
 	for key in referenced:
 		check(on_disk.has(key), "registrierte Datei fehlt auf der Platte: %s" % str(key))
 
@@ -555,7 +556,7 @@ func test_game_menu_campaign_battle_music_and_ambience() -> void:
 	check_eq(audio.get_music_state(), "combat", "Kampfmusik bei laufender Welle")
 
 
-func test_game_tower_build_upgrade_sell_and_error_sounds() -> void:
+func test_game_tower_build_skill_unlock_sell_and_error_sounds() -> void:
 	_make_game()
 	_begin_battle()
 	var audio := _game.audio
@@ -574,11 +575,19 @@ func test_game_tower_build_upgrade_sell_and_error_sounds() -> void:
 	check_eq(audio.get_loop_event(key), "sabre_hum_ahsoka")
 	_game.set_selected_tower(tower)
 	check_eq(audio.get_played_count("ui_select"), 1, "Turm auswählen")
-	_game._on_upgrade_pressed()
-	check_eq(tower.get_level(), 2, "Turm auf Stufe 2")
-	check_eq(audio.get_played_count("event_tower_upgrade"), 1)
-	check_eq(_step_attempts("sabre_ignite_ahsoka"), 2, "Lichtschwert zündet beim Upgrade (Cooldown nur bei Sofort-Wiederholung)")
-	check_eq(audio.get_loop_count(), 1, "Brummen läuft mit neuer Tonhöhe weiter")
+	# Einheitenentwicklung nur über den Skill Tree: XP sammeln, Skill Tree öffnen, Knoten freischalten.
+	tower.add_xp(60.0)
+	check_eq(audio.get_played_count("ui_confirm"), 1, "Levelaufstieg bestätigt hörbar")
+	_game.hud.get_skill_button().pressed.emit()
+	check(_game.is_skill_tree_open(), "Skill-Button öffnet den Skill Tree")
+	check_eq(audio.get_played_count("ui_open"), 1, "Skill Tree öffnet mit Ton")
+	_game._on_skill_unlock_requested("ahsoka_b1")
+	check_eq(str(tower.stats["weapon_kind"]), "sabre", "Lichtschwertwurf per Skill-Knoten freigeschaltet")
+	check_eq(_step_attempts("ui_confirm"), 2, "Skill-Freischaltung bestätigt hörbar (Cooldown nur bei Sofort-Wiederholung)")
+	_game.close_skill_tree()
+	check(not _game.is_skill_tree_open())
+	check_eq(audio.get_played_count("ui_close"), 1, "Skill Tree schließt mit Ton")
+	check_eq(audio.get_loop_count(), 1, "Brummen läuft weiter")
 	_game._on_sell_pressed()
 	check_eq(audio.get_played_count("event_tower_sell"), 1)
 	check_eq(audio.get_played_count("sabre_retract_ahsoka"), 1, "Lichtschwert deaktiviert beim Verkauf")
@@ -677,12 +686,13 @@ func test_game_jedi_swings_throws_and_footsteps_are_synced() -> void:
 	check_eq(_step_attempts("hit_sabre"), 2, "auch Anakins Treffer klingt (Cooldown nur bei Sofort-Wiederholung)")
 	check_eq(audio.get_played_count("sabre_swing_anakin"), 0)
 	check(audio.get_delayed_count() >= 1, "Anakins Hieb ist eingeplant")
-	# Ahsoka Stufe 2 wirft aus der Distanz.
+	# Ahsoka wirft aus der Distanz, sobald der Skill-Tree-Knoten Lichtschwertwurf freigeschaltet ist.
 	var ahsoka2 := _place(Vector2(-4.0, -3.0), "ahsoka")
-	check(ahsoka2.upgrade())
+	ahsoka2.add_xp(100000.0)
+	check(ahsoka2.unlock_skill("ahsoka_b1"))
 	ahsoka2.position = boss.global_position + Vector3(6.0, 0.0, 0.0)
 	_game._on_tower_fired(Vector3.ZERO, boss, 1.0, ahsoka2)
-	check_eq(audio.get_played_count("sabre_throw_ahsoka"), 1, "Lichtschwertwurf ab Stufe 2")
+	check_eq(audio.get_played_count("sabre_throw_ahsoka"), 1, "Lichtschwertwurf per Skill-Tree-Knoten")
 	# Schritte: Sturmtruppler (4 Varianten), AT-ST, AT-AT – an Fußkontakte gekoppelt.
 	var trooper := _game.spawn_enemy("stormtrooper", 1)
 	var before_snow := _step_attempts("step_snow")

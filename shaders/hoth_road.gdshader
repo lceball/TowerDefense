@@ -2,7 +2,8 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 // Packeis-Versorgungsstraße im Low-Poly-Stil: blanke Eisschollen als harte,
 // abgestufte Farbflächen, zwei dunkle Fahrspuren, festgefahrener Schnee in der
-// Mitte und an den Rändern, harte Risse und Kratzer. Kein Rauschen, kein Relief.
+// Mitte und an den Rändern, harte Risse, Kratzer und glitzernde Eiskristalle
+// in den Fahrspuren. Kein Rauschen, kein Relief.
 // UV: x = 0..1 über die Straßenbreite, y = Meter entlang der Strecke.
 
 uniform vec3 ice_deep : source_color = vec3(0.030, 0.120, 0.250);
@@ -57,12 +58,20 @@ void fragment() {
 	vec3 snow_col = mix(snow_packed, snow_bright, step(0.45, plate));
 	vec3 col = mix(ice, snow_col, snow);
 
-	float rough = mix(mix(0.38, 0.22, step(0.74, plate)), 0.10, rut * 0.85);
+	float rough = mix(mix(0.38, 0.22, step(0.74, plate)), 0.08, rut * 0.85);
 	rough = mix(rough, 0.92, snow);
+
+	// Glitzernde Eiskristalle in den Fahrspuren: spärliche Funken, die aufblitzen.
+	vec2 gcell = floor(vec2(UV.x * 52.0, y * 8.0)) + 3.1;
+	float gr = hash21(gcell);
+	float gfade = clamp(1.0 - (max(fwidth(UV.x * 52.0), fwidth(y * 8.0)) - 0.8) * 0.5, 0.0, 1.0);
+	float gtw = pow(0.5 + 0.5 * sin(TIME * (2.6 + gr * 4.2) + gr * 47.0), 3.0);
+	float glint = step(0.935, gr) * gtw * gfade * (1.0 - snow) * rut;
 
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = 0.0;
 	SPECULAR = 0.55;
 	AO = mix(1.0, 0.75, crack);
+	EMISSION = vec3(0.55, 0.82, 1.0) * glint * 0.9;
 }

@@ -175,7 +175,7 @@ func test_audio_manager_pools_and_buses() -> void:
 	check_eq(audio.get_world_players().size(), 24, "fester 3D-Pool")
 	check_eq(audio.get_loop_players().size(), 8, "fester Loop-Pool")
 	check_eq(audio._music_players.size(), 2, "zwei Musikstimmen für Crossfade")
-	check_eq(audio.get_child_count(), 48, "feste, kleine Knotenzahl (6 UI + 24 Welt + 8 Loop + 2 Musik + 5 Umgebung + 3 Emitter)")
+	check_eq(audio.get_child_count(), 51, "feste, kleine Knotenzahl (6 UI + 24 Welt + 8 Loop + 2 Musik + 8 Umgebung + 3 Emitter)")
 	check_eq(audio.get_active_voice_count(), 0)
 	check_eq(audio.get_music_state(), "")
 	check_eq(audio.get_loop_count(), 0)
@@ -853,7 +853,7 @@ func test_mass_battle_respects_voice_and_instance_limits() -> void:
 	check(audio.get_active_voice_count() <= 30, "Welt-Pool (24) plus UI-Pool (6) nie überschritten")
 	check_eq(audio.get_world_players().size(), 24)
 	check_eq(audio.get_ui_players().size(), 6)
-	check_eq(audio.get_child_count(), 48, "Knotenzahl bleibt auch bei Massenschlachten konstant")
+	check_eq(audio.get_child_count(), 51, "Knotenzahl bleibt auch bei Massenschlachten konstant")
 	# Echte Schlacht mit mehreren Türmen und einer Welle.
 	for p in [Vector2(-15.0, 2.0), Vector2(-15.5, -1.75), Vector2(-4.0, -3.0)]:
 		check(_game.place_tower_at(p, "clone_trooper"), "Turm bei %s" % str(p))

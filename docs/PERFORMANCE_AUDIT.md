@@ -2,6 +2,13 @@
 
 Stand: 24.12.2026 · Messungen auf der Referenzmaschine des Auftraggebers.
 
+> **Nachtrag 28.12.2026 (Phase 4 – Hauptmenü & Venator-Brücke, Fenster-QA 1920×1080,
+> VSync aus, 100 Frames, Present-Limit ≈ 110 fps):** `hauptmenue_idle` 110,0 fps /
+> 9,09 ms avg / 9,21 ms p95 / 499 Draw Calls / 124.487 Primitives; `hq_idle` 110,0 fps /
+> 9,09 ms avg / 9,20 ms p95 / 541 Draw Calls / 270.147 Primitives; `hq_nach_sieg`
+> 110,0 fps / 550 Draw Calls / 274.109 Primitives. Die Menü-Kulisse wird bei
+> geschlossenem Menü gestoppt. Details `docs/VENATOR_BRIDGE_AND_DESIGN_SYSTEM.md` §8.
+
 > **Wichtiger Hinweis zum Umfang der Nachmessung:** Die Baseline-Messreihe wurde vollständig
 > für alle Haupt- und Stressszenarien gefahren (19 Messläufe, Ergebnisse in §4). Die
 > **vollständige Nachmessreihe** (identische Szenarien auf dem optimierten Stand), die
@@ -322,3 +329,140 @@ Draw Calls (3.023 / 7.224 / 2.640 / 1.808); übliche Streuung ±2 FPS bei `enemi
 - Anzahl starrer Mesh-Teile pro Gegner (Sturmtruppler inkl. arktischer Zusatzteile) – Kandidat
   für eine spätere Zusammenfassung starrer Teile (siehe `ARCHITECTURE_AUDIT.md` §4).
 - HUD- und Game-Dateigröße (Wartbarkeit, nicht Laufzeit).
+
+---
+
+## 10. Grafik-Überholung (27.12.2026, echtes Fenster 1920×1080)
+
+### 10.1 Was geändert wurde (nur Darstellung, keine Gameplay-Werte)
+
+- **`shaders/hardsurface.gdshaderinc`** (alle festen Oberflächen: Gegner, Türme, Helden,
+  Echo Base, Gebirge, Sternenzerstörer): feine Körnung (`micro_amount`, zwei Noise-Oktaven),
+  abgeplatzte Farbe legt Metall frei (`metallic_wear`), Plattenfugen und Körnung als
+  Normalen-Relief (`bump_height`, Bildschirm-Ableitungen, keine UV nötig), Kanten-AO.
+- **`shaders/hoth_snow.gdshader`:** Körnung (`micro_strength`), Eiskristall-Funken
+  (`sparkle_strength`), Fels auf steilen Hängen (Vertex-Blau = Hangneigung, geschrieben in
+  `hoth_terrain.gd::_terrain_color`), Mulden-AO. **`hoth_ice.gdshader`:** innere Bruchlinien.
+  **`hoth_road.gdshader`:** Funken in den Fahrspuren, Fahrspuren auf Rauheit 0,08.
+  **`hoth_sky.gdshader`:** hohe Eisschleier, Horizont-Dunst zur Sonnenseite.
+- **Effekte:** `fx_util.gd` gibt Partikel-Billboards eine weiche radiale Lichtpunkt-Textur
+  (64×64 `GradientTexture2D`, kein importiertes Bild) und additiven Energien einen
+  HDR-Faktor 1,55; Leuchtteile der Gegner `enemy_visual.gd` Faktor 2,3 (über der Glow-Schwelle
+  1,42). `combat_fx.gd` nutzt einen festen Pool aus 4 schattenlosen `OmniLight3D`-Blitzlichtern
+  (keine Knoten zur Laufzeit).
+- **Neue Optionen:** `debanding` (`Viewport.use_debanding`), `tonemap` (`tonemap_mode`),
+  `height_fog` (`fog_height`/`fog_height_density`), `ssr` (`ssr_*`). Profil „Hoch“:
+  Debanding an, ACES, Bodendunst niedrig, SSR niedrig.
+
+### 10.2 Kurzmessung (`tools/performance/run_bench.ps1`, 4 s + 2 s Warmup, VSync aus)
+
+Vergleich der neuen Standardwerte gegen identische Einstellungen mit Debanding aus,
+Bodendunst aus und SSR aus (`quality=custom`, sonst unverändert):
+
+| Szenario | „Hoch“ (neu) | ohne Debanding/Bodendunst/SSR | Einordnung |
+|---|---|---|---|
+| `enemies100` | 103,4 fps · 9,67 ms | 102,6 fps · 9,75 ms | Differenz in der Streuung (Baseline 95–100 fps) |
+| `enemies300` | 24,7 fps · 40,51 ms | 19,0 fps · 52,69 ms | CPU-/Physik-gebunden, kurze Läufe streuen stark (Baseline ~23 fps) |
+| `combat` | 100,5 fps · 9,96 ms | 97,6 fps · 10,25 ms | Differenz in der Streuung |
+| `wave8` | 110,1 fps · 9,09 ms | 109,9 fps · 9,10 ms | Present-Limit |
+
+- Die 4-s-Läufe belegen **keinen messbaren Regress** durch die neuen Standardeffekte; sie
+  sind kein Ersatz für die 60-s-Baseline. Die teuren Stufen (SSR hoch, Schatten Ultra, MSAA,
+  Supersampling) wurden nicht einzeln vermessen und sind nur als Option wählbar.
+- GPU-Zeit war laut Audit nie der Engpass (1,7–4,5 ms); die neuen Shader kosten wenige ALU
+  pro Pixel (Körnung 2 Noise-Oktaven, Relief 4 Ableitungen), ohne neue Texturen.
+- **Fenster-QA:** `-Scenario levels` 610 Checks ok, 0 Fehler, 97 Screenshots, Exit 0
+  (Lauf `eb_levels2`); `-Scenario campaign` 210 Checks ok, 0 Fehler, 37 Screenshots
+  (Lauf `eb_qa9`); `-Scenario smoke` 0 Fehler.
+
+---
+
+## 11. Low-Poly-Geometrie-Pass (27.12.2026, echtes Fenster 1920×1080)
+
+### 11.1 Was geändert wurde
+
+- Alle noch glatt schattierten oder hoch aufgelösten Godot-Primitive (`SphereMesh`,
+  `CylinderMesh`, `TorusMesh` mit bis zu 80 bzw. 120 Segmenten und glatten Normalen) sind
+  durch facettierte Meshes mit flachen Normalen ersetzt:
+  `HothGeometry.build_cyl_mesh`, `build_torus_mesh`, `add_torus`, `build_icosphere_mesh`.
+  - **Holo-Projektor** (`hologram_projector.gd`): Sockel/Plattformen 10–12 Seiten statt
+    48–80; Torus-Körper 20–28 Abschnitte mit 4-kantigem Querschnitt statt 48–88 × 6–8;
+    `CoreLens` 320 Dreiecke statt 36×16-Sphäre; Projektionskegel 16-seitig mit 1 Ring statt
+    40×16; Gantry-Ringe 28–44 statt 64–128 Abschnitte; Moten 20 Dreiecke statt 6×3-Sphäre.
+  - **Planet** (`planet_projection.gd`, `galaxy_planet_data.gd`): Oberfläche Hoth 1280
+    statt 5120 Dreiecke (Subdivisions 4→3), Platzhalter 320 statt 1280 (3→2); Wolken,
+    Atmosphäre und HoloGrid sind facettierte Ikosaeder im selben Facettenraster
+    (je 1280 Dreiecke); Orbit-Ringe 36/40/40 statt 88/104/120 Abschnitte.
+  - **Missionsmarker:** 10-seitige Scheibe, Ikosaeder-Kern, Torus-Ringe mit 12–16
+    Abschnitten und 3–4-kantigem Querschnitt.
+  - **Effekte/Welt:** Schutzkuppel (Ikosaeder, 320 Dreiecke), Reparaturfunke, Feuerball
+    (80), Glut/Rauch/Blitz (20), Motorleuchten von Sternenzerstörer/Venator/Jägern/Sky-
+    Speeder und Dampfschwaden als Ikosaeder; Sabre-Klingen, Versorgungsstrahl, Eisdecke und
+    Verbindungsstrahlen als facettierte Zylinder.
+- Nicht geändert: Gegner, Türme, Helden, Echo Base, Felsen, Eisspitzen, Terrain und Schiffe
+  waren bereits flach schattierte `HothGeometry`-Meshes. Die Streak-Blobs in
+  `space_backdrop.gd` sind 8–10-seitige, rein shader-getriebene Leuchtkörper und bleiben.
+
+### 11.2 Messung
+
+Kein neuer Bench-Lauf; Zahlen aus dem Fenster-QA-Lauf `-Scenario campaign` (1920×1080,
+identische Kameras wie `eb_qa9`):
+
+| Kennzahl (Übersicht / Hoth-Zoom / Karte offen) | Grafikrunde (`eb_qa9`) | Low-Poly-Pass (`eb_lp1`) |
+|---|---|---|
+| Draw Calls | 232 / 265 / 351 | 232 / 265 / 351 |
+| Primitive | 80 756 / 85 998 / 91 531 | 50 442 / 52 998 / 58 538 (−37 %) |
+| Ø FPS / ms | 110,0 / 9,09 | 110,0 / 9,10 (Present-Limit) |
+
+- Rund 30 000 Primitive weniger in der Systemansicht, gleiche Draw Calls, keine neuen
+  Texturen oder Materialien. Im Hoth-Spiel ist die Bildrate ohnehin präsentationsgebunden
+  (110 fps in der Level-QA); die Ersparnis der Effekt-Meshes ist dort klein.
+- Fenster-QA Low-Poly-Pass: `campaign` 210 Checks ok, 0 Fehler, 37 Screenshots, Exit 0
+  (`eb_lp1`); `levels` 610 Checks ok, 0 Fehler, 97 Screenshots, Exit 0 (`eb_lp2`).
+
+## 12. Ruckler beim Auswählen und Platzieren behoben (27.12.2026, echtes Fenster 1920×1080)
+
+### 12.1 Ursache (Messsonde, RTX 4070, D3D12, nach Wechsel auf Ultra)
+
+- `TowerVisual.build()` ist reine GDScript-Geometrie und kostete 31–75 ms je Modell.
+  `PlacementPreview.configure()` rief es bei jeder Bauauswahl (Geist), `Tower._ensure_visual()`
+  bei jedem Platzieren (bzw. jedem Neukonfigurieren) auf.
+- Nach einem pipeline-relevanten Grafikwechsel (Ultra = MSAA 4x, SSR, SSAO) kompilierte der
+  Renderer beim ersten Zeichnen der Modelle zusätzlich Pipelines (Surface/Draw-Spezialisierungen).
+- Ausgangsmessung: Bauauswahl 33–66 ms (surf+1..3, draw+2..3), Platzieren 43–85 ms.
+
+### 12.2 Lösung
+
+- **`TowerVisualPool` (`scripts/entities/tower_visual_pool.gd`):** baut je Typ × Ausführung
+  (4 × 3 = 12) einmal eine Vorlage (`prewarm()` beim Laden der Szene, 458 ms headless gemessen).
+  `acquire()` liefert eine Kopie per `TowerVisual.clone_from()` (1,0–2,1 ms headless): Kinder per
+  `duplicate()`, Meshes und statische Materialien geteilt, Leucht-/Mündungsfeuer-/Klingenmaterialien
+  dupliziert; `CharacterRig` wird mit `setup()` neu aufgebaut, `AhsokaRig.duplicate_rebound()`
+  erzeugt ein eigenes Rig mit eigenen Klingenspuren-Meshes. `release()` legt Kopien in den Vorrat
+  zurück; erneutes `acquire()` kostet 0,03–0,08 ms. Zähler: `build_count`, `clone_count`,
+  `reuse_count`, `release_count`.
+- **Bauvorschau (`placement_preview.gd`):** Geister-Cache je Typ; `prewarm()` baut alle vier einmal,
+  `configure()` blendet nur um. `get_ghost_visual()`/`get_ring_node()` liefern Vorlagen fürs Warm-up.
+- **`VisualWarmup` (`scripts/game/visual_warmup.gd`):** Unter-Viewport (480×270, `own_world_3d = false`,
+  spiegelt MSAA, AA, TAA, Debanding, 3D-Skalierung), eigene Render-Ebene `1 << 19`, Bühne bei
+  `(0, −6000, 0)`, eigene Kamera/Lampe (Schatten aktiv). 16 Aufträge: Ringe, je Typ Geist und
+  drei Ausführungen, alle Gegnertypen plus Sturmtruppler-Variante; je Auftrag 2–12 Frames, Abschluss
+  bei zwei stabilen Pipeline-Zählern. `Game._sync_warmup_signature()` startet es bei Änderungen an
+  Qualität, MSAA, AA, TAA, Skalierung, SSAO, SSR, Glow, Schatten, Nebel, Tonemapping oder Debanding.
+- **`Game._ready()`:** Pool-Prewarm vor dem Warm-up-Setup; `start_new_game()` ruft
+  `request_warmup("battle")`.
+
+### 12.3 Messung nachher (gleiche Sonde, 1920×1080, Ultra nach Grafikwechsel)
+
+| Aktion | Vorher | Nachher | Pipeline-Kompilierungen nachher |
+|---|---|---|---|
+| Grafikwechsel + 2,5 s warten | 13 Frames > 16,7 ms, max. 139 ms | 3 Frames > 16,7 ms, max. 51 ms | surf+22 draw+16 spec+16 (im Warm-up) |
+| Bauauswahl (Geist), alle 4 Typen | 33–66 ms | 9,2–9,8 ms, 0 Frames > 16,7 ms | 0 / 0 / 0 |
+| Erstes Platzieren je Typ | 43–85 ms | 16,1–20,9 ms, max. 1 Frame > 16,7 ms | Klon-Soldat surf+1 spec+1, Ahsoka surf+2 draw+2 spec+3, Schwerer/Anakin 0 |
+| Zweites Platzieren gleicher Typen | 49–81 ms (Neubau) | 12,3–13,1 ms, 0 Frames > 16,7 ms | 0 / 0 / 0 |
+
+- Frame-Grundtakt im Messfenster: 8,3–9,6 ms. Die Sonde (`tools/qa/qa_hitchprobe.gd`) war temporär
+  und ist nach der Messung entfernt; die Reproduktion nutzt `tests/test_visual_warmup.gd` (Logik)
+  und `VisualWarmup.get_job_labels()`/`get_job_spawn_ms()` (Diagnose).
+- Verbleibende Einzelspitze beim ersten Platzieren: CPU-Anteil (Klon, Ringe, Sound-Loop der Jedi)
+  plus bei Ahsoka zwei Klingenspuren-Pipelines; kein Dauerzustand.

@@ -204,6 +204,38 @@ func _apply_environment_graphics() -> void:
 			env.ssao_horizon = 0.06
 			env.ssao_light_affect = 0.16
 	env.glow_enabled = _effective.get("glow", true) == true
+	# Farbwiedergabe (Tonemapping): ACES (Standard), AgX (weichere Lichter) oder Filmic (flacher).
+	match str(_effective.get("tonemap", "aces")):
+		"agx":
+			env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		"filmic":
+			env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		_:
+			env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	# Bildschirmraumreflexionen (Spiegelungen auf Eis und in den Fahrspuren).
+	var ssr := str(_effective.get("ssr", "off"))
+	env.ssr_enabled = ssr != "off"
+	match ssr:
+		"low":
+			env.ssr_max_steps = 24
+			env.ssr_fade_in = 0.20
+			env.ssr_fade_out = 2.4
+			env.ssr_depth_tolerance = 0.16
+		"medium":
+			env.ssr_max_steps = 40
+			env.ssr_fade_in = 0.14
+			env.ssr_fade_out = 2.0
+			env.ssr_depth_tolerance = 0.24
+		"high":
+			env.ssr_max_steps = 64
+			env.ssr_fade_in = 0.10
+			env.ssr_fade_out = 1.8
+			env.ssr_depth_tolerance = 0.32
+		_:
+			env.ssr_max_steps = 32
+			env.ssr_fade_in = 0.15
+			env.ssr_fade_out = 2.0
+			env.ssr_depth_tolerance = 0.2
 	# Erhöhter Szenenkontrast (Barrierefreiheit): Baseline ist der bisherige Look.
 	var high_contrast := _high_contrast
 	env.adjustment_enabled = true
@@ -230,6 +262,20 @@ func _apply_environment_graphics() -> void:
 				env.fog_density = 0.0011
 				env.fog_aerial_perspective = 0.45
 				env.fog_sky_affect = 0.04
+		# Bodendunst (Höhennebel): Dunst staut sich in Bodennähe, nur auf Hoth.
+		match str(_effective.get("height_fog", "off")):
+			"low":
+				env.fog_height = 1.6
+				env.fog_height_density = 0.030
+			"medium":
+				env.fog_height = 2.2
+				env.fog_height_density = 0.055
+			"high":
+				env.fog_height = 2.8
+				env.fog_height_density = 0.085
+			_:
+				env.fog_height = 0.0
+				env.fog_height_density = 0.0
 		if _blizzard:
 			# Schwerer Schneesturm: dichterer Nebel, kühleres Streulicht, weniger Kontrast.
 			env.fog_density *= 2.6
@@ -247,6 +293,11 @@ func _apply_environment_graphics() -> void:
 			env.fog_light_energy = 0.78
 			env.fog_sun_scatter = 0.20
 			env.tonemap_exposure = 0.94
+	else:
+		# Weltraum-Hauptmenü: kein Bodendunst.
+		env.fog_height = 0.0
+		env.fog_height_density = 0.0
+
 
 
 ## Schwerer Schneesturm an/aus (dynamisches Ereignis): Sicht, Licht und Nebel ändern
@@ -338,6 +389,9 @@ func apply_quality(quality: String) -> void:
 		"ssao": str(preset.get("ssao", "off")),
 		"glow": bool(preset.get("glow", true)),
 		"fog": str(preset.get("fog", "high")),
+		"tonemap": str(preset.get("tonemap", "aces")),
+		"height_fog": str(preset.get("height_fog", "off")),
+		"ssr": str(preset.get("ssr", "off")),
 	}, false)
 	_quality = quality
 

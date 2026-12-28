@@ -1,8 +1,8 @@
 class_name HothWorld
 extends Node3D
 const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
-## Hoth-Welt: Schneeterrain, Eisgipfel, Pfad als Schneerinne, Leuchtfeuer,
-## Echo Base, Sternenzerstörer, Snowspeeder und atmosphärische Partikel.
+## Hoth-Welt: Schneeterrain, Eisgipfel, Pfad als Schneerinne, level-eigene
+## Basisanlagen und Start-/Endbauwerke, Sternenzerstörer, Snowspeeder und Partikel.
 ## Pfad und Wegpunkte bleiben dieselben wie in Schritt 1/2, damit die Gegnerlogik
 ## unverändert funktioniert. Türme werden frei auf dem Spielfeld platziert.
 
@@ -67,8 +67,6 @@ const HANGAR_GATE_X := 13.42
 const STAR_DESTROYER_POSITION := Vector3(430.0, 150.0, -760.0)
 const STAR_DESTROYER_ROTATION := Vector3(4.0, 190.0, -18.0)
 
-const BEACON_CYAN := Color(0.35, 0.78, 1.0)
-const BEACON_AMBER := Color(1.0, 0.65, 0.34)
 
 @onready var path: Path3D = $Path
 ## Eigene Path3D-Nodes der Nebenrouten (werden in _ready ergänzt, keine Szenenänderung).
@@ -83,8 +81,6 @@ var star_destroyer: StarDestroyer
 var weather: HothWeather
 var speeders: Array[SkySpeeder] = []
 
-var _beacons: Array[Dictionary] = []
-var _entry_lights: Array[Dictionary] = []
 var _time := 0.0
 ## Aktives Level und dynamische Levelgeometrie (sechs Hoth-Karten).
 var level_id: String = HothLevels.DEFAULT_LEVEL_ID
@@ -92,8 +88,7 @@ var _level_def: Dictionary = {}
 var _route_waypoints: Dictionary = {}
 var _route_paths: Dictionary = {}
 var _path_visual: Node3D = null
-var _beacons_root: Node3D = null
-var _entry_root: Node3D = null
+var _base_site_root: Node3D = null
 var _gate_root: Node3D = null
 var _hangar_root: Node3D = null
 var _theme_root: LevelThemes = null
@@ -120,8 +115,6 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	_pulse_lights(_beacons)
-	_pulse_lights(_entry_lights)
 
 
 ## Wendet ein Hoth-Level vollständig an: Routen, Fahrbahn, Gelände, Basis, Theme,
@@ -168,16 +161,9 @@ func _apply_level_geometry() -> void:
 	_build_route_curves()
 	_build_path_visual()
 	_build_route_visuals()
-	_free_node(_beacons_root)
-	_beacons_root = null
-	_free_node(_entry_root)
-	_entry_root = null
-	_beacons.clear()
-	_entry_lights.clear()
-	_build_beacons()
-	_build_entry_posts()
 	_build_terrain()
 	_build_echo_base()
+	_build_base_site()
 	_apply_gates()
 	_build_route_terminals()
 	_build_level_theme()
@@ -348,19 +334,6 @@ func spawn_position_for_route(route_id: String) -> Vector3:
 func set_route_alert(route_id: String, count: int) -> void:
 	if route_visuals != null:
 		route_visuals.set_alert(route_id, count)
-	if RouteData.normalize(route_id) == RouteData.MAIN:
-		# Hauptweg: vorhandene Leuchtfeuer pulsieren stärker, wenn er stark belastet ist.
-		var boost := 0.0
-		if count >= 13:
-			boost = 0.9
-		elif count >= 6:
-			boost = 0.5
-		elif count >= 1:
-			boost = 0.25
-		for entry in _beacons:
-			entry["energy"] = 2.2 + boost
-		for entry in _entry_lights:
-			entry["energy"] = 2.2 + boost
 
 
 func set_route_alerts(counts: Dictionary) -> void:
@@ -432,14 +405,6 @@ func reset_dynamic_events() -> void:
 	clear_route_alerts()
 
 
-func _pulse_lights(lights: Array[Dictionary]) -> void:
-	for entry in lights:
-		var mat: StandardMaterial3D = entry["material"]
-		var phase: float = entry["phase"]
-		var base_energy: float = entry["energy"]
-		mat.emission_energy_multiplier = base_energy + 0.55 * sin(_time * 2.7 + phase)
-
-
 func get_spawn_position() -> Vector3:
 	return get_route_start(RouteData.MAIN)
 
@@ -464,8 +429,10 @@ func get_environment() -> HothEnvironment:
 	return get_node_or_null("../WorldEnvironment") as HothEnvironment
 
 
+## Laternen/Leuchtfeuer entlang der Strecke wurden entfernt; die API bleibt fuer
+## bestehende Aufrufer als Nullwert erhalten.
 func get_beacon_count() -> int:
-	return _beacons.size()
+	return 0
 
 
 ## Wendet die Grafikwerte (Profil/Einzeloptionen, Schneefall, Effekte) auf Partikel,
@@ -541,19 +508,6 @@ func path_points_2d() -> Array[Vector2]:
 
 # --- Pfad als Schneerinne -------------------------------------------------------
 
-func _path_material(color: Color, roughness: float, metallic: float = 0.05, rim: float = 0.0) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = roughness
-	mat.metallic = metallic
-	mat.metallic_specular = 0.55
-	if rim > 0.0:
-		mat.rim_enabled = true
-		mat.rim = rim
-		mat.rim_tint = 0.5
-	return mat
-
-
 func _add_path_mesh(parent: Node3D, node_name: String, mesh: ArrayMesh, material: Material, cast_shadow: bool = false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
@@ -576,8 +530,8 @@ func _build_path_visual() -> void:
 		var main_style := RouteStyleData.style_of_route(RouteData.MAIN)
 		RouteRoadBuilder.build(root, styled_pts, main_style, RouteData.route_color(RouteData.MAIN), true)
 		return
-	# Dichte, stetige Mittellinie mit runden 90°-Ecken: Straße, Wälle, Markierungen,
-	# Pfosten und Felsen folgen alle derselben Linie.
+	# Dichte, stetige Mittellinie mit runden 90°-Ecken: Straße, Wälle, Markierungen
+	# und Felsen folgen alle derselben Linie.
 	var pts := road_centerline_2d()
 
 	# Neue Fahrbahn: quergewölbtes Band aus blauweißem Packeis mit Relief, klar
@@ -604,7 +558,6 @@ func _build_path_visual() -> void:
 
 	_build_path_markings(root, pts)
 	_build_road_ice_chunks(root, pts)
-	_build_path_posts(root, pts)
 	_build_path_rocks(root, pts)
 	_build_path_aprons(root, pts, road_mat, drift_mat, edge_mat, bank_mat)
 
@@ -650,7 +603,7 @@ func _polyline_length(points: Array[Vector2]) -> float:
 	return total
 
 
-# --- Pfad-Details: Markierung, Leitpfosten, Eisbrocken --------------------------
+# --- Pfad-Details: flache Markierungen und Eisbrocken --------------------------
 
 ## Gleichmäßige Stützpunkte entlang der Pfadlinie (XZ).
 func _sample_path(pts: Array[Vector2], spacing: float, inset: float) -> Array[Dictionary]:
@@ -677,13 +630,14 @@ func _sample_path(pts: Array[Vector2], spacing: float, inset: float) -> Array[Di
 
 
 func _build_path_markings(root: Node3D, pts: Array[Vector2]) -> void:
+	# Ruhige, flache Mittelstriche statt erhabener Kaesten; keine Pfosten oder Laternen
+	# am Fahrbahnrand.
 	var st := HothGeometry.begin()
 	var col := Color(0.84, 0.92, 0.99)
-	for s in _sample_path(pts, 2.0, 0.9):
+	for s in _sample_path(pts, 3.0, 1.4):
 		var p: Vector2 = s["pos"]
 		var d: Vector2 = s["dir"]
-		var basis := Basis(Vector3.UP, atan2(d.x, d.y))
-		HothGeometry.add_box_basis(st, Vector3(p.x, 0.058, p.y), Vector3(0.070, 0.012, 0.58), col, basis)
+		RouteRoadBuilder.add_marking_quad(st, p, d, 0.078, 0.66, 0.058, col)
 	_add_path_mesh(root, "RoadMarkings", HothGeometry.commit(st), SurfaceLibrary.create("ice_trim", {"base_color": col, "roughness_base": 0.30, "frost": 0.22, "sparkle": 0.35}))
 
 
@@ -723,38 +677,6 @@ func _build_road_ice_chunks(root: Node3D, pts: Array[Vector2]) -> void:
 	root.add_child(mmi)
 
 
-func _build_path_posts(root: Node3D, pts: Array[Vector2]) -> void:
-	var solid := HothGeometry.begin()
-	var glow := HothGeometry.begin()
-	var dark := Color(0.10, 0.12, 0.16)
-	var steel := Color(0.44, 0.50, 0.58)
-	var amber := Color(1.0, 0.62, 0.28)
-	for s in _sample_path(pts, 3.4, 1.4):
-		var p: Vector2 = s["pos"]
-		var n: Vector2 = s["n"]
-		for side in [-1.0, 1.0]:
-			var q := p + n * (float(side) * 1.80)
-			# Low-Poly-Leitpfosten: sechseckiger Fuß, facettierter Schaft mit Stahlring,
-			# kleines Reflexschild zur Fahrbahn und leuchtende Kristall-Warnkappe.
-			HothGeometry.add_cyl(solid, Vector3(q.x, 0.075, q.y), 0.075, 0.095, 0.15, 6, dark)
-			HothGeometry.add_cyl(solid, Vector3(q.x, 0.34, q.y), 0.030, 0.052, 0.52, 6, dark)
-			HothGeometry.add_cyl(solid, Vector3(q.x, 0.40, q.y), 0.068, 0.068, 0.05, 6, steel)
-			HothGeometry.add_cyl(solid, Vector3(q.x, 0.585, q.y), 0.050, 0.062, 0.06, 6, steel)
-			var plate_pos := Vector3(q.x - n.x * float(side) * 0.062, 0.31, q.y - n.y * float(side) * 0.062)
-			var plate_yaw := atan2(n.x, n.y)
-			HothGeometry.add_box_basis(solid, plate_pos, Vector3(0.024, 0.15, 0.12), steel, Basis(Vector3.UP, plate_yaw))
-			HothGeometry.add_box_basis(solid, plate_pos, Vector3(0.030, 0.055, 0.085), amber, Basis(Vector3.UP, plate_yaw))
-			HothGeometry.add_cyl(glow, Vector3(q.x, 0.635, q.y), 0.020, 0.048, 0.055, 6, amber)
-			HothGeometry.add_sphere(glow, Vector3(q.x, 0.672, q.y), 0.045, amber, 6, 3)
-	var solid_mat := SurfaceLibrary.create("post")
-	_add_path_mesh(root, "GuidePosts", HothGeometry.commit(solid), solid_mat, true)
-	var glow_mat := _path_material(Color(1.0, 0.62, 0.28), 0.4, 0.0)
-	glow_mat.emission_enabled = true
-	glow_mat.emission = Color(1.0, 0.60, 0.26)
-	glow_mat.emission_energy_multiplier = 2.0
-	_add_path_mesh(root, "GuidePostLights", HothGeometry.commit(glow), glow_mat)
-
-
 func _build_path_rocks(root: Node3D, pts: Array[Vector2]) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4417
@@ -789,163 +711,6 @@ func _build_path_rocks(root: Node3D, pts: Array[Vector2]) -> void:
 	root.add_child(mmi)
 
 
-# --- Leuchtfeuer an den Pfadecken -------------------------------------------------
-
-func _make_beacon(pos: Vector3, color: Color, phase: float, list: Array[Dictionary], with_base: bool = true) -> Node3D:
-	# Low-Poly-Leuchtfeuer: achteckiger Stufensockel, facettierter Mast mit Ringen und
-	# Querstreben, Kristall-Laterne im Käfig und sechseckiges Pyramidendach.
-	var beacon := Node3D.new()
-	beacon.position = pos
-	var dark := SurfaceLibrary.create("base_metal", {
-		"base_color": Color(0.26, 0.33, 0.43), "panel_scale": 3.2, "panel_seed": 1.0,
-		"metallic_base": 0.4, "roughness_base": 0.5, "snow_amount": 0.5, "grime_height": 0.35,
-	})
-	var metal := SurfaceLibrary.create("base_metal", {
-		"base_color": Color(0.56, 0.66, 0.78), "panel_scale": 0.0, "metallic_base": 0.6,
-		"roughness_base": 0.38, "snow_amount": 0.45, "frost": 0.4, "grime_height": 0.35,
-		"ground_grime": 0.35, "bump_height": 0.004,
-	})
-	var snow_mat := SurfaceLibrary.create("snow", {
-		"base_color": Color(0.76, 0.83, 0.93), "detail_scale": 1.6,
-		"self_light": 0.05, "sparkle": 0.35,
-	})
-	var lamp := StandardMaterial3D.new()
-	lamp.albedo_color = color
-	lamp.emission_enabled = true
-	lamp.emission = color
-	lamp.emission_energy_multiplier = 2.2
-	lamp.roughness = 0.3
-
-	var y0 := 0.0
-	if with_base:
-		var base_st := HothGeometry.begin()
-		HothGeometry.add_cyl(base_st, Vector3(0.0, 0.07, 0.0), 0.30, 0.35, 0.14, 8, Color.WHITE)
-		HothGeometry.add_cyl(base_st, Vector3(0.0, 0.20, 0.0), 0.22, 0.29, 0.12, 8, Color.WHITE)
-		for k in 4:
-			var ba := TAU * float(k) / 4.0 + PI * 0.25
-			HothGeometry.add_box_basis(base_st, Vector3(cos(ba) * 0.30, 0.075, sin(ba) * 0.30), Vector3(0.22, 0.15, 0.09), Color(0.80, 0.84, 0.90), Basis(Vector3.UP, PI * 0.5 - ba))
-		var base := MeshInstance3D.new()
-		base.name = "Base"
-		base.mesh = HothGeometry.commit(base_st)
-		base.material_override = dark
-		beacon.add_child(base)
-		y0 = 0.26
-
-	var pole_st := HothGeometry.begin()
-	HothGeometry.add_cyl(pole_st, Vector3(0.0, y0 + 0.575, 0.0), 0.055, 0.085, 1.15, 8, Color.WHITE)
-	HothGeometry.add_cyl(pole_st, Vector3(0.0, y0 + 0.10, 0.0), 0.12, 0.16, 0.10, 6, Color.WHITE)
-	HothGeometry.add_cyl(pole_st, Vector3(0.0, y0 + 0.62, 0.0), 0.10, 0.10, 0.07, 6, Color.WHITE)
-	HothGeometry.add_cyl(pole_st, Vector3(0.0, y0 + 1.13, 0.0), 0.13, 0.09, 0.08, 6, Color.WHITE)
-	for k in 4:
-		var pa := TAU * float(k) / 4.0 + 0.4
-		HothGeometry.add_box_basis(pole_st, Vector3(cos(pa) * 0.24, y0 + 1.12, sin(pa) * 0.24), Vector3(0.06, 0.06, 0.34), Color(0.8, 0.84, 0.9), Basis(Vector3.UP, PI * 0.5 - pa))
-	var pole := MeshInstance3D.new()
-	pole.name = "Pole"
-	pole.mesh = HothGeometry.commit(pole_st)
-	pole.material_override = metal
-	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	beacon.add_child(pole)
-
-	# Leuchtlaterne als facettierter Kristall (sechseckig, unten und oben verjüngt).
-	var ly := y0 + 1.34
-	var lamp_st := HothGeometry.begin()
-	HothGeometry.add_cyl(lamp_st, Vector3(0.0, ly - 0.11, 0.0), 0.165, 0.085, 0.14, 6, Color.WHITE)
-	HothGeometry.add_cyl(lamp_st, Vector3(0.0, ly, 0.0), 0.165, 0.165, 0.14, 6, Color.WHITE)
-	HothGeometry.add_cyl(lamp_st, Vector3(0.0, ly + 0.15, 0.0), 0.02, 0.165, 0.16, 6, Color.WHITE)
-	var lamp_mesh := MeshInstance3D.new()
-	lamp_mesh.name = "Lamp"
-	lamp_mesh.mesh = HothGeometry.commit(lamp_st)
-	lamp_mesh.material_override = lamp
-	beacon.add_child(lamp_mesh)
-
-	var cage_st := HothGeometry.begin()
-	for k in 3:
-		var ca := TAU * float(k) / 3.0 + 0.5
-		HothGeometry.add_box_basis(cage_st, Vector3(cos(ca) * 0.21, ly + 0.02, sin(ca) * 0.21), Vector3(0.045, 0.46, 0.045), Color.WHITE, Basis(Vector3.UP, 0.5 - ca))
-	HothGeometry.add_cyl(cage_st, Vector3(0.0, ly - 0.20, 0.0), 0.20, 0.20, 0.05, 6, Color.WHITE)
-	HothGeometry.add_cyl(cage_st, Vector3(0.0, ly + 0.23, 0.0), 0.18, 0.18, 0.05, 6, Color.WHITE)
-	var cage := MeshInstance3D.new()
-	cage.name = "Cage"
-	cage.mesh = HothGeometry.commit(cage_st)
-	cage.material_override = metal
-	beacon.add_child(cage)
-
-	# Pyramidendach mit Kugelspitze
-	var cap_st := HothGeometry.begin()
-	HothGeometry.add_cyl(cap_st, Vector3(0.0, y0 + 1.56, 0.0), 0.30, 0.25, 0.06, 6, Color.WHITE)
-	HothGeometry.add_cyl(cap_st, Vector3(0.0, y0 + 1.66, 0.0), 0.03, 0.30, 0.16, 6, Color.WHITE)
-	HothGeometry.add_sphere(cap_st, Vector3(0.0, y0 + 1.78, 0.0), 0.055, Color.WHITE, 6, 3)
-	var cap := MeshInstance3D.new()
-	cap.name = "Cap"
-	cap.mesh = HothGeometry.commit(cap_st)
-	cap.material_override = dark
-	beacon.add_child(cap)
-
-	# Facettierte Schneehäufchen am Fuß
-	var snow_st := HothGeometry.begin()
-	HothGeometry.add_sphere(snow_st, Vector3.ZERO, 1.0, Color.WHITE, 9, 4, Basis.IDENTITY, Vector3(0.58, 0.13, 0.46))
-	HothGeometry.add_sphere(snow_st, Vector3(0.18, 0.06, -0.16), 1.0, Color.WHITE, 7, 3, Basis.IDENTITY, Vector3(0.24, 0.09, 0.20))
-	var snow := MeshInstance3D.new()
-	snow.name = "Snow"
-	snow.mesh = HothGeometry.commit(snow_st)
-	snow.material_override = snow_mat
-	snow.position = Vector3(0.06, 0.04, 0.05)
-	beacon.add_child(snow)
-
-	list.append({"material": lamp, "phase": phase, "energy": 2.2})
-	return beacon
-
-
-func _build_beacons() -> void:
-	var root := Node3D.new()
-	root.name = "Beacons"
-	add_child(root)
-	_beacons_root = root
-	if level_id != "echo_base":
-		# Level 2–6: Hauptweg-Leuchtfeuer übernehmen die Routenportale/RouteVisuals.
-		return
-	var wps := get_route_waypoints(RouteData.MAIN)
-	for i in range(1, wps.size() - 1):
-		var prev := Vector2(wps[i - 1].x, wps[i - 1].z)
-		var corner := Vector2(wps[i].x, wps[i].z)
-		var next := Vector2(wps[i + 1].x, wps[i + 1].z)
-		var a := (prev - corner).normalized()
-		var b := (next - corner).normalized()
-		var bis := a + b
-		if bis.length() < 0.1:
-			continue
-		bis = bis.normalized()
-		# Abstand so, dass das Leuchtfeuer außerhalb von Rundung und Schneewall steht.
-		var pos2 := corner + bis * 2.65
-		var color := BEACON_CYAN if i % 2 == 1 else BEACON_AMBER
-		var beacon := _make_beacon(Vector3(pos2.x, 0.0, pos2.y), color, float(i) * 1.15, _beacons)
-		beacon.name = "Beacon%d" % i
-		root.add_child(beacon)
-
-
-func _build_entry_posts() -> void:
-	var root := Node3D.new()
-	root.name = "EntryPosts"
-	add_child(root)
-	_entry_root = root
-	if level_id != "echo_base":
-		# Level 2–6: Eingänge sitzen an den Startportalen (eigene Leuchtstreifen/Feuer).
-		return
-	var red := Color(1.0, 0.42, 0.30)
-	# Rote Warnleuchten am Gletschertor des Hauptwegs (Level 1).
-	var wps := get_route_waypoints(RouteData.MAIN)
-	if wps.is_empty():
-		return
-	var start := wps[0]
-	var post_index := 0
-	for side in [-1.0, 1.0]:
-		var pos := Vector3(start.x + 1.42, 0.0, start.z + float(side) * 1.85)
-		var post := _make_beacon(pos, red, 0.6 + float(post_index) * 1.7, _entry_lights)
-		post.name = "EntryPost%d" % post_index
-		root.add_child(post)
-		post_index += 1
-
-
 func _build_terrain() -> void:
 	_free_node(terrain)
 	terrain = HothTerrain.new()
@@ -960,8 +725,24 @@ func _build_echo_base() -> void:
 		echo_base.name = "EchoBase"
 		add_child(echo_base)
 	echo_base.position = _level_def.get("base_position", ECHO_BASE_POSITION)
-	var base_scale := ECHO_BASE_SCALE * (1.14 if level_id == "glacier_fortress" else 1.0)
+	var base_scale := ECHO_BASE_SCALE
 	echo_base.scale = Vector3.ONE * base_scale
+	# Nur Level 1 zeigt die klassische Echo Base; die anderen Level bauen ihr eigenes
+	# levelspezifisches Verteidigungszentrum (LevelBaseSites) an derselben Position.
+	echo_base.visible = level_id == "echo_base"
+
+
+## Eigenstaendiges Verteidigungszentrum fuer Level 2-6 (ersetzt optisch die Echo Base).
+func _build_base_site() -> void:
+	_free_node(_base_site_root)
+	_base_site_root = null
+	if level_id == "echo_base":
+		return
+	var site := LevelBaseSites.new()
+	site.name = "BaseSite"
+	add_child(site)
+	site.build(self, level_id)
+	_base_site_root = site
 
 
 func _build_star_destroyer() -> void:
@@ -990,7 +771,8 @@ func _build_speeders() -> void:
 	s2.orbit_center = Vector3(6.0, 0.0, -22.0)
 	s2.orbit_radius_x = 24.0
 	s2.orbit_radius_z = 18.0
-	s2.altitude = 21.0
+	# Deutlich über Speeder 1 (15,5 m ± 1,1 m), damit sich beide Bahnen nie kreuzen.
+	s2.altitude = 25.5
 	s2.angular_speed = -0.13
 	s2.phase = 2.6
 	root.add_child(s2)
@@ -1142,13 +924,15 @@ func _build_glacier_gate() -> void:
 		HothGeometry.add_cyl(st, entry[0], 0.0, float(entry[1]), float(entry[2]), 5, ice_col, Basis(Vector3.RIGHT, PI))
 	var rock_mat := SurfaceLibrary.create("rock", {
 		"use_vertex_color": true, "vertex_color_srgb": false, "world_space": true,
-		"snow_amount": 0.92, "frost": 0.45, "strata": 0.28, "panel_scale": 0.0, "detail_scale": 0.8,
+		"snow_amount": 0.82, "frost": 0.26, "strata": 0.03, "wear": 0.03, "grime": 0.06,
+		"panel_scale": 0.0, "detail_scale": 1.0, "bump_height": 0.0, "micro_amount": 0.008,
+		"roughness_variation": 0.05, "tint_variation": 0.05, "sparkle": 0.20,
 	})
 	_add_path_mesh(root, "GateRock", HothGeometry.commit(st), rock_mat, true)
 
 	# Schneekappen auf Pfeilern, Sturz und am Fuß.
-	var snow_mat := SurfaceLibrary.colored("snow", Color(0.80, 0.86, 0.94), {
-		"self_light": 0.05, "detail_scale": 1.6, "bump_height": 0.012, "sparkle": 0.3,
+	var snow_mat := SurfaceLibrary.colored("snow_lp", Color(0.80, 0.86, 0.94), {
+		"self_light": 0.05, "detail_scale": 1.0, "bump_height": 0.0, "sparkle": 0.26,
 	})
 	var snow_st := HothGeometry.begin()
 	var snow_caps: Array = [
@@ -1172,48 +956,124 @@ func _build_glacier_gate() -> void:
 	]
 	for entry in snow_caps:
 		var sc: Vector3 = entry[1]
-		HothGeometry.add_sphere(snow_st, entry[0], 1.0, Color.WHITE, 18, 9, Basis.IDENTITY, sc)
+		# Gröbere Facetten (12x6 statt 18x9): klarere Low-Poly-Schneekappen.
+		HothGeometry.add_sphere(snow_st, entry[0], 1.0, Color.WHITE, 12, 6, Basis.IDENTITY, sc)
 	_add_path_mesh(root, "GateSnow", HothGeometry.commit(snow_st), snow_mat, true)
 
-	# Dunkle Passage hinter dem Tor: Wände, Boden und Decke laufen schräg in die
-	# Tiefe und enden an einer fast schwarzen Rückwand.
-	var wall_mat := StandardMaterial3D.new()
-	wall_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	wall_mat.albedo_color = Color(0.24, 0.32, 0.45)
-	wall_mat.disable_fog = true
-	var back_mat := StandardMaterial3D.new()
-	back_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	back_mat.albedo_color = Color(0.12, 0.17, 0.27)
-	back_mat.disable_fog = true
-	var cave_x := GLACIER_GATE_CAVE_X
+	# Geschlossene Eishöhle hinter dem Tor (ersetzt die früheren einseitigen
+	# Quads, durch die man von hinten/oben hindurchsehen konnte):
+	#  - Innenauskleidung aus dicken, allseitig geschlossenen Felsboxen
+	#    (Wände, Decke, Boden, Rückwand) mit eigenem Höhlen-Felsmaterial.
+	#  - Vollständig geschlossene Außenmasse aus großen Felsblöcken (Dach,
+	#    Flanken, rückwärtiger Berg, Gipfel) mit Schneekappen.
+	#  - Leuchtleisten und zwei Punktlichter für räumliche Tiefe; der Spawnpunkt
+	#    des Weges liegt mehrere Meter tief im dunklen Inneren.
 	var front_x := gx + 1.42
 	var inner_half := open_half - 0.06
-	var cave_st := HothGeometry.begin()
-	# Linke und rechte Innenwand (Blick in die Passage).
-	HothGeometry.add_quad(cave_st,
-		Vector3(cave_x, 0.0, z - inner_half), Vector3(front_x, 0.0, z - inner_half),
-		Vector3(front_x, open_top, z - inner_half), Vector3(cave_x, open_top, z - inner_half),
-		Color.WHITE, Vector3(0.0, 0.0, 1.0))
-	HothGeometry.add_quad(cave_st,
-		Vector3(cave_x, 0.0, z + inner_half), Vector3(cave_x, open_top, z + inner_half),
-		Vector3(front_x, open_top, z + inner_half), Vector3(front_x, 0.0, z + inner_half),
-		Color.WHITE, Vector3(0.0, 0.0, -1.0))
-	# Boden und Decke.
-	HothGeometry.add_quad(cave_st,
-		Vector3(cave_x, 0.012, z - inner_half), Vector3(front_x, 0.012, z - inner_half),
-		Vector3(front_x, 0.012, z + inner_half), Vector3(cave_x, 0.012, z + inner_half),
-		Color.WHITE, Vector3(0.0, 1.0, 0.0))
-	HothGeometry.add_quad(cave_st,
-		Vector3(cave_x, open_top - 0.02, z - inner_half), Vector3(front_x, open_top - 0.02, z - inner_half),
-		Vector3(front_x, open_top - 0.02, z + inner_half), Vector3(cave_x, open_top - 0.02, z + inner_half),
-		Color.WHITE, Vector3(0.0, -1.0, 0.0))
-	_add_path_mesh(root, "CaveWalls", HothGeometry.commit(cave_st), wall_mat)
-	var back_st := HothGeometry.begin()
-	HothGeometry.add_quad(back_st,
-		Vector3(cave_x, 0.0, z - inner_half), Vector3(cave_x, open_top, z - inner_half),
-		Vector3(cave_x, open_top, z + inner_half), Vector3(cave_x, 0.0, z + inner_half),
-		Color.WHITE, Vector3(1.0, 0.0, 0.0))
-	_add_path_mesh(root, "CaveBack", HothGeometry.commit(back_st), back_mat)
+	var cave_back_x := gx - 4.95
+	var cave_len := front_x - cave_back_x
+	var cave_mid_x := (front_x + cave_back_x) * 0.5
+	var cave_inner_h := open_top - 0.02
+	# Eigene dunkle Höhlen-Innenwand: kein Schnee, wenig Frost, echte Beleuchtung
+	# durch die beiden Punktlichter und den Lichteinfall vom Eingang.
+	var inner_mat := StandardMaterial3D.new()
+	inner_mat.vertex_color_use_as_albedo = true
+	inner_mat.vertex_color_is_srgb = true
+	inner_mat.roughness = 0.94
+	inner_mat.metallic = 0.0
+	inner_mat.metallic_specular = 0.18
+	inner_mat.disable_receive_shadows = false
+	var inner_st := HothGeometry.begin()
+	var inner_col := Color(0.15, 0.19, 0.27)
+	var inner_wall_col := Color(0.18, 0.22, 0.31)
+	var inner_roof_col := Color(0.10, 0.14, 0.22)
+	for side in [-1.0, 1.0]:
+		HothGeometry.add_box(inner_st, Vector3(cave_mid_x, cave_inner_h * 0.5, z + float(side) * (inner_half + 0.45)), Vector3(cave_len + 0.30, cave_inner_h + 0.60, 0.90), inner_wall_col)
+	HothGeometry.add_box(inner_st, Vector3(cave_mid_x, cave_inner_h + 0.45, z), Vector3(cave_len + 0.30, 0.90, 2.0 * (inner_half + 0.90)), inner_roof_col)
+	HothGeometry.add_box(inner_st, Vector3(cave_mid_x, -0.30, z), Vector3(cave_len + 0.30, 0.60, 2.0 * (inner_half + 0.90)), inner_col)
+	HothGeometry.add_box(inner_st, Vector3(cave_back_x - 0.45, cave_inner_h * 0.5, z), Vector3(0.90, cave_inner_h + 0.90, 2.0 * (inner_half + 0.90)), inner_roof_col)
+	_add_path_mesh(root, "CaveShellInner", HothGeometry.commit(inner_st), inner_mat, true)
+
+	# Außenmasse: geschlossener Bergkörper rund um die Passage.
+	var massif_st := HothGeometry.begin()
+	var mseed := 40
+	var massif_blocks: Array = [
+		# [center, size, color, yaw]
+		[Vector3(-19.4, 7.55, z), Vector3(9.4, 4.30, 10.4), rock_mid, 0.03],
+		[Vector3(-17.9, 6.75, z), Vector3(5.6, 3.40, 8.6), rock_dark, -0.04],
+		[Vector3(-25.4, 4.25, z), Vector3(6.6, 8.50, 14.4), rock_mid, 0.02],
+		[Vector3(-26.0, 8.95, z), Vector3(5.8, 4.30, 11.4), rock_dark, -0.05],
+		[Vector3(-23.2, 7.70, z - 0.6), Vector3(5.2, 3.60, 9.2), rock_light, 0.04],
+		[Vector3(-20.4, 3.20, z - 5.85), Vector3(8.6, 6.40, 3.50), rock_dark, 0.04],
+		[Vector3(-20.4, 3.20, z + 5.85), Vector3(8.6, 6.40, 3.50), rock_dark, -0.04],
+		[Vector3(-19.0, 2.75, z - 4.55), Vector3(6.4, 5.50, 2.45), rock_mid, -0.05],
+		[Vector3(-19.0, 2.75, z + 4.55), Vector3(6.4, 5.50, 2.45), rock_mid, 0.05],
+		[Vector3(-22.8, 2.25, z - 4.95), Vector3(5.6, 4.50, 2.75), rock_light, 0.06],
+		[Vector3(-22.8, 2.25, z + 4.95), Vector3(5.6, 4.50, 2.75), rock_light, -0.06],
+		# Zackige Gipfel, die die Silhouette des Bergrückens auflockern.
+		[Vector3(-21.4, 10.65, z - 2.9), Vector3(4.2, 2.85, 3.8), rock_mid, 0.28],
+		[Vector3(-23.8, 11.25, z + 1.5), Vector3(3.6, 3.45, 3.4), rock_dark, -0.22],
+		[Vector3(-19.0, 9.95, z + 3.0), Vector3(3.4, 2.35, 3.1), rock_light, 0.16],
+		[Vector3(-25.9, 11.10, z - 2.7), Vector3(3.4, 3.05, 2.9), rock_mid, -0.38],
+		[Vector3(-27.1, 9.25, z + 2.3), Vector3(3.1, 4.20, 3.5), rock_dark, 0.24],
+		[Vector3(-17.2, 8.35, z - 3.1), Vector3(2.8, 1.70, 2.6), rock_mid, 0.12],
+	]
+	for raw_block in massif_blocks:
+		var mb: Array = raw_block
+		var mc: Vector3 = mb[0]
+		var ms: Vector3 = mb[1]
+		var mcol: Color = mb[2]
+		var myaw: float = float(mb[3])
+		_add_rock_block(massif_st, mc, ms, mcol, myaw, mseed)
+		mseed += 1
+	_add_path_mesh(root, "CaveMountain", HothGeometry.commit(massif_st), rock_mat, true)
+
+	# Schneekappen auf dem Bergkörper.
+	var massif_snow: Array = [
+		[Vector3(-26.0, 11.12, z), Vector3(2.85, 0.62, 5.10)],
+		[Vector3(-23.2, 9.52, z - 0.6), Vector3(2.05, 0.55, 3.60)],
+		[Vector3(-19.4, 9.72, z), Vector3(3.40, 0.58, 4.60)],
+		[Vector3(-20.4, 6.42, z - 5.85), Vector3(2.95, 0.55, 1.35)],
+		[Vector3(-20.4, 6.42, z + 5.85), Vector3(2.95, 0.55, 1.35)],
+		[Vector3(-19.0, 5.52, z - 4.55), Vector3(2.15, 0.46, 0.95)],
+		[Vector3(-19.0, 5.52, z + 4.55), Vector3(2.15, 0.46, 0.95)],
+		[Vector3(-22.8, 4.52, z - 4.95), Vector3(1.95, 0.44, 1.05)],
+		[Vector3(-22.8, 4.52, z + 4.95), Vector3(1.95, 0.44, 1.05)],
+		[Vector3(-25.8, 7.35, z - 0.4), Vector3(1.80, 0.44, 2.80)],
+		[Vector3(-21.4, 12.05, z - 2.9), Vector3(1.25, 0.34, 1.20)],
+		[Vector3(-23.8, 12.92, z + 1.5), Vector3(1.05, 0.32, 1.00)],
+		[Vector3(-19.0, 11.10, z + 3.0), Vector3(1.05, 0.28, 0.95)],
+		[Vector3(-25.9, 12.58, z - 2.7), Vector3(1.00, 0.30, 0.88)],
+		[Vector3(-27.1, 11.32, z + 2.3), Vector3(0.95, 0.32, 1.02)],
+		[Vector3(-17.2, 9.16, z - 3.1), Vector3(0.85, 0.24, 0.80)],
+	]
+	for entry in massif_snow:
+		HothGeometry.add_sphere(snow_st, entry[0], 1.0, Color.WHITE, 10, 5, Basis.IDENTITY, entry[1])
+
+	# Innenbeleuchtung: Leuchtleisten an den Wänden und zwei Punktlichter.
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow_mat.albedo_color = Color(0.42, 0.78, 1.0)
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color(0.42, 0.78, 1.0)
+	glow_mat.emission_energy_multiplier = 2.2
+	glow_mat.disable_fog = true
+	var glow_st := HothGeometry.begin()
+	for side in [-1.0, 1.0]:
+		for k in 3:
+			var lx := -18.2 - float(k) * 1.75
+			HothGeometry.add_box(glow_st, Vector3(lx, open_top - 0.72, z + float(side) * (inner_half - 0.015)), Vector3(0.36, 0.07, 0.045), Color.WHITE)
+	_add_path_mesh(root, "CaveLightStrips", HothGeometry.commit(glow_st), glow_mat)
+	for light_idx in 2:
+		var light := OmniLight3D.new()
+		light.name = "CaveLight%d" % light_idx
+		light.position = Vector3(-19.3 - 2.2 * float(light_idx), 3.55, z)
+		light.light_color = Color(0.52, 0.74, 1.0)
+		light.light_energy = 1.45 if light_idx == 0 else 0.85
+		light.omni_range = 8.5 if light_idx == 0 else 6.0
+		light.omni_attenuation = 1.25
+		light.shadow_enabled = false
+		root.add_child(light)
 
 
 # --- Hangartor am Pfadende ------------------------------------------------------
@@ -1240,8 +1100,8 @@ func _build_hangar_gate() -> void:
 	var paint_mat := SurfaceLibrary.colored("concrete", Color(0.95, 0.68, 0.22), {
 		"panel_seed": 4.0, "snow_amount": 0.15, "frost": 0.18, "grime": 0.25, "roughness_base": 0.55,
 	})
-	var snow_mat := SurfaceLibrary.colored("snow", Color(0.80, 0.86, 0.94), {
-		"self_light": 0.05, "detail_scale": 1.6, "bump_height": 0.012, "sparkle": 0.3,
+	var snow_mat := SurfaceLibrary.colored("snow_lp", Color(0.80, 0.86, 0.94), {
+		"self_light": 0.05, "detail_scale": 1.0, "bump_height": 0.0, "sparkle": 0.26,
 	})
 	var cyan := StandardMaterial3D.new()
 	cyan.albedo_color = Color(0.35, 0.78, 1.0)

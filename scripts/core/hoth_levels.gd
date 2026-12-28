@@ -147,11 +147,11 @@ static func _level_echo_base() -> Dictionary:
 			"Einziger Weg durch das Vorfeld · klare S-Kurven",
 			Color(1.0, 0.69, 0.34), 1.0,
 			[
-				Vector2(-17.2, -8.2), Vector2(-13.2, -8.2), Vector2(-13.2, -3.6),
-				Vector2(-8.6, -3.6), Vector2(-8.6, -8.4), Vector2(-2.6, -8.4),
-				Vector2(-2.6, -3.4), Vector2(2.4, -3.4), Vector2(2.4, 2.4),
-				Vector2(6.0, 2.4), Vector2(6.0, 6.0), Vector2(9.6, 6.0),
-				Vector2(9.6, 3.5), Vector2(13.2, 3.5),
+				Vector2(-17.2, -8.2), Vector2(-12.4, -8.2), Vector2(-9.4, -5.4),
+				Vector2(-5.0, -4.4), Vector2(-2.4, -7.2), Vector2(1.4, -7.2),
+				Vector2(4.0, -4.2), Vector2(4.4, -0.2), Vector2(2.2, 2.8),
+				Vector2(3.0, 6.4), Vector2(6.4, 7.0), Vector2(9.2, 4.6),
+				Vector2(10.4, 2.2), Vector2(13.2, 3.5),
 			],
 			["stormtrooper", "shield_bearer", "technician", "atSt", "atAt"],
 			"echo_ice", "glacier_gate", "hangar_gate"
@@ -261,7 +261,7 @@ static func _level_echo_base() -> Dictionary:
 			],
 			"overrides": {},
 			"zones": [
-				{"route": "main", "center": Vector2(-0.1, -3.4), "name": "Vorfeld · Mittelkurve"},
+				{"route": "main", "center": Vector2(-0.5, -7.2), "name": "Vorfeld · Mittelkurve"},
 				{"route": "main", "center": Vector2(7.6, 6.0), "name": "Vorfeld · Südschleife"},
 			],
 		},
@@ -289,11 +289,10 @@ static func _level_whiteout_canyon() -> Dictionary:
 			"Langer Weg durch die enge Schlucht · schwere Gegner",
 			Color(1.0, 0.69, 0.34), 1.0,
 			[
-				Vector2(-17.2, 7.8), Vector2(-13.4, 7.8), Vector2(-13.4, 4.2),
-				Vector2(-9.2, 4.2), Vector2(-9.2, 7.4), Vector2(-4.2, 7.4),
-				Vector2(-4.2, 1.4), Vector2(0.6, 1.4), Vector2(0.6, 5.4),
-				Vector2(5.6, 5.4), Vector2(5.6, 2.2), Vector2(8.8, 2.2),
-				Vector2(8.8, 3.5), Vector2(13.0, 3.5),
+				Vector2(-17.2, 7.8), Vector2(-12.6, 7.8), Vector2(-10.0, 5.0),
+				Vector2(-6.0, 3.6), Vector2(-2.8, 5.0), Vector2(0.2, 7.4),
+				Vector2(1.8, 8.8), Vector2(4.0, 6.4), Vector2(4.2, 2.4),
+				Vector2(6.6, 2.0), Vector2(8.8, 3.4), Vector2(13.0, 3.5),
 			],
 			["stormtrooper", "shield_bearer", "technician", "atSt", "atAt"],
 			"canyon_pack", "canyon_tunnel", "canyon_bunker"
@@ -303,10 +302,10 @@ static func _level_whiteout_canyon() -> Dictionary:
 			"Kürzerer Nebenweg über das Eisplateau · schnelle Späher",
 			Color(0.42, 0.80, 1.0), 1.0,
 			[
-				Vector2(-16.8, -9.0), Vector2(-11.6, -9.0), Vector2(-11.6, -5.4),
-				Vector2(-6.0, -5.4), Vector2(-6.0, -9.2), Vector2(-0.4, -9.2),
-				Vector2(-0.4, -5.0), Vector2(4.0, -5.0), Vector2(4.0, -1.6),
-				Vector2(8.2, -1.6), Vector2(10.6, -0.2), Vector2(13.5, 0.4),
+				Vector2(-16.8, -9.0), Vector2(-12.0, -9.0), Vector2(-9.0, -6.8),
+				Vector2(-5.2, -6.0), Vector2(-1.6, -7.4), Vector2(2.2, -7.4),
+				Vector2(5.2, -5.2), Vector2(8.6, -4.4), Vector2(10.4, -1.0),
+				Vector2(11.0, 0.4), Vector2(13.5, 0.4),
 			],
 			["scout", "shield_bearer", "stormtrooper"],
 			"plateau_ice", "ice_crevice", "north_service_hatch"
@@ -454,11 +453,10 @@ static func _level_frozen_lake() -> Dictionary:
 			"Langer Weg über das Nordeis · viele gute Stellungen",
 			Color(0.42, 0.80, 1.0), 1.0,
 			[
-				Vector2(-17.2, -7.8), Vector2(-13.0, -7.8), Vector2(-13.0, -4.4),
-				Vector2(-8.2, -4.4), Vector2(-8.2, -9.0), Vector2(-2.4, -9.0),
-				Vector2(-2.4, -4.8), Vector2(2.6, -4.8), Vector2(2.6, -9.4),
-				Vector2(7.8, -9.4), Vector2(7.8, -4.0), Vector2(10.0, -2.6),
-				Vector2(10.0, 1.2), Vector2(11.6, 3.5), Vector2(13.0, 3.5),
+				Vector2(-17.2, -7.8), Vector2(-12.2, -7.8), Vector2(-9.0, -5.2),
+				Vector2(-4.8, -5.0), Vector2(-1.6, -7.2), Vector2(2.8, -7.2),
+				Vector2(5.6, -4.6), Vector2(8.6, -3.8), Vector2(10.4, -1.0),
+				Vector2(10.8, 2.0), Vector2(13.0, 3.5),
 			],
 			["scout", "shield_bearer", "atSt", "atAt"],
 			"lake_ice", "ice_arch", "lake_base_gate"
@@ -468,10 +466,10 @@ static func _level_frozen_lake() -> Dictionary:
 			"Kurzer, direkter Uferweg mit engen Kurven · wenig Baufläche",
 			Color(0.74, 0.58, 1.0), 1.0,
 			[
-				Vector2(-17.2, 8.6), Vector2(-13.2, 8.6), Vector2(-13.2, 5.6),
-				Vector2(-8.4, 5.6), Vector2(-8.4, 9.0), Vector2(-2.6, 9.0),
-				Vector2(-2.6, 5.8), Vector2(3.0, 5.8), Vector2(3.0, 9.2),
-				Vector2(8.2, 9.2), Vector2(8.2, 6.6), Vector2(13.5, 6.6),
+				Vector2(-17.2, 8.6), Vector2(-12.4, 8.6), Vector2(-9.8, 6.2),
+				Vector2(-5.6, 6.0), Vector2(-2.6, 8.2), Vector2(2.2, 8.2),
+				Vector2(5.2, 6.4), Vector2(8.6, 6.4), Vector2(11.0, 6.4),
+				Vector2(13.5, 6.6),
 			],
 			["stormtrooper", "scout", "technician"],
 			"shore_snow", "lake_station_gate", "south_outpost_gate"
@@ -625,10 +623,10 @@ static func _level_abandoned_iceworks() -> Dictionary:
 			"Zentraler Weg durch das Werksgelände · schwere Einheiten",
 			Color(1.0, 0.69, 0.34), 1.0,
 			[
-				Vector2(-17.2, -1.2), Vector2(-12.8, -1.2), Vector2(-12.8, 3.6),
-				Vector2(-8.2, 3.6), Vector2(-8.2, 0.2), Vector2(-3.0, 0.2),
-				Vector2(-3.0, -3.4), Vector2(1.4, -3.4), Vector2(1.4, 1.4),
-				Vector2(5.6, 1.4), Vector2(5.6, 3.0), Vector2(13.0, 3.0),
+				Vector2(-17.2, -1.2), Vector2(-12.6, -1.2), Vector2(-9.8, 1.2),
+				Vector2(-5.8, 1.8), Vector2(-2.8, -0.2), Vector2(0.6, -0.2),
+				Vector2(2.8, 1.6), Vector2(6.2, 2.2), Vector2(8.8, 2.8),
+				Vector2(13.0, 3.0),
 			],
 			["stormtrooper", "shield_bearer", "technician", "atSt", "atAt"],
 			"industrial_steel", "factory_gate", "factory_main_gate"
@@ -638,10 +636,10 @@ static func _level_abandoned_iceworks() -> Dictionary:
 			"Schmaler Anlagenzugang im Norden · Späher und Techniker",
 			Color(0.42, 0.80, 1.0), 1.0,
 			[
-				Vector2(-16.8, -9.4), Vector2(-11.6, -9.4), Vector2(-11.6, -6.0),
-				Vector2(-6.0, -6.0), Vector2(-6.0, -9.2), Vector2(-0.4, -9.2),
-				Vector2(-0.4, -6.2), Vector2(4.2, -6.2), Vector2(4.2, -2.4),
-				Vector2(8.2, -2.4), Vector2(8.2, 0.0), Vector2(13.5, 0.0),
+				Vector2(-16.8, -9.4), Vector2(-12.2, -9.4), Vector2(-9.6, -7.0),
+				Vector2(-5.8, -6.6), Vector2(-3.0, -8.4), Vector2(0.2, -8.4),
+				Vector2(2.8, -6.4), Vector2(6.6, -5.8), Vector2(9.4, -4.0),
+				Vector2(10.6, -1.0), Vector2(13.5, 0.0),
 			],
 			["scout", "technician", "stormtrooper"],
 			"service_grate", "service_tunnel", "loading_dock"
@@ -651,12 +649,10 @@ static func _level_abandoned_iceworks() -> Dictionary:
 			"Außenbogen zwischen Containern und Rohrbrücken · Schildträger",
 			Color(0.74, 0.58, 1.0), 1.0,
 			[
-				Vector2(-17.2, 9.6), Vector2(-13.0, 9.6), Vector2(-13.0, 6.6),
-				Vector2(-8.6, 6.6), Vector2(-8.6, 9.8), Vector2(-3.0, 9.8),
-				Vector2(-3.0, 6.6), Vector2(2.6, 6.6), Vector2(2.6, 9.8),
-				Vector2(8.2, 9.8), Vector2(8.2, 6.6), Vector2(10.0, 6.6),
-				Vector2(10.0, 8.8), Vector2(12.2, 8.8), Vector2(12.2, 6.4),
-				Vector2(13.5, 6.2),
+				Vector2(-17.2, 9.6), Vector2(-12.6, 9.6), Vector2(-9.8, 7.4),
+				Vector2(-5.8, 7.0), Vector2(-3.2, 8.8), Vector2(0.4, 8.8),
+				Vector2(3.0, 7.0), Vector2(6.8, 7.0), Vector2(9.4, 8.2),
+				Vector2(11.6, 7.8), Vector2(13.5, 6.2),
 			],
 			["shield_bearer", "stormtrooper", "atSt"],
 			"container_rust", "container_gate", "cargo_shutter"
@@ -813,11 +809,10 @@ static func _level_shattered_ridge() -> Dictionary:
 			"Mittlerer Weg über den Hauptkamm · gemischte Kolonnen",
 			Color(1.0, 0.69, 0.34), 1.0,
 			[
-				Vector2(-17.2, 1.0), Vector2(-12.8, 1.0), Vector2(-12.8, -2.2),
-				Vector2(-8.0, -2.2), Vector2(-8.0, 3.4), Vector2(-3.0, 3.4),
-				Vector2(-3.0, -1.0), Vector2(2.2, -1.0), Vector2(2.2, 3.8),
-				Vector2(6.0, 3.8), Vector2(9.2, 3.7), Vector2(11.0, 3.5),
-				Vector2(13.0, 3.5),
+				Vector2(-17.2, 1.0), Vector2(-12.4, 1.0), Vector2(-9.8, -1.0),
+				Vector2(-5.6, -1.0), Vector2(-2.8, 1.8), Vector2(0.6, 2.0),
+				Vector2(3.2, -0.2), Vector2(6.8, -0.6), Vector2(9.0, 1.4),
+				Vector2(11.0, 3.4), Vector2(13.0, 3.5),
 			],
 			["stormtrooper", "shield_bearer", "technician", "atSt", "atAt"],
 			"ridge_snow", "ridge_pass_arch", "ridge_base_gate"
@@ -827,11 +822,10 @@ static func _level_shattered_ridge() -> Dictionary:
 			"Langer, verwinkelter Höhenweg · schnelle Späher",
 			Color(0.42, 0.80, 1.0), 1.0,
 			[
-				Vector2(-16.8, -8.8), Vector2(-12.4, -8.8), Vector2(-12.4, -5.6),
-				Vector2(-7.6, -5.6), Vector2(-7.6, -9.2), Vector2(-2.0, -9.2),
-				Vector2(-2.0, -5.8), Vector2(3.4, -5.8), Vector2(3.4, -9.6),
-				Vector2(8.4, -9.6), Vector2(8.4, -5.4), Vector2(11.4, -5.4),
-				Vector2(11.4, -1.2), Vector2(11.4, 0.4), Vector2(13.5, 0.4),
+				Vector2(-16.8, -8.8), Vector2(-12.0, -8.8), Vector2(-9.4, -6.6),
+				Vector2(-5.4, -6.4), Vector2(-2.6, -8.4), Vector2(0.8, -8.4),
+				Vector2(3.6, -6.2), Vector2(7.2, -5.8), Vector2(9.8, -4.0),
+				Vector2(11.0, -1.6), Vector2(11.6, 0.4), Vector2(13.5, 0.4),
 			],
 			["scout", "shield_bearer", "technician"],
 			"ridge_ice", "ice_cave", "ridge_north_door"
@@ -841,10 +835,10 @@ static func _level_shattered_ridge() -> Dictionary:
 			"Kurzer, enger Gratzugang · wenig Stellfläche, hoher Druck",
 			Color(0.74, 0.58, 1.0), 1.0,
 			[
-				Vector2(-17.2, 9.2), Vector2(-13.2, 9.2), Vector2(-13.2, 6.6),
-				Vector2(-8.0, 6.6), Vector2(-8.0, 9.4), Vector2(-2.2, 9.4),
-				Vector2(-2.2, 6.6), Vector2(3.2, 6.6), Vector2(3.2, 8.8),
-				Vector2(8.0, 8.8), Vector2(8.0, 6.6), Vector2(13.5, 6.6),
+				Vector2(-17.2, 9.2), Vector2(-12.6, 9.2), Vector2(-10.0, 7.2),
+				Vector2(-5.8, 7.0), Vector2(-3.2, 8.8), Vector2(0.4, 8.8),
+				Vector2(3.2, 6.8), Vector2(7.2, 6.8), Vector2(9.6, 7.6),
+				Vector2(11.8, 6.9), Vector2(13.5, 6.6),
 			],
 			["stormtrooper", "scout", "atSt"],
 			"ledge_rock", "rock_tunnel", "ridge_south_sally"
@@ -964,7 +958,7 @@ static func _level_shattered_ridge() -> Dictionary:
 				"enemy_reinforcement": {"desc": "Zusätzliche Gruppe über den Nordgrat"},
 			},
 			"zones": [
-				{"route": "main", "center": Vector2(-8.0, 3.4), "name": "Hauptpass · Windecke"},
+				{"route": "main", "center": Vector2(-7.7, -1.0), "name": "Hauptpass · Windecke"},
 				{"route": "south", "center": Vector2(-4.0, 6.6), "name": "Südgrat · Eisplatte"},
 				{"route": "north", "center": Vector2(3.4, -5.8), "name": "Nordgrat · Gratkehre"},
 			],
@@ -1001,10 +995,10 @@ static func _level_glacier_fortress() -> Dictionary:
 			"Zentraler Korridor durch die Vorwerke · schwere Kolonnen",
 			Color(1.0, 0.69, 0.34), 1.0,
 			[
-				Vector2(-17.2, -0.8), Vector2(-13.4, -0.8), Vector2(-11.2, 2.8),
-				Vector2(-6.8, 3.2), Vector2(-5.2, -0.8), Vector2(-0.8, -2.2),
-				Vector2(0.6, 1.6), Vector2(4.8, 2.8), Vector2(6.4, 0.8),
-				Vector2(8.8, 1.4), Vector2(9.6, 3.4), Vector2(13.0, 3.5),
+				Vector2(-17.2, -0.8), Vector2(-12.4, -0.8), Vector2(-9.6, 1.0),
+				Vector2(-5.8, 1.4), Vector2(-3.0, -0.6), Vector2(0.4, -0.8),
+				Vector2(2.8, 0.8), Vector2(6.2, 1.6), Vector2(8.8, 1.4),
+				Vector2(10.8, 2.8), Vector2(13.0, 3.5),
 			],
 			["stormtrooper", "shield_bearer", "technician", "atSt", "atAt"],
 			"fortress_ice", "fortress_gate", "fortress_blast_gate"
@@ -1014,11 +1008,10 @@ static func _level_glacier_fortress() -> Dictionary:
 			"Langer Weg entlang der Gletscherwand · Späher und Schildträger",
 			Color(0.42, 0.80, 1.0), 1.0,
 			[
-				Vector2(-16.8, -9.4), Vector2(-13.2, -9.4), Vector2(-13.2, -6.0),
-				Vector2(-8.8, -6.0), Vector2(-8.8, -9.6), Vector2(-3.4, -9.6),
-				Vector2(-3.4, -6.2), Vector2(1.8, -6.2), Vector2(1.8, -9.6),
-				Vector2(6.8, -9.6), Vector2(6.8, -5.8), Vector2(10.8, -5.8),
-				Vector2(10.8, -2.4), Vector2(11.8, -0.6), Vector2(13.5, 0.4),
+				Vector2(-16.8, -9.4), Vector2(-12.2, -9.4), Vector2(-9.6, -7.0),
+				Vector2(-5.8, -9.0), Vector2(-3.0, -8.6), Vector2(0.6, -8.6),
+				Vector2(3.4, -6.6), Vector2(7.2, -6.0), Vector2(10.0, -4.2),
+				Vector2(11.0, -2.0), Vector2(11.8, -0.6), Vector2(13.5, 0.4),
 			],
 			["scout", "shield_bearer", "technician"],
 			"glacier_ice", "glacier_cave", "glacier_sally"
@@ -1028,10 +1021,10 @@ static func _level_glacier_fortress() -> Dictionary:
 			"Gewundener Zugang durch das tiefe Schneebecken · gemischte Gruppen",
 			Color(0.74, 0.58, 1.0), 1.0,
 			[
-				Vector2(-17.2, 9.4), Vector2(-13.2, 9.4), Vector2(-13.2, 6.6),
-				Vector2(-8.8, 6.6), Vector2(-8.8, 9.6), Vector2(-3.4, 9.6),
-				Vector2(-3.4, 6.4), Vector2(1.8, 6.4), Vector2(1.8, 9.6),
-				Vector2(7.0, 9.6), Vector2(7.0, 6.6), Vector2(13.5, 6.6),
+				Vector2(-17.2, 9.4), Vector2(-12.6, 9.4), Vector2(-9.8, 7.4),
+				Vector2(-5.8, 7.0), Vector2(-3.2, 8.8), Vector2(0.4, 8.8),
+				Vector2(3.2, 6.8), Vector2(9.4, 7.6), Vector2(11.6, 7.0),
+				Vector2(13.5, 6.6),
 			],
 			["stormtrooper", "shield_bearer", "technician", "atSt"],
 			"snow_basin", "snow_trench", "basin_sally"
@@ -1158,7 +1151,7 @@ static func _level_glacier_fortress() -> Dictionary:
 			"zones": [
 				{"route": "main", "center": Vector2(-6.0, 1.2), "name": "Hauptkorridor · Eisdecke"},
 				{"route": "north", "center": Vector2(1.8, -6.2), "name": "Gletscherpass · Pressung"},
-				{"route": "south", "center": Vector2(-0.8, 6.4), "name": "Südlicher Zugang · Schneebecken"},
+				{"route": "south", "center": Vector2(-0.8, 8.8), "name": "Südlicher Zugang · Schneebecken"},
 			],
 		},
 		"objectives": _objective_profile(14, {

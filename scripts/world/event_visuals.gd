@@ -163,13 +163,7 @@ func _ensure_supply_nodes() -> void:
 	# Sammelstrahl (additiv, vom Shuttle zum Landefeld).
 	_supply_beam = MeshInstance3D.new()
 	_supply_beam.name = "SupplyBeam"
-	var beam_mesh := CylinderMesh.new()
-	beam_mesh.top_radius = 0.42
-	beam_mesh.bottom_radius = 0.62
-	beam_mesh.height = SUPPLY_HOVER_HEIGHT - 0.35
-	beam_mesh.radial_segments = 14
-	beam_mesh.rings = 2
-	_supply_beam.mesh = beam_mesh
+	_supply_beam.mesh = HothGeometry.build_cyl_mesh(0.42, 0.62, SUPPLY_HOVER_HEIGHT - 0.35, 10)
 	var beam_mat := StandardMaterial3D.new()
 	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -183,30 +177,41 @@ func _ensure_supply_nodes() -> void:
 	_supply_beam.visible = false
 	add_child(_supply_beam)
 
-	# Low-Poly-Versorgungsshuttle (Rumpf, Cockpit, Flügel, Triebwerke, Landestützen).
+	# Low-Poly-Versorgungsshuttle: verjüngter Facettenrumpf, Glasanzel, Keilflügel,
+	# facettierte Spitzen-Pods, Sechskant-Gondeln, Keil-Heckflosse und Landestützen.
 	var ship := Node3D.new()
 	ship.name = "SupplyShuttle"
 	var hull_st := HothGeometry.begin()
 	var hull_col := Color(0.62, 0.70, 0.78)
+	var hull_top := Color(0.74, 0.80, 0.86)
 	var hull_dark := Color(0.30, 0.37, 0.46)
 	var accent_col := Color(1.0, 0.64, 0.26)
-	# Rumpf (längs X): zwei abgeschrägte Kästen.
-	HothGeometry.add_box(hull_st, Vector3(0.0, 0.0, 0.0), Vector3(2.5, 0.72, 1.25), hull_col)
-	HothGeometry.add_box(hull_st, Vector3(1.42, -0.02, 0.0), Vector3(0.9, 0.50, 0.92), hull_dark)
-	# Cockpitkanzel vorn.
-	HothGeometry.add_box(hull_st, Vector3(0.82, 0.40, 0.0), Vector3(0.90, 0.36, 0.78), Color(0.36, 0.62, 0.82))
-	# Flügel links/rechts (leicht gepfeilt).
+	var glass_col := Color(0.36, 0.62, 0.82)
+	# Rumpf (längs X): von der Nase bis zum Heck verjüngte Facettenschalen.
+	_shuttle_loft_x(hull_st, 2.00, 0.16, 0.02, -0.08, 1.55, 0.46, 0.30, -0.24, hull_top, hull_col, hull_dark, true, false)
+	_shuttle_loft_x(hull_st, 1.55, 0.46, 0.30, -0.24, 0.85, 0.58, 0.40, -0.34, hull_top, hull_col, hull_dark)
+	_shuttle_loft_x(hull_st, 0.85, 0.58, 0.40, -0.34, -0.30, 0.66, 0.38, -0.36, hull_top, hull_col, hull_dark)
+	_shuttle_loft_x(hull_st, -0.30, 0.66, 0.38, -0.36, -1.05, 0.54, 0.32, -0.30, hull_col, hull_col, hull_dark)
+	_shuttle_loft_x(hull_st, -1.05, 0.54, 0.32, -0.30, -1.55, 0.34, 0.22, -0.18, hull_dark, hull_dark, hull_dark, false, true)
+	# Cockpitkanzel vorn: facettiertes Glas, in die Rumpfoberseite eingelassen.
+	_shuttle_loft_x(hull_st, 1.50, 0.20, 0.36, 0.20, 1.18, 0.34, 0.55, 0.24, glass_col, glass_col, glass_col, true, false)
+	_shuttle_loft_x(hull_st, 1.18, 0.34, 0.55, 0.24, 0.72, 0.40, 0.58, 0.28, glass_col, glass_col, glass_col)
+	_shuttle_loft_x(hull_st, 0.72, 0.40, 0.58, 0.28, 0.52, 0.30, 0.42, 0.30, glass_col, glass_col, glass_col, false, true)
 	for side in [-1.0, 1.0]:
-		var wing_basis := Basis(Vector3.UP, float(side) * 0.22)
-		HothGeometry.add_box_basis(hull_st, Vector3(-0.35, 0.10, float(side) * 1.28), Vector3(1.55, 0.12, 1.55), hull_col, wing_basis)
-		HothGeometry.add_box_basis(hull_st, Vector3(-0.95, 0.22, float(side) * 1.85), Vector3(0.40, 0.30, 0.55), accent_col, wing_basis)
-		# Landestützen.
-		HothGeometry.add_cyl(hull_st, Vector3(0.45, -0.52, float(side) * 0.62), 0.07, 0.07, 0.42, 6, hull_dark)
-		HothGeometry.add_box(hull_st, Vector3(0.45, -0.74, float(side) * 0.62), Vector3(0.36, 0.08, 0.22), hull_dark)
-		# Triebwerksgondeln hinten.
-		HothGeometry.add_cyl(hull_st, Vector3(-1.42, 0.02, float(side) * 0.78), 0.26, 0.30, 0.85, 8, hull_dark, Basis(Vector3.BACK, PI * 0.5))
-	# Heckflosse.
-	HothGeometry.add_box(hull_st, Vector3(-1.15, 0.58, 0.0), Vector3(0.55, 0.62, 0.14), hull_col)
+		var s: float = float(side)
+		# Gepfeilte Keilflügel mit leichter V-Stellung.
+		_shuttle_wing(hull_st, s, hull_top, hull_col, hull_dark)
+		# Flügelspitzen-Pod (orange, facettiert, vorn und hinten verjüngt).
+		_shuttle_loft_x(hull_st, -1.05, 0.07, 0.31, 0.23, -0.85, 0.17, 0.46, 0.12, accent_col, accent_col, hull_dark, true, false, s * 2.02)
+		_shuttle_loft_x(hull_st, -0.85, 0.17, 0.46, 0.12, -0.25, 0.17, 0.46, 0.12, accent_col, accent_col, hull_dark, false, false, s * 2.02)
+		_shuttle_loft_x(hull_st, -0.25, 0.17, 0.46, 0.12, -0.05, 0.06, 0.34, 0.22, accent_col, accent_col, hull_dark, false, true, s * 2.02)
+		# Landestützen mit facettiertem Fuß.
+		HothGeometry.add_cyl(hull_st, Vector3(0.45, -0.52, s * 0.62), 0.07, 0.08, 0.42, 6, hull_dark)
+		HothGeometry.add_cyl(hull_st, Vector3(0.45, -0.745, s * 0.62), 0.24, 0.25, 0.09, 6, hull_dark, Basis.from_scale(Vector3(0.80, 1.0, 0.52)))
+		# Triebwerksgondeln hinten (Sechskant-Facetten).
+		HothGeometry.add_cyl(hull_st, Vector3(-1.42, 0.02, s * 0.78), 0.26, 0.30, 0.85, 6, hull_dark, Basis(Vector3.BACK, PI * 0.5))
+	# Heckflosse als Keil.
+	_shuttle_tail_fin(hull_st, hull_col, hull_dark)
 	var hull_mi := MeshInstance3D.new()
 	hull_mi.name = "Hull"
 	hull_mi.mesh = HothGeometry.commit(hull_st)
@@ -256,13 +261,7 @@ func play_ice(zone: Dictionary, radius: float) -> void:
 	# Leuchtende Eisdecke (flache Scheibe über der Fahrbahn, leicht transparent).
 	var disc := MeshInstance3D.new()
 	disc.name = "IceField"
-	var disc_mesh := CylinderMesh.new()
-	disc_mesh.top_radius = _ice_radius
-	disc_mesh.bottom_radius = _ice_radius
-	disc_mesh.height = 0.02
-	disc_mesh.radial_segments = 36
-	disc_mesh.rings = 1
-	disc.mesh = disc_mesh
+	disc.mesh = HothGeometry.build_cyl_mesh(_ice_radius, _ice_radius, 0.02, 12)
 	_ice_disc_mat = StandardMaterial3D.new()
 	_ice_disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ice_disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -347,3 +346,55 @@ func _update_ice(delta: float) -> void:
 		_ice_disc_mat.albedo_color = Color(0.42, 0.80, 1.0, 0.24 + 0.10 * sin(_ice_time * 3.4))
 	if _ice_ring_mat != null:
 		_ice_ring_mat.albedo_color = Color(0.55, 0.90, 1.0, 0.70 + 0.25 * sin(_ice_time * 4.2))
+
+
+# --- Low-Poly-Bausteine des Versorgungsshuttles --------------------------------------
+
+## Rumpfabschnitt entlang X zwischen zwei rechteckigen Querschnitten (Breite entlang Z,
+## Höhe entlang Y) mit flachen Facetten. cz verschiebt den Abschnitt seitlich.
+static func _shuttle_loft_x(st: SurfaceTool, x0: float, hw0: float, top0: float, bot0: float, x1: float, hw1: float, top1: float, bot1: float, col_top: Color, col_side: Color, col_bot: Color, cap_front: bool = false, cap_back: bool = false, cz: float = 0.0) -> void:
+	HothGeometry.add_quad(st, Vector3(x0, top0, cz - hw0), Vector3(x0, top0, cz + hw0), Vector3(x1, top1, cz + hw1), Vector3(x1, top1, cz - hw1), col_top, Vector3(0.0, 1.0, 0.0))
+	HothGeometry.add_quad(st, Vector3(x0, bot0, cz - hw0), Vector3(x1, bot1, cz - hw1), Vector3(x1, bot1, cz + hw1), Vector3(x0, bot0, cz + hw0), col_bot, Vector3(0.0, -1.0, 0.0))
+	HothGeometry.add_quad(st, Vector3(x0, bot0, cz - hw0), Vector3(x0, top0, cz - hw0), Vector3(x1, top1, cz - hw1), Vector3(x1, bot1, cz - hw1), col_side, Vector3(0.0, 0.0, -1.0))
+	HothGeometry.add_quad(st, Vector3(x0, bot0, cz + hw0), Vector3(x1, bot1, cz + hw1), Vector3(x1, top1, cz + hw1), Vector3(x0, top0, cz + hw0), col_side, Vector3(0.0, 0.0, 1.0))
+	# Deckel zeigen immer nach außen – unabhängig davon, ob der Abschnitt vorwärts oder
+	# rückwärts läuft (Rumpf Nase->Heck, Pods Heck->Spitze).
+	if cap_front:
+		HothGeometry.add_quad(st, Vector3(x0, bot0, cz - hw0), Vector3(x0, bot0, cz + hw0), Vector3(x0, top0, cz + hw0), Vector3(x0, top0, cz - hw0), col_side, Vector3(-1.0 if x0 < x1 else 1.0, 0.0, 0.0))
+	if cap_back:
+		HothGeometry.add_quad(st, Vector3(x1, bot1, cz - hw1), Vector3(x1, top1, cz - hw1), Vector3(x1, top1, cz + hw1), Vector3(x1, bot1, cz + hw1), col_side, Vector3(1.0 if x1 > x0 else -1.0, 0.0, 0.0))
+
+
+## Gepfeilter Keilflügel: breite Wurzel am Rumpf, verjüngte Spitze, leichte V-Stellung.
+static func _shuttle_wing(st: SurfaceTool, s: float, col_top: Color, col_side: Color, col_bot: Color) -> void:
+	var r_le_t := Vector3(0.55, 0.12, s * 0.48)
+	var r_te_t := Vector3(-0.85, 0.12, s * 0.48)
+	var t_le_t := Vector3(-0.05, 0.265, s * 2.20)
+	var t_te_t := Vector3(-0.70, 0.265, s * 2.20)
+	var r_le_b := Vector3(0.55, -0.02, s * 0.48)
+	var r_te_b := Vector3(-0.85, -0.02, s * 0.48)
+	var t_le_b := Vector3(-0.05, 0.175, s * 2.20)
+	var t_te_b := Vector3(-0.70, 0.175, s * 2.20)
+	HothGeometry.add_quad(st, r_le_t, r_te_t, t_te_t, t_le_t, col_top, Vector3(0.0, 1.0, 0.0))
+	HothGeometry.add_quad(st, r_le_b, r_te_b, t_te_b, t_le_b, col_bot, Vector3(0.0, -1.0, 0.0))
+	HothGeometry.add_quad(st, r_le_b, r_le_t, t_le_t, t_le_b, col_side, Vector3(1.0, 0.0, 0.0))
+	HothGeometry.add_quad(st, r_te_b, r_te_t, t_te_t, t_te_b, col_side, Vector3(-1.0, 0.0, 0.0))
+	HothGeometry.add_quad(st, r_le_b, r_le_t, r_te_t, r_te_b, col_side, Vector3(0.0, 0.0, -s))
+	HothGeometry.add_quad(st, t_le_b, t_te_b, t_te_t, t_le_t, col_side, Vector3(0.0, 0.0, s))
+
+
+## Keilförmige Heckflosse (breite Wurzel im Rumpf, dünne schräge Spitze).
+static func _shuttle_tail_fin(st: SurfaceTool, col: Color, col_dark: Color) -> void:
+	var fr_b_l := Vector3(-0.80, 0.32, -0.075)
+	var fr_b_r := Vector3(-0.80, 0.32, 0.075)
+	var rr_b_l := Vector3(-1.45, 0.28, -0.075)
+	var rr_b_r := Vector3(-1.45, 0.28, 0.075)
+	var fr_t_l := Vector3(-1.06, 0.92, -0.035)
+	var fr_t_r := Vector3(-1.06, 0.92, 0.035)
+	var rr_t_l := Vector3(-1.36, 0.92, -0.035)
+	var rr_t_r := Vector3(-1.36, 0.92, 0.035)
+	HothGeometry.add_quad(st, fr_t_l, fr_t_r, rr_t_r, rr_t_l, col, Vector3(0.0, 1.0, 0.0))
+	HothGeometry.add_quad(st, fr_b_l, fr_t_l, fr_t_r, fr_b_r, col, Vector3(1.0, 0.4, 0.0))
+	HothGeometry.add_quad(st, rr_b_l, rr_t_l, rr_t_r, rr_b_r, col_dark, Vector3(-1.0, 0.4, 0.0))
+	HothGeometry.add_quad(st, fr_b_l, rr_b_l, rr_t_l, fr_t_l, col, Vector3(0.0, 0.0, -1.0))
+	HothGeometry.add_quad(st, fr_b_r, fr_t_r, rr_t_r, rr_b_r, col, Vector3(0.0, 0.0, 1.0))

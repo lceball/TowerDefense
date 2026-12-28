@@ -9,6 +9,9 @@ const EXPLOSION_POOL_SIZE := 24
 const HIT_POOL_SIZE := 28
 const SCORCH_POOL_SIZE := 10
 const TEXT_POOL_SIZE := 24
+## Kurze Blitzlichter für Explosionen (fester Pool, keine Schatten): sie färben Schnee,
+## Gegner und Türme für einen Moment im Explosionslicht.
+const LIGHT_POOL_SIZE := 4
 
 const COLOR_ARTILLERY := Color(1.0, 0.482, 0.290)
 const COLOR_BLASTER_HIT := Color(1.0, 0.890, 0.478)
@@ -39,6 +42,10 @@ var _scheduled: Array[Dictionary] = []
 var _last_explosion: FXExplosion = null
 var _last_hit: FXHit = null
 var _death_kinds_played: Array[String] = []
+var _lights: Array[OmniLight3D] = []
+var _light_cursor: int = 0
+## Zustand je Blitzlicht: time (alter in s), life (Dauer in s), energy (Startstärke).
+var _light_states: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -79,6 +86,18 @@ func _ensure_built() -> void:
 		label.visible = false
 		add_child(label)
 		_texts.append({"label": label, "time": 0.0, "duration": 0.0, "active": false, "base": Vector3.ZERO, "color": Color(1.0, 0.89, 0.478, 1.0), "rise": 0.62, "scale": 0.65, "kind": "reward"})
+	for i in LIGHT_POOL_SIZE:
+		var light := OmniLight3D.new()
+		light.name = "FlashLight%d" % i
+		light.light_energy = 0.0
+		light.omni_range = 4.0
+		light.omni_attenuation = 1.4
+		light.light_specular = 0.4
+		light.shadow_enabled = false
+		light.visible = false
+		add_child(light)
+		_lights.append(light)
+		_light_states.append({"time": 0.0, "life": 0.0, "energy": 0.0})
 	_apply_particle_factor()
 
 
@@ -254,12 +273,32 @@ func play_damage_number(pos: Vector3, amount: float, color: Color = Color(1.0, 0
 
 
 func _spawn_explosion(pos: Vector3, radius: float, color: Color, kind: String, duration: float, body_y: float) -> FXExplosion:
+	if _lights.is_empty():
+		_ensure_built()
 	var fx := _explosions[_explosion_cursor]
 	_explosion_cursor = (_explosion_cursor + 1) % _explosions.size()
 	fx.play(pos, radius, color, kind, duration, body_y)
+	_flash_light(pos + Vector3(0.0, 0.45, 0.0), radius, color, duration)
 	_last_explosion = fx
 	explosions_played += 1
 	return fx
+
+
+## Zündet das nächste freie Blitzlicht: kurzer, weicher Lichtblitz im Explosionsradius.
+func _flash_light(pos: Vector3, radius: float, color: Color, duration: float) -> void:
+	if _lights.is_empty():
+		return
+	var light := _lights[_light_cursor]
+	var state: Dictionary = _light_states[_light_cursor]
+	_light_cursor = (_light_cursor + 1) % _lights.size()
+	light.position = pos
+	light.light_color = color.lerp(Color(1.0, 0.86, 0.66), 0.35)
+	light.omni_range = clampf(radius * 3.0 + 1.8, 2.4, 8.0)
+	state["time"] = 0.0
+	state["life"] = clampf(duration * 0.7, 0.22, 0.6)
+	state["energy"] = clampf(0.8 + radius * 0.55, 0.8, 2.6)
+	light.light_energy = float(state["energy"])
+	light.visible = true
 
 
 func _spawn_scorch(pos: Vector3, radius: float, duration: float) -> void:
@@ -301,6 +340,22 @@ func advance(delta: float) -> void:
 			scorch.advance(delta)
 			if scorch.is_active():
 				any_active = true
+	for i in _lights.size():
+		var state: Dictionary = _light_states[i]
+		var life := float(state["life"])
+		if life <= 0.0:
+			continue
+		var lt := float(state["time"]) + delta
+		state["time"] = lt
+		var light := _lights[i]
+		if lt >= life:
+			state["life"] = 0.0
+			light.light_energy = 0.0
+			light.visible = false
+			continue
+		any_active = true
+		var lk := 1.0 - lt / life
+		light.light_energy = float(state["energy"]) * lk * lk
 	for entry in _texts:
 		if not bool(entry["active"]):
 			continue
@@ -347,6 +402,10 @@ func clear_all() -> void:
 	for entry in _texts:
 		entry["active"] = false
 		(entry["label"] as Label3D).visible = false
+	for i in _lights.size():
+		_light_states[i]["life"] = 0.0
+		_lights[i].light_energy = 0.0
+		_lights[i].visible = false
 	_last_explosion = null
 	_last_hit = null
 	set_process(false)
@@ -355,6 +414,9 @@ func clear_all() -> void:
 func has_active_effects() -> bool:
 	if not _scheduled.is_empty():
 		return true
+	for state in _light_states:
+		if float(state["life"]) > 0.0:
+			return true
 	for fx in _explosions:
 		if fx.is_active():
 			return true
@@ -408,6 +470,18 @@ func scheduled_count() -> int:
 
 func get_last_explosion() -> FXExplosion:
 	return _last_explosion
+
+
+func get_light_pool_size() -> int:
+	return _lights.size()
+
+
+func active_light_count() -> int:
+	var count := 0
+	for state in _light_states:
+		if float(state["life"]) > 0.0:
+			count += 1
+	return count
 
 
 func get_last_hit() -> FXHit:

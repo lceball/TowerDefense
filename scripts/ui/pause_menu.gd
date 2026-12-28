@@ -7,6 +7,7 @@ extends CanvasLayer
 signal resume_pressed
 signal settings_pressed
 signal guide_pressed
+signal save_pressed
 signal new_game_pressed
 signal main_menu_pressed
 signal quit_pressed
@@ -20,6 +21,7 @@ var _tween: Tween = null
 var _buttons: Dictionary = {}
 var _dim: ColorRect
 var _subtitle: Label
+var _save_status: Label
 
 
 func _ready() -> void:
@@ -69,6 +71,25 @@ func is_open() -> bool:
 
 func get_button(id: String) -> Button:
 	return _buttons.get(id, null)
+
+
+## Zeigt den tatsächlichen Speicherzustand im Pausenmenü (nie ein falsches Versprechen).
+func set_save_status(text: String, ok: bool = true) -> void:
+	if _save_status == null:
+		return
+	_save_status.text = text
+	var color := UIStyle.TEXT_SOFT
+	if not ok:
+		color = UIStyle.DANGER_BRIGHT
+	elif text.begins_with("Spielstand gespeichert") or text.begins_with("Sicherung"):
+		color = UIStyle.SUCCESS_BRIGHT
+	elif text.begins_with("Speicherung vorgemerkt"):
+		color = UIStyle.WARNING
+	_save_status.add_theme_color_override("font_color", color)
+
+
+func get_save_status_text() -> String:
+	return _save_status.text if _save_status != null else ""
 
 
 func _input(event: InputEvent) -> void:
@@ -196,10 +217,22 @@ func _build() -> void:
 	list_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	list_margin.add_child(list)
 	col.add_child(list_margin)
+	_add_button(list, "save", "Spiel speichern", "save", "ghost", 35, 13)
 	_add_button(list, "settings", "Einstellungen", "settings", "ghost", 35, 13)
 	_add_button(list, "guide", "Hilfe & Anleitung", "help", "ghost", 35, 13)
 	_add_button(list, "new_game", "Neue Schlacht", "reset_view", "ghost", 35, 13)
 	_add_button(list, "main_menu", "Zum Hauptmenü", "chevron_right", "ghost", 35, 13)
+
+	var save_margin := MarginContainer.new()
+	save_margin.add_theme_constant_override("margin_top", 6)
+	save_margin.add_theme_constant_override("margin_left", 12)
+	save_margin.add_theme_constant_override("margin_right", 6)
+	save_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_save_status = UIStyle.label("Speicherpunkte entstehen nach jeder Welle.", 10, UIStyle.TEXT_SOFT)
+	_save_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_save_status.add_theme_constant_override("line_spacing", 2)
+	save_margin.add_child(_save_status)
+	col.add_child(save_margin)
 
 	var sep_margin := MarginContainer.new()
 	sep_margin.add_theme_constant_override("margin_top", 5)
@@ -295,6 +328,8 @@ func _add_button(parent: Control, id: String, text: String, icon_kind: String, k
 			button.pressed.connect(func() -> void: settings_pressed.emit())
 		"guide":
 			button.pressed.connect(func() -> void: guide_pressed.emit())
+		"save":
+			button.pressed.connect(func() -> void: save_pressed.emit())
 		"new_game":
 			button.pressed.connect(func() -> void: new_game_pressed.emit())
 		"main_menu":

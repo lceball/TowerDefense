@@ -194,7 +194,7 @@ func test_hoth_visual_identity_is_more_than_recolor() -> void:
 	check_eq(commander.get_variant(), 1)
 	check(EnemyModels.model_name_for("stormtrooper", 1, "hoth_arctic") != EnemyModels.model_name_for("stormtrooper", 0, "hoth_arctic"))
 	check(commander.get_visual().get_triangle_count() != trooper.get_visual().get_triangle_count(), "Kommandant hat zusätzliche Ausrüstung")
-	check_eq(trooper.get_visual().get_triangle_count(), 5944, "Sturmtruppler entspricht dem Hoth-Kit")
+	check_eq(trooper.get_visual().get_triangle_count(), 9536, "Sturmtruppler entspricht dem Hoth-Kit")
 	# Hoth-Material: Schnee-/Eisüberzug ist Teil des Materialprofils.
 	var spec: Dictionary = EnemyModels.get_spec("stormtrooper", 0, "hoth_arctic")
 	check_eq(str(spec.get("faction", "")), "hoth_arctic")

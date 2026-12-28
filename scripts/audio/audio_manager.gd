@@ -698,9 +698,10 @@ func get_loop_event(key: String) -> String:
 # Umgebung
 # =============================================================================
 
-## Schaltet die Umgebungskulisse: "menu" (Weltraum), "gameplay" (Hoth) oder "off".
+## Schaltet die Umgebungskulisse: "menu" (Weltraum), "gameplay" (Hoth),
+## "hq" (Hangar/Stuetzpunkt mit leisen Technik- und Schiffsbetten) oder "off".
 func set_ambience_state(state: String) -> void:
-	if state != "menu" and state != "gameplay" and state != "off":
+	if state != "menu" and state != "gameplay" and state != "hq" and state != "off":
 		return
 	_amb_state = state
 	_recompute_ambience_targets()

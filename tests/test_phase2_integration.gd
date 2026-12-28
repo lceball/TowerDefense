@@ -362,7 +362,7 @@ func test_combined_routes_events_prep_and_objectives_progress_in_one_battle() ->
 	check(events.force_trigger("ice_instability"))
 	_game._update_dynamic_events(3.5)
 	check(_game.map.is_ice_zone_active(), "Eisfeld aktiv nach Vorwarnung")
-	check_almost_eq(_game.map.get_ice_zone_center().distance_to(Vector2(-0.1, -3.4)), 0.0, 0.05)
+	check_almost_eq(_game.map.get_ice_zone_center().distance_to(Vector2(-0.5, -7.2)), 0.0, 0.05)
 	var victim: Enemy = null
 	for enemy in _game.get_active_enemies():
 		if enemy.get_type() == "stormtrooper":
@@ -371,7 +371,7 @@ func test_combined_routes_events_prep_and_objectives_progress_in_one_battle() ->
 	check_not_null(victim)
 	if victim != null:
 		victim.set_physics_process(false)
-		victim.progress = _progress_on_route("main", -2.6, -3.4)
+		victim.progress = _progress_on_route("main", -0.5, -7.2)
 		victim.advance(0.0)
 		_game._update_dynamic_events(0.25)
 		check(victim.is_slowed(), "Gegner im Eisfeld wird verlangsamt")

@@ -6,7 +6,7 @@ const MAIN_SCENE := preload("res://scenes/main.tscn")
 const PREVIEW_SCRIPT := preload("res://scripts/entities/placement_preview.gd")
 const TEST_SETTINGS_PATH := "user://test_placement_preview_settings.cfg"
 const FREE_POINT := Vector2(-15.0, 2.0)
-const ROAD_POINT := Vector2(0.0, -3.4)
+const ROAD_POINT := Vector2(-0.2, -7.2)  # gerades Mittelstück des neuen L1-Hauptwegs
 
 var _game: Game = null
 

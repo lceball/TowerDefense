@@ -24,7 +24,31 @@ static func curve(points: Array) -> Curve:
 	return c
 
 
+static var _soft_dot: GradientTexture2D = null
+
+
+## Weicher runder Lichtpunkt (weiß, radialer Alpha-Abfall) für Billboards: additive
+## Funken und Leuchtquads verlieren ihre harten Quadratkanten.
+static func soft_dot_texture() -> GradientTexture2D:
+	if _soft_dot != null:
+		return _soft_dot
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.32, 0.72, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.62), Color(1, 1, 1, 0.14), Color(1, 1, 1, 0)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.width = 64
+	tex.height = 64
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	_soft_dot = tex
+	return tex
+
+
 ## Unbeschattetes Material mit Alpha (MIX) oder additivem Leuchten (ADD).
+## Additive Energien bekommen einen HDR-Faktor, damit sie über die Glow-Schwelle
+## (1,42) steigen und einen weichen Schein werfen.
 static func glow_material(color: Color, additive: bool = true, billboard: bool = false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -37,25 +61,24 @@ static func glow_material(color: Color, additive: bool = true, billboard: bool =
 	if billboard:
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		m.billboard_keep_scale = true
-	m.albedo_color = color
+	if additive:
+		m.albedo_color = Color(color.r * 1.55, color.g * 1.55, color.b * 1.55, color.a)
+	else:
+		m.albedo_color = color
 	return m
 
 
-## Partikel-Quad (billboard) mit Leucht- oder Rauchmaterial.
+## Partikel-Quad (billboard) mit Leucht- oder Rauchmaterial und weichem Lichtpunkt.
 static func particle_quad(size: float, additive: bool, color: Color = Color.WHITE) -> QuadMesh:
 	var mat := glow_material(color, additive, true)
+	mat.albedo_texture = soft_dot_texture()
 	var quad := QuadMesh.new()
 	quad.size = Vector2(size, size)
 	quad.material = mat
 	return quad
 
 
-## Kugel-Mesh für Partikel (Rauch, Glut, Funken).
-static func particle_sphere(radius: float, material: Material, segments: int = 8, rings: int = 4) -> SphereMesh:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	mesh.radial_segments = segments
-	mesh.rings = rings
-	mesh.material = material
-	return mesh
+## Kugel-Mesh für Partikel (Rauch, Glut, Funken, Feuerball) als facettierter
+## Ikosaeder (Low-Poly). subdivisions 0 = 20, 1 = 80, 2 = 320 Dreiecke.
+static func particle_sphere(radius: float, material: Material, subdivisions: int = 0) -> ArrayMesh:
+	return HothGeometry.build_icosphere_mesh(radius, subdivisions, material)

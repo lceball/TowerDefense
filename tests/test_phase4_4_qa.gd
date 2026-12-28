@@ -116,10 +116,13 @@ func test_menu_settings_all_tabs_apply_and_cancel_then_start_battle() -> void:
 	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
 	check(not env_medium.ssao_enabled, "Hoch schaltet SSAO wieder aus")
 
-	# Startknopf: über Planeten- und Kartenauswahl beginnt die Schlacht mit vollem HUD.
+	# Startknopf: über Hauptquartier, Strategietisch und Kartenauswahl beginnt die Schlacht mit vollem HUD.
 	check(_game.is_in_menu() and _game.main_menu.is_open())
 	_game.main_menu.get_button("start").pressed.emit()
-	check(_game.is_in_menu() and _game.galaxy_selection.is_open(), "Start öffnet die Hologramm-Planetenauswahl")
+	check(_game.is_in_menu() and _game.is_headquarters_open(), "Start öffnet das Hauptquartier")
+	check(not _game.galaxy_selection.is_open(), "Planetenauswahl noch geschlossen")
+	_game.headquarters.activate_station("strategy_table")
+	check(_game.is_in_menu() and _game.galaxy_selection.is_open(), "Strategietisch öffnet die Hologramm-Planetenauswahl")
 	_game.galaxy_selection.complete_transition_now()
 	_game.galaxy_selection.get_hoth_button().pressed.emit()
 	_game.galaxy_selection.complete_transition_now()

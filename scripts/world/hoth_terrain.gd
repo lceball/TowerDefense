@@ -182,7 +182,8 @@ func _terrain_color(x: float, z: float, h: float, slope: float) -> Color:
 	var n2 := _drift_noise.get_noise_2d(x * 1.3 + 3.0, z * 1.3 + 9.0)
 	var bright := clampf(0.86 + n1 * 0.16 + n2 * 0.08 - slope * 1.2, 0.46, 1.0)
 	var valley := clampf(0.26 - h * 0.025 + n2 * 0.14, 0.0, 0.4)
-	return Color(bright, valley, 0.0, 1.0)
+	# Blau = Hangneigung (0 flach .. 1 steil): der Schnee-Shader setzt steile Hänge als Fels.
+	return Color(bright, valley, clampf(slope, 0.0, 1.0), 1.0)
 
 
 func _build_terrain() -> void:
@@ -288,20 +289,18 @@ func _build_mountain_ring() -> void:
 
 func _build_drifts() -> void:
 	_rng.seed = 77123
-	# Low-Poly-Schneewehen als kantige Dünenrücken (Dreiecksprisma mit harten
-	# Facetten) statt weicher Kugeln: passt zum facettierten Terrain.
-	var prism := PrismMesh.new()
-	prism.size = Vector3(2.0, 2.0, 2.0)
-	prism.left_to_right = 0.42
-	# Eigener, heller Schneewerkstoff: klare Farbkacheln, leichtes Eigenglühen.
-	var material := SurfaceLibrary.create("snow", {
-		"base_color": Color(0.74, 0.82, 0.93), "detail_scale": 0.5,
-		"self_light": 0.06, "sparkle": 0.35, "tint_variation": 0.10,
-	})
-	prism.material = material
+	# Low-Poly-Schneewehen als kantige Dünenrücken aus eigener Geometrie (vier
+	# Querschnitte, spitz auslaufende Enden, Grat mit Vertexfarben) statt eines
+	# Standard-Primitivs oder weicher Kugeln.
+	var drift_mesh := HothGeometry.build_snow_drift_mesh()
+	drift_mesh.surface_set_material(0, SurfaceLibrary.create("snow_lp", {
+		"use_vertex_color": true, "vertex_color_srgb": false, "world_space": true,
+		"base_color": Color.WHITE, "self_light": 0.05, "sparkle": 0.18,
+		"facet_tint": 0.18, "facet_edge": 0.22, "micro_amount": 0.02,
+	}))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = prism
+	mm.mesh = drift_mesh
 	var transforms: Array[Transform3D] = []
 	var attempts := 0
 	while transforms.size() < 40 and attempts < 900:
@@ -314,24 +313,28 @@ func _build_drifts() -> void:
 		var ddz := maxf(maxf(FLAT_MIN_Z - z, z - FLAT_MAX_Z), 0.0)
 		if sqrt(ddx * ddx + ddz * ddz) < 22.0:
 			continue
+		# Der Südstreifen vor dem Spielfeld ist die Kameralinie: dort würden die
+		# Wehen als große helle Flächen zwischen Kamera und Gefecht liegen.
+		if z > 16.0 and x > -42.0 and x < 42.0:
+			continue
 		var y := height_at(x, z)
 		# Langgestreckte, flache Windwehen (Längsachse entlang der Windrichtung).
-		var sx := _rng.randf_range(2.2, 5.0)
-		var sy := _rng.randf_range(0.35, 0.70)
-		var sz := _rng.randf_range(1.2, 2.4)
+		var sx := _rng.randf_range(2.2, 4.4)
+		var sy := _rng.randf_range(0.34, 0.58)
+		var sz := _rng.randf_range(1.0, 1.9)
 		var yaw := _rng.randf_range(-0.55, 0.65) + PI * 0.5
 		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(sx, sy, sz))
 		transforms.append(Transform3D(basis, Vector3(x, y - 0.10, z)))
 	# Ein paar markante Verwehungen weiter draußen auf den Hängen.
 	var edge_positions: Array[Vector3] = [
-		Vector3(-34.0, 0.0, -24.0), Vector3(-36.0, 0.0, 6.0), Vector3(-30.0, 0.0, 24.0),
-		Vector3(-8.0, 0.0, 25.0), Vector3(14.0, 0.0, 25.5), Vector3(38.0, 0.0, 10.0),
-		Vector3(38.0, 0.0, -12.0), Vector3(16.0, 0.0, -26.0), Vector3(-12.0, 0.0, -26.0),
+		Vector3(-34.0, 0.0, -24.0), Vector3(-36.0, 0.0, 6.0), Vector3(-34.0, 0.0, 22.0),
+		Vector3(38.0, 0.0, 10.0), Vector3(38.0, 0.0, -12.0), Vector3(40.0, 0.0, 24.0),
+		Vector3(16.0, 0.0, -26.0), Vector3(-12.0, 0.0, -26.0),
 	]
 	for p in edge_positions:
 		var sx2 := _rng.randf_range(2.4, 3.8)
-		var sy2 := _rng.randf_range(0.45, 0.75)
-		var sz2 := _rng.randf_range(1.3, 2.0)
+		var sy2 := _rng.randf_range(0.42, 0.68)
+		var sz2 := _rng.randf_range(1.1, 1.8)
 		var b := Basis(Vector3.UP, _rng.randf_range(-0.4, 0.5) + PI * 0.5).scaled(Vector3(sx2, sy2, sz2))
 		transforms.append(Transform3D(b, Vector3(p.x, height_at(p.x, p.z) - 0.12, p.z)))
 	mm.instance_count = transforms.size()

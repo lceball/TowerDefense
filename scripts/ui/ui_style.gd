@@ -1095,6 +1095,115 @@ static func command_button_box(kind: String = "neutral", hover: bool = false, di
 	return box
 
 
+# --- Hauptmenü: Kommandozentrale (Frostline) ----------------------------------
+
+## Menüplatte der Kommandozentrale: tiefes Nachtblau, Ember-Kante oben, abgeschrägte
+## Ecken, weicher Schatten und feine Scanlinien. Etwas satter als Dialogplatten, damit
+## sich der Hauptbildschirm klar von den Untermenüs abhebt.
+static func menu_console_box(accent: Color = EMBER, cut: float = 16.0) -> GlassStyleBox:
+	var box := make_box(Color(0.058, 0.094, 0.146, 0.945), Color(0.016, 0.031, 0.056, 0.972), Color(0.62, 0.82, 1.0, 0.30), 0.0, 1.25)
+	box.chamfer = cut
+	box.chamfer_mask = 5
+	box.shadow_color = Color(0.0, 0.012, 0.03, 0.62)
+	box.shadow_size = 28.0
+	box.shadow_offset = Vector2(0.0, 13.0)
+	box.highlight_color = Color(0.72, 0.86, 1.0, 0.055)
+	box.accent_top_color = accent
+	box.accent_top_width = 2.5
+	box.scanline_alpha = 0.032
+	box.scanline_gap = 5.0
+	return box
+
+
+## Primäraktion im Hauptmenü: leuchtende Ember-Plakette mit weichem Schein.
+static func menu_cta_box(hover: bool = false) -> GlassStyleBox:
+	var top := Color("#ffe071") if hover else Color("#f6d247")
+	var bottom := Color("#e6b63a") if hover else Color("#d3a324")
+	var border := Color("#fffbe8") if hover else Color("#fff0b0")
+	var box := make_box(top, bottom, border, 0.0, 1.4)
+	box.chamfer = 8.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(1.0, 0.99, 0.90, 0.32)
+	box.accent_left_color = Color("#fff7d9")
+	box.accent_left_width = 3.0
+	box.shadow_color = Color(0.0, 0.012, 0.03, 0.52)
+	box.shadow_size = 18.0 if hover else 13.0
+	box.shadow_offset = Vector2(0.0, 6.0)
+	box.glow_color = Color(EMBER.r, EMBER.g, EMBER.b, 0.34 if hover else 0.20)
+	box.glow_size = 16.0 if hover else 11.0
+	return box
+
+
+## Nebenaktion im Hauptmenü: dunkle Frostline-Platte mit linkem Akzentbalken.
+## kind: "normal" (Standard) oder "quiet" (zurückhaltend, z. B. Spiel beenden).
+static func menu_action_box(kind: String = "normal", hover: bool = false, disabled: bool = false) -> GlassStyleBox:
+	var top := Color(0.074, 0.118, 0.172, 0.94)
+	var bottom := Color(0.030, 0.052, 0.084, 0.96)
+	var border := Color(0.62, 0.82, 1.0, 0.24)
+	var accent := Color(ICE.r, ICE.g, ICE.b, 0.55)
+	var accent_w := 2.0
+	if kind == "quiet":
+		top = Color(1.0, 1.0, 1.0, 0.085) if hover else Color(1.0, 1.0, 1.0, 0.035)
+		bottom = top
+		border = Color(ICE.r, ICE.g, ICE.b, 0.42) if hover else Color(0.62, 0.82, 1.0, 0.10)
+		accent = Color(0.0, 0.0, 0.0, 0.0)
+		accent_w = 0.0
+	elif disabled:
+		top = Color(0.045, 0.070, 0.102, 0.72)
+		bottom = Color(0.024, 0.040, 0.064, 0.74)
+		border = Color(0.62, 0.82, 1.0, 0.10)
+		accent = Color(ICE.r, ICE.g, ICE.b, 0.16)
+	elif hover:
+		top = Color(0.108, 0.168, 0.242, 0.98)
+		bottom = Color(0.048, 0.082, 0.130, 0.98)
+		border = Color(ICE.r, ICE.g, ICE.b, 0.78)
+		accent = ICE
+		accent_w = 3.0
+	var box := make_box(top, bottom, border, 0.0, 1.15)
+	box.chamfer = 8.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(1.0, 1.0, 1.0, 0.0 if disabled else 0.05)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	if accent.a > 0.0:
+		box.accent_left_color = accent
+		box.accent_left_width = accent_w
+	if hover and not disabled and kind != "quiet":
+		box.glow_color = Color(ICE.r, ICE.g, ICE.b, 0.15)
+		box.glow_size = 10.0
+		box.shadow_color = Color(0.0, 0.012, 0.03, 0.45)
+		box.shadow_size = 12.0
+		box.shadow_offset = Vector2(0.0, 5.0)
+	return box
+
+
+## Icon-Kachel in den Menü-Buttons: dunkle Glasfläche mit Frostlinie, auf der
+## Primäraktion eine dunkle Plakette auf leuchtendem Ember-Grund.
+static func menu_icon_tile_box(primary: bool = false, quiet: bool = false, disabled: bool = false) -> GlassStyleBox:
+	var top := Color(0.62, 0.82, 1.0, 0.10)
+	var bottom := Color(0.62, 0.82, 1.0, 0.035)
+	var border := Color(0.62, 0.82, 1.0, 0.22)
+	if primary:
+		top = Color(0.10, 0.078, 0.012, 0.32)
+		bottom = Color(0.10, 0.078, 0.012, 0.16)
+		border = Color(0.10, 0.078, 0.012, 0.58)
+	elif disabled:
+		top = Color(0.62, 0.82, 1.0, 0.04)
+		bottom = Color(0.62, 0.82, 1.0, 0.015)
+		border = Color(0.62, 0.82, 1.0, 0.10)
+	elif quiet:
+		top = Color(0.0, 0.0, 0.0, 0.0)
+		bottom = top
+		border = Color(0.0, 0.0, 0.0, 0.0)
+	var box := make_box(top, bottom, border, 0.0, 1.0)
+	box.chamfer = 6.0
+	box.chamfer_mask = 5
+	box.highlight_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.shadow_size = 0.0
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	return box
+
+
 ## Missionskarte der Levelauswahl: flaches Datenblatt mit Schwierigkeitskante.
 static func roster_card_box(accent: Color, hover: bool = false, disabled: bool = false, completed: bool = false) -> GlassStyleBox:
 	var top := Color(0.058, 0.098, 0.145, 0.955)

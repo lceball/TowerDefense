@@ -28,15 +28,16 @@ func _process(delta: float) -> void:
 
 
 ## Rumpfabschnitt zwischen zwei Querschnitten (Low-Poly-Loft in der YZ-Ebene).
-static func _loft(st: SurfaceTool, z0: float, w0: float, top0: float, bot0: float, z1: float, w1: float, top1: float, bot1: float, col_top: Color, col_side: Color, col_bot: Color, cap_front: bool = false, cap_back: bool = false) -> void:
-	HothGeometry.add_quad(st, Vector3(-w0, top0, z0), Vector3(w0, top0, z0), Vector3(w1, top1, z1), Vector3(-w1, top1, z1), col_top, Vector3(0.0, 1.0, 0.0))
-	HothGeometry.add_quad(st, Vector3(-w0, bot0, z0), Vector3(-w1, bot1, z1), Vector3(w1, bot1, z1), Vector3(w0, bot0, z0), col_bot, Vector3(0.0, -1.0, 0.0))
-	HothGeometry.add_quad(st, Vector3(-w0, bot0, z0), Vector3(-w0, top0, z0), Vector3(-w1, top1, z1), Vector3(-w1, bot1, z1), col_side, Vector3(-1.0, 0.0, 0.0))
-	HothGeometry.add_quad(st, Vector3(w0, bot0, z0), Vector3(w1, bot1, z1), Vector3(w1, top1, z1), Vector3(w0, top0, z0), col_side, Vector3(1.0, 0.0, 0.0))
+## cx verschiebt den Abschnitt seitlich (z. B. für Flügelspitzen-Pods und Kanonengehäuse).
+static func _loft(st: SurfaceTool, z0: float, w0: float, top0: float, bot0: float, z1: float, w1: float, top1: float, bot1: float, col_top: Color, col_side: Color, col_bot: Color, cap_front: bool = false, cap_back: bool = false, cx: float = 0.0) -> void:
+	HothGeometry.add_quad(st, Vector3(cx - w0, top0, z0), Vector3(cx + w0, top0, z0), Vector3(cx + w1, top1, z1), Vector3(cx - w1, top1, z1), col_top, Vector3(0.0, 1.0, 0.0))
+	HothGeometry.add_quad(st, Vector3(cx - w0, bot0, z0), Vector3(cx - w1, bot1, z1), Vector3(cx + w1, bot1, z1), Vector3(cx + w0, bot0, z0), col_bot, Vector3(0.0, -1.0, 0.0))
+	HothGeometry.add_quad(st, Vector3(cx - w0, bot0, z0), Vector3(cx - w0, top0, z0), Vector3(cx - w1, top1, z1), Vector3(cx - w1, bot1, z1), col_side, Vector3(-1.0, 0.0, 0.0))
+	HothGeometry.add_quad(st, Vector3(cx + w0, bot0, z0), Vector3(cx + w1, bot1, z1), Vector3(cx + w1, top1, z1), Vector3(cx + w0, top0, z0), col_side, Vector3(1.0, 0.0, 0.0))
 	if cap_front:
-		HothGeometry.add_quad(st, Vector3(-w0, bot0, z0), Vector3(w0, bot0, z0), Vector3(w0, top0, z0), Vector3(-w0, top0, z0), col_side, Vector3(0.0, 0.0, -1.0))
+		HothGeometry.add_quad(st, Vector3(cx - w0, bot0, z0), Vector3(cx + w0, bot0, z0), Vector3(cx + w0, top0, z0), Vector3(cx - w0, top0, z0), col_side, Vector3(0.0, 0.0, -1.0))
 	if cap_back:
-		HothGeometry.add_quad(st, Vector3(-w1, bot1, z1), Vector3(-w1, top1, z1), Vector3(w1, top1, z1), Vector3(w1, bot1, z1), col_side, Vector3(0.0, 0.0, 1.0))
+		HothGeometry.add_quad(st, Vector3(cx - w1, bot1, z1), Vector3(cx - w1, top1, z1), Vector3(cx + w1, top1, z1), Vector3(cx + w1, bot1, z1), col_side, Vector3(0.0, 0.0, 1.0))
 
 
 func _add_mesh(node_name: String, st: SurfaceTool, mat: Material) -> MeshInstance3D:
@@ -50,11 +51,10 @@ func _add_mesh(node_name: String, st: SurfaceTool, mat: Material) -> MeshInstanc
 
 func _build() -> void:
 	# Ein Low-Poly-Material; die Farben kommen aus den Vertexfarben (Facetten-Malstil).
-	var paint := SurfaceLibrary.create("speeder", {
-		"use_vertex_color": true, "vertex_color_srgb": true, "base_color": Color(1.0, 1.0, 1.0),
-		"panel_seed": 1.24, "panel_strength": 0.62, "metallic_base": 0.30, "roughness_base": 0.46,
-		"snow_amount": 0.0, "frost": 0.30, "wear": 0.45, "grime": 0.40,
-		"tint_variation": 0.18, "ground_grime": 0.0,
+	var paint := SurfaceLibrary.create("speeder_lp", {
+		"base_color": Color(1.0, 1.0, 1.0), "metallic_base": 0.24, "roughness_base": 0.56,
+		"snow_amount": 0.0, "frost": 0.20, "grime": 0.14,
+		"facet_tint": 0.22, "facet_edge": 0.34, "facet_chip": 0.06,
 	})
 	var body := Color(0.80, 0.84, 0.89)
 	var body_top := Color(0.90, 0.93, 0.96)
@@ -127,11 +127,18 @@ func _build() -> void:
 		HothGeometry.add_quad(wings, r_te - Vector3(0.0, hr, 0.0), t_te - Vector3(0.0, ht, 0.0), t_te + Vector3(0.0, ht, 0.0), r_te + Vector3(0.0, hr, 0.0), body_side, Vector3(0.0, 0.0, 1.0))
 		HothGeometry.add_quad(wings, t_le - Vector3(0.0, ht, 0.0), t_le + Vector3(0.0, ht, 0.0), t_te + Vector3(0.0, ht, 0.0), t_te - Vector3(0.0, ht, 0.0), body_side, Vector3(s2, 0.0, 0.0))
 		HothGeometry.add_quad(wings, r_le - Vector3(0.0, hr, 0.0), r_te - Vector3(0.0, hr, 0.0), r_te + Vector3(0.0, hr, 0.0), r_le + Vector3(0.0, hr, 0.0), body_side, Vector3(-s2, 0.0, 0.0))
-		# Flügelspitzen-Pod mit orangefarbener Kappe.
-		HothGeometry.add_box(wings, Vector3(s2 * 1.43, 0.115, -0.02), Vector3(0.13, 0.115, 0.56), dark)
-		HothGeometry.add_box(wings, Vector3(s2 * 1.43, 0.14, -0.28), Vector3(0.10, 0.07, 0.14), orange)
-		# Kanonenbehälter mit facettiertem Lauf und Mündungsring.
-		HothGeometry.add_box(wings, Vector3(s2 * 1.33, 0.10, -0.42), Vector3(0.11, 0.10, 0.32), body_side)
+		# Flügelspitzen-Pod als facettierter Loft (verjüngt vorn und hinten) mit oranger Kappe.
+		var px := s2 * 1.43
+		_loft(wings, -0.34, 0.045, 0.140, 0.090, -0.26, 0.075, 0.168, 0.062, body_side, dark, dark, false, false, px)
+		_loft(wings, -0.26, 0.075, 0.168, 0.062, -0.10, 0.085, 0.178, 0.052, body_top, dark, dark, false, false, px)
+		_loft(wings, -0.10, 0.085, 0.178, 0.052, 0.20, 0.085, 0.176, 0.054, body_top, dark, dark, false, false, px)
+		_loft(wings, 0.20, 0.085, 0.176, 0.054, 0.34, 0.045, 0.145, 0.085, body_side, dark, dark, false, true, px)
+		_loft(wings, -0.42, 0.026, 0.130, 0.100, -0.34, 0.046, 0.142, 0.088, orange, orange, orange, true, false, px)
+		# Kanonenbehälter als facettierter Loft mit Lauf und Mündungsring.
+		var gx := s2 * 1.33
+		_loft(wings, -0.60, 0.030, 0.122, 0.078, -0.50, 0.048, 0.148, 0.052, body_side, body_side, dark, true, false, gx)
+		_loft(wings, -0.50, 0.048, 0.148, 0.052, -0.34, 0.062, 0.160, 0.042, body_side, body_side, dark, false, false, gx)
+		_loft(wings, -0.34, 0.062, 0.160, 0.042, -0.26, 0.055, 0.152, 0.050, body_side, body_side, dark, false, true, gx)
 		HothGeometry.add_cyl(wings, Vector3(s2 * 1.33, 0.10, -0.86), 0.028, 0.042, 0.62, 6, dark, axis_z)
 		HothGeometry.add_cyl(wings, Vector3(s2 * 1.33, 0.10, -1.19), 0.046, 0.050, 0.07, 6, metal, axis_z)
 	_add_mesh("Wings", wings, paint)
@@ -192,14 +199,9 @@ func _build() -> void:
 	glow.disable_fog = true
 	for sx in [-1.0, 1.0]:
 		var s6: float = float(sx)
-		var engine := SphereMesh.new()
-		engine.radius = 0.075
-		engine.height = 0.15
-		engine.radial_segments = 10
-		engine.rings = 5
 		var mi := MeshInstance3D.new()
 		mi.name = "EngineGlow%+.0f" % s6
-		mi.mesh = engine
+		mi.mesh = HothGeometry.build_icosphere_mesh(0.075, 1)
 		mi.material_override = glow
 		mi.position = Vector3(s6 * 0.18, 0.03, 1.28)
 		mi.scale = Vector3(1.0, 1.0, 1.9)

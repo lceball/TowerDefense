@@ -570,3 +570,62 @@ func test_route_styles_terminals_and_non_overlapping_roads() -> void:
 					var required := float(halves[a]) + float(halves[b]) + 0.40
 					check(min_dist >= required, "%s: Straßen %s/%s überlappen nicht (%.2f m >= %.2f m)" % [level_id, a, b, min_dist, required])
 	check_eq(seen_styles.size(), 14, "alle 14 Routen besitzen unterschiedliche Straßenstile")
+
+
+## Start-/Endbauwerke sind je Route eigenstaendig; Level 2-6 nutzen eigene Basisanlagen
+## statt der Echo Base, und entlang der Fahrbahnen stehen keine Laternen/Pfosten.
+func test_level_specific_landmarks_and_base_sites() -> void:
+	var seen_families := {}
+	var seen_base_styles := {}
+	for level_id in HothLevels.ids():
+		_start_level(level_id)
+		var map := _game.map
+		check_not_null(map.get_echo_base(), "%s: Basisobjekt vorhanden" % level_id)
+		if level_id == "echo_base":
+			check(map.echo_base.visible, "echo_base: klassische Echo Base sichtbar")
+			check(map.get_node_or_null("BaseSite") == null, "echo_base: keine zusaetzliche Basisanlage")
+		else:
+			check(not map.echo_base.visible, "%s: klassische Echo Base ausgeblendet" % level_id)
+			var site := map.get_node_or_null("BaseSite") as Node3D
+			check_not_null(site, "%s: eigene Basisanlage vorhanden" % level_id)
+			if site != null:
+				check_eq(str(site.get_meta("base_site_style", "")), level_id, "%s: eigene Basisbauart" % level_id)
+				seen_base_styles[level_id] = true
+				check(site.position.distance_to(map.echo_base.position) < 0.01, "%s: Basisanlage an der Basisposition" % level_id)
+				var base_meshes := 0
+				for child in site.get_children():
+					if child is MeshInstance3D and (child as MeshInstance3D).mesh != null:
+						base_meshes += 1
+				check(base_meshes >= 4, "%s: Basisanlage besitzt mehrere Bauteile (%d)" % [level_id, base_meshes])
+		var terminals := map.get_node_or_null("RouteTerminals")
+		var terminal_count := 0
+		if terminals != null:
+			for child in terminals.get_children():
+				var terminal := child as Node3D
+				if terminal == null:
+					continue
+				terminal_count += 1
+				var fam := str(terminal.get_meta("landmark_family", ""))
+				check(fam != "", "%s/%s: eigene Landmark-Familie benannt" % [level_id, terminal.name])
+				check(not seen_families.has(fam), "%s/%s: Landmark-Familie weltweit eindeutig (%s)" % [level_id, terminal.name, fam])
+				seen_families[fam] = true
+				check(terminal.get_node_or_null("TermRock") != null or terminal.get_node_or_null("TermMetal") != null, "%s/%s: Bauwerk besitzt eigene Meshes" % [level_id, terminal.name])
+		if level_id != "echo_base":
+			var expected_terminals := (map.get_level_def().get("route_order", []) as Array).size() * 2
+			check_eq(terminal_count, expected_terminals, "%s: Start- und Endbauwerk je Route" % level_id)
+		# Nirgends stehen Laternen oder Leuchtpfosten direkt an der Strecke.
+		for rid_raw in map.get_level_def().get("route_order", []):
+			var rid := str(rid_raw)
+			var visual_root: Node = map.get_node_or_null("PathVisual" if rid == "main" else ("RouteVisuals/Route" + rid.capitalize()))
+			if visual_root == null:
+				continue
+			for banned in ["RoutePosts", "RoutePostLights", "GuidePosts", "GuidePostLights", "RouteEntryBeacon", "RouteGoalBeacon"]:
+				check(visual_root.get_node_or_null(banned) == null, "%s/%s: kein %s an der Strecke" % [level_id, rid, banned])
+			var marks := visual_root.get_node_or_null("RoadMarkings" if rid == "main" else "RouteMarkings")
+			check_not_null(marks, "%s/%s: ueberarbeitete Fahrbahnmarkierungen vorhanden" % [level_id, rid])
+			var route_vis := map.route_visuals
+			if route_vis != null:
+				var ind: Node = route_vis._alert_indicator_nodes.get(rid, null)
+				check(ind != null and ind.get_node_or_null("ThreatChevrons") != null, "%s/%s: ueberarbeitete Bedrohungspfeile vorhanden" % [level_id, rid])
+	check_eq(seen_base_styles.size(), 5, "fuenf eigene Basisanlagen fuer Level 2-6")
+	check_eq(seen_families.size(), 26, "26 eigene Start-/Endbauwerke fuer Level 2-6")

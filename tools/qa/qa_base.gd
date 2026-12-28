@@ -61,6 +61,14 @@ func run_scenario() -> void:
 	failures.append("run_scenario() wurde nicht überschrieben")
 
 
+func expect(condition: bool, message: String) -> void:
+	if condition:
+		print("QA_CHECK ok %s" % message)
+	else:
+		failures.append(message)
+		print("QA_CHECK FAIL %s" % message)
+
+
 func wait_frames(count: int) -> void:
 	for i in count:
 		await process_frame

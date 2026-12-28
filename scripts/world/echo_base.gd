@@ -42,25 +42,24 @@ func _process(delta: float) -> void:
 func _mat(key: String, color: Color, metallic: float = 0.0, roughness: float = 0.72) -> ShaderMaterial:
 	if _materials.has(key):
 		return _materials[key] as ShaderMaterial
-	# Werkstoff wählen: Beton mit Schalungsfugen, Metall mit Platten und Rost,
-	# Holz mit Bretterfugen oder weicher Schnee.
-	var preset := "concrete"
+	# Einheitliche Low-Poly-Werkstoffe: Baukörper, Metall, Holz und Schnee teilen
+	# sich denselben Facetten-Malstil (klare Farbflächen, harte Facettenkanten,
+	# Schnee auf Oberseiten) – keine Betonfugen, Plattenraster oder Körnung.
+	var preset := "structure_lp"
 	if key == "snow":
-		preset = "snow"
+		preset = "snow_lp"
 	elif key.find("wood") >= 0 or key == "crate_dark":
-		preset = "wood"
-	elif metallic >= 0.24 or key == "crate_stripe" or key.find("steel") >= 0:
-		preset = "base_metal"
+		preset = "wood_lp"
+	elif metallic >= 0.16 or key == "crate_stripe" or key.find("steel") >= 0:
+		preset = "metal_lp"
 	var overrides := {"roughness_base": roughness}
-	if preset == "base_metal":
-		overrides["metallic_base"] = clampf(metallic, 0.25, 0.9)
-		overrides["panel_seed"] = float(abs(hash(key)) % 7) * 0.53
-	elif preset == "snow":
+	if preset == "metal_lp":
+		overrides["metallic_base"] = clampf(metallic, 0.16, 0.72)
+		overrides["snow_amount"] = 0.50
+	elif preset == "snow_lp":
 		overrides["self_light"] = 0.05
-	elif preset == "concrete":
-		overrides["panel_seed"] = float(abs(hash(key)) % 5) + 0.4
-	else:
-		overrides["panel_seed"] = float(abs(hash(key)) % 5) * 0.6
+	elif preset == "wood_lp":
+		overrides["metallic_base"] = 0.0
 	var m := SurfaceLibrary.colored(preset, color, overrides)
 	_materials[key] = m
 	return m
@@ -477,13 +476,12 @@ func _build_roof_gear() -> void:
 	_radar_pivot.name = "RadarPivot"
 	_radar_pivot.position = Vector3(0.0, 2.6, 0.0)
 	radar.add_child(_radar_pivot)
-	var dish_mat := SurfaceLibrary.create("base_metal", {
-		"use_vertex_color": true, "vertex_color_srgb": false, "world_space": false,
-		"panel_scale": 2.2, "panel_seed": 4.0, "wear": 0.35, "grime": 0.4,
-		"snow_amount": 0.35, "frost": 0.4, "roughness_base": 0.34, "metallic_base": 0.5,
-		"bump_height": 0.02, "ground_grime": 0.0,
+	var dish_mat := SurfaceLibrary.create("holo_metal_lp", {
+		"base_color": Color(0.46, 0.58, 0.72), "use_vertex_color": false, "vertex_color_srgb": true,
+		"snow_amount": 0.40, "frost": 0.30, "roughness_base": 0.42, "metallic_base": 0.42,
+		"facet_tint": 0.24, "facet_edge": 0.42,
 	}, false, true)
-	var dish_mesh := HothGeometry.build_dish_mesh(24, 4)
+	var dish_mesh := HothGeometry.build_dish_mesh(14, 4)
 	dish_mesh.surface_set_material(0, dish_mat)
 	var dish_rig := Node3D.new()
 	dish_rig.name = "DishRig"

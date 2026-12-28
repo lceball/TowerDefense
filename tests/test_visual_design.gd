@@ -183,6 +183,79 @@ func test_visual_style_defines_binding_palette() -> void:
 	check(int(STYLE.POLY_BUDGET["planet"]) >= 1400, "Planeten-Budget deckt den Eisplaneten ab")
 
 
+func _assert_flat_facets(mesh: ArrayMesh, label: String) -> int:
+	var arrays := mesh.surface_get_arrays(0)
+	var verts := arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var normals := arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array
+	check_not_null(arrays[Mesh.ARRAY_COLOR], "%s: Vertexfarben vorhanden" % label)
+	check_eq(verts.size() % 3, 0, "%s: Dreiecksliste" % label)
+	for t in range(0, verts.size(), 3):
+		check_eq(normals[t], normals[t + 1], "%s: flache Normale je Dreieck" % label)
+		check_eq(normals[t + 1], normals[t + 2], "%s: flache Normale je Dreieck" % label)
+		var face_n := (verts[t + 2] - verts[t]).cross(verts[t + 1] - verts[t])
+		check(face_n.length_squared() > 0.0000001, "%s: keine entartete Facette" % label)
+		check(normals[t].dot(face_n.normalized()) > 0.999, "%s: Normale ist die Flaechennormale" % label)
+	return verts.size() / 3
+
+
+func test_art_direction_defines_low_poly_rules_and_budgets() -> void:
+	check(STYLE.ART_DIRECTION.contains("Low-Poly"), "Stilrichtung ist Premium Stylized Low-Poly Sci-Fi")
+	for key in ["characters", "enemies", "buildings", "landscape", "deco", "main_menu", "hologram", "materials"]:
+		check(STYLE.STYLE_RULES.has(key) and str(STYLE.STYLE_RULES[key]).length() > 40, "Stilregel %s ist verbindlich definiert" % key)
+	check(STYLE.FLAT_SHADING_RULES.has("method") and str(STYLE.FLAT_SHADING_RULES["method"]).contains("SurfaceTool"), "Flat-Shading-Regeln nennen SurfaceTool/Per-Face-Normalen")
+	for key in ["character", "walker", "boss", "capital_ship", "prop", "deco_small", "deco_prop", "emplacement", "building", "projector", "hologram", "planet", "background_prop"]:
+		check(STYLE.POLY_BUDGET.has(key) and int(STYLE.POLY_BUDGET[key]) > 0, "Polygonbudget %s definiert" % key)
+	check(int(STYLE.POLY_BUDGET["deco_small"]) < int(STYLE.POLY_BUDGET["deco_prop"]), "kleine Deko bleibt sparsamer als mittlere Props")
+	check(int(STYLE.POLY_BUDGET["prop"]) < int(STYLE.POLY_BUDGET["character"]), "Figuren haben mehr Budget als einzelne Props")
+	check(int(STYLE.POLY_BUDGET["character"]) < int(STYLE.POLY_BUDGET["boss"]), "Bosse haben das größte Figurenbudget")
+	for key in ["structure", "metal", "wood", "snow", "ice", "holo_metal", "hull_sd", "hull_venator", "hull_stripe", "fighter", "speeder", "armor_clone", "armor_trooper", "armor_walker", "cloth_jedi", "skin", "figure_metal"]:
+		check(STYLE.MATERIAL_TYPES.has(key), "Materialtyp %s definiert" % key)
+	var mats: Dictionary = STYLE.MATERIAL_TYPES
+	for key in ["structure", "metal", "wood", "snow", "ice", "holo_metal", "hull_sd", "hull_venator", "hull_stripe", "fighter", "speeder"]:
+		var preset := str(mats[key]["preset"])
+		var mat := SurfaceLibrary.create(preset)
+		check(mat != null, "Materialtyp %s verweist auf ein gueltiges Preset" % key)
+		if mat != null:
+			check(mat.shader != null and mat.shader.resource_path.ends_with("hardsurface.gdshader"), "Preset %s nutzt den Facetten-Oberflaechen-Shader" % preset)
+			check(float(mat.get_shader_parameter("facet_tint")) >= 0.10, "Preset %s hat Facettentoene" % preset)
+			check(float(mat.get_shader_parameter("facet_edge")) >= 0.18, "Preset %s hat Facettenkanten" % preset)
+			check(float(mat.get_shader_parameter("bump_height")) <= 0.001, "Preset %s ohne starke Bump-/Normalwirkung" % preset)
+			check(float(mat.get_shader_parameter("panel_scale")) <= 0.70, "Preset %s mit grobem oder ohne Plattenraster" % preset)
+
+
+func test_low_poly_geometry_helpers_create_faceted_parts() -> void:
+	var chamfer := GEO.begin()
+	GEO.add_chamfer_box_basis(chamfer, Vector3.ZERO, Vector3(2.0, 1.0, 1.5), Color(0.6, 0.7, 0.8))
+	var chamfer_mesh := GEO.commit(chamfer)
+	var chamfer_tris := _assert_flat_facets(chamfer_mesh, "Chamfer-Quader")
+	check_eq(chamfer_tris, 44, "abgeschraegter Quader hat 44 Dreiecke")
+	var chunk := GEO.begin()
+	GEO.add_rock_chunk_basis(chunk, Vector3.ZERO, Vector3(2.0, 1.4, 1.8), Color(0.4, 0.5, 0.6))
+	var chunk_mesh := GEO.commit(chunk)
+	check_eq(_assert_flat_facets(chunk_mesh, "Felsblock"), 12, "unregelmaessiger Felsblock hat 12 Dreiecke")
+	var crag := GEO.begin()
+	GEO.add_crag(crag, Vector3.ZERO, 1.2, 3.4, Color(0.45, 0.56, 0.7), 6, 2.0)
+	var crag_mesh := GEO.commit(crag)
+	var crag_tris := _assert_flat_facets(crag_mesh, "Felsspitze")
+	check(crag_tris >= 30 and crag_tris <= int(STYLE.POLY_BUDGET["prop"]), "Crag bleibt im Prop-Budget (%d Dreiecke)" % crag_tris)
+	# Der Crag muss eine echte Spitze besitzen (hoechster Punkt deutlich ueber dem Sockel).
+	var crag_verts := crag_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var max_y := -99.0
+	for v in crag_verts:
+		max_y = maxf(max_y, v.y)
+	check(max_y >= 3.0, "Felsspitze laeuft nach oben zu (%.2f)" % max_y)
+	var drift_mesh := GEO.build_snow_drift_mesh()
+	var drift_tris := _assert_flat_facets(drift_mesh, "Schneewehe")
+	check_eq(drift_tris, 18, "Schneewehe hat 18 facettierte Dreiecke")
+	var drift_verts := drift_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var drift_max_y := -99.0
+	var drift_min_y := 99.0
+	for v in drift_verts:
+		drift_max_y = maxf(drift_max_y, v.y)
+		drift_min_y = minf(drift_min_y, v.y)
+	check(drift_max_y > 0.8 and drift_min_y > -0.01, "Schneewehe ist ein flacher Dünenrücken auf dem Boden (%.2f..%.2f)" % [drift_min_y, drift_max_y])
+
+
 func test_skill_tree_milestones_add_visible_geometry_for_every_unit() -> void:
 	# Die früheren Ausbau-Stufen 2/3 sind jetzt Capstone- (Knotenstufe 4) und
 	# Meister-Meilensteine (Knotenstufe 5) im Skill Tree; ohne Skills bleibt die Basisausführung.

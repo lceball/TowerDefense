@@ -592,10 +592,10 @@ func test_campaign_screen_shows_six_cards_lock_state_progress_and_distinct_previ
 		for other in seen_images:
 			check(data != other, "%s hat ein eigenes Vorschaubild" % id)
 		seen_images.append(data)
-	# Gesperrte Mission auswaehlbar (Info), aber nicht startbar.
-	screen.select_mission("glacier_fortress")
+	# Gesperrte Mission auswaehlbar (Info), aber nicht startbar (Marker auf der Vorderseite).
+	screen.select_mission("frozen_lake")
 	check(screen.get_card().is_showing(), "Detailkarte erscheint")
-	check_eq(screen.get_card().get_displayed_level_id(), "glacier_fortress")
+	check_eq(screen.get_card().get_displayed_level_id(), "frozen_lake")
 	check_eq(str(screen.get_card().get_details().get("status", "")), "locked")
 	check(screen.get_card().is_start_disabled(), "gesperrte Mission nicht startbar")
 	screen.get_card().get_start_button().pressed.emit()

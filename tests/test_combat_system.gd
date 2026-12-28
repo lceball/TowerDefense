@@ -379,21 +379,22 @@ func test_sabre_projectile_flies_arc_and_explodes_at_aim_point() -> void:
 func test_sabre_splash_hits_all_living_enemies_in_radius_once() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
-	var center := Vector3(1.5, 0.0, -3.5)
+	var center := Vector3(-15.0, 0.0, -8.2)
 	var near_a := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	var near_b := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	var near_c := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	var outside := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	for enemy in [near_a, near_b, near_c, outside]:
 		enemy.set_physics_process(false)
-	var center_p := _map_progress_at(1.5, -3.5)
+	var center_p := _map_progress_at(-15.0, -8.2)
 	var positions := [[near_a, center_p - 1.0], [near_b, center_p], [near_c, center_p + 1.0], [outside, center_p + 3.5]]
 	for entry in positions:
 		var enemy: Enemy = entry[0]
 		enemy.progress = float(entry[1])
 		enemy.max_health = 100.0
 		enemy.health = 100.0
-	# Explosionszentrum (1,5 | -3,5): Abstand near_a/b/c = 1,0 / 0,0 / 0,5 m; outside = 3,0 m > 2,25 m.
+	# Explosionszentrum (−15,0 | −8,2) auf dem geraden Weststück: Abstand near_a/b/c = 1,0 / 0,0 / 1,0 m;
+	# outside liegt bei +3,5 m Bogenlänge (ca. 3,4 m Luftlinie hinter der Kurve) > 2,25 m.
 	var candidates := _game.get_active_enemies()
 	check_eq(candidates.size(), 4)
 	var in_radius := Combat.splash_targets(candidates, center, 2.25)
@@ -438,13 +439,13 @@ func test_sabre_splash_hits_all_living_enemies_in_radius_once() -> void:
 func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
-	var center := Vector3(1.5, 0.0, -3.5)
+	var center := Vector3(-15.0, 0.0, -8.2)
 	var trooper := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	var walker := _game.spawn_enemy("atSt", 1, 1.0, 1.0, 0)
 	var boss := _game.spawn_enemy("atAt", 1, 1.0, 1.0, 0)
 	for enemy in [trooper, walker, boss]:
 		enemy.set_physics_process(false)
-	var center_p := _map_progress_at(1.5, -3.5)
+	var center_p := _map_progress_at(-15.0, -8.2)
 	trooper.progress = center_p - 1.0
 	walker.progress = center_p + 0.2
 	boss.progress = center_p + 1.0
@@ -491,12 +492,12 @@ func test_sabre_splash_kills_respect_armor_and_reward_once() -> void:
 func test_sabre_splash_radius_grows_with_skill_tree_in_game() -> void:
 	_start_game()
 	var fx := _game.get_combat_fx()
-	var center := Vector3(1.5, 0.0, -3.5)
+	var center := Vector3(-15.0, 0.0, -8.2)
 	var inner := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	var borderline := _game.spawn_enemy("stormtrooper", 1, 1.0, 1.0, 0)
 	inner.set_physics_process(false)
 	borderline.set_physics_process(false)
-	var center_p := _map_progress_at(1.5, -3.5)
+	var center_p := _map_progress_at(-15.0, -8.2)
 	inner.progress = center_p + 0.5          # 0,5 m vom Zentrum
 	borderline.progress = center_p + 1.65    # Basis (1,575 m) verfehlt, Gebündelter Wurf (1,89 m) trifft
 	inner.max_health = 200.0

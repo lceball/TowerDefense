@@ -33,6 +33,9 @@ var _ring_mat: StandardMaterial3D = null
 var _fill_mat: StandardMaterial3D = null
 var _cursor_mat: StandardMaterial3D = null
 var _ghost_mat: ShaderMaterial = null
+## Fertig gebaute Vorschaumodelle je Turmtyp. Beim Wechsel des Turmtyps wird nur noch
+## umgeschaltet, statt das Modell jedes Mal neu zu bauen (verhindert Ruckler).
+var _ghost_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -49,7 +52,8 @@ func _process(delta: float) -> void:
 	_ring_mat.albedo_color.a = RING_ALPHA + 0.06 * sin(_time * 3.1)
 
 
-## Legt den Turmtyp der Vorschau fest und baut das Vorschaumodell neu auf.
+## Legt den Turmtyp der Vorschau fest. Das Vorschaumodell jedes Typs wird einmal gebaut
+## und danach aus dem Cache ein- und ausgeblendet.
 func configure(type: String) -> void:
 	if type == tower_type and _visual != null:
 		return
@@ -58,15 +62,67 @@ func configure(type: String) -> void:
 	_base_tint = GameData.tower_color(tower_type)
 	_stats = GameData.tower_stats(tower_type, 1)
 	if _visual != null:
-		remove_child(_visual)
-		_visual.free()
-	_visual = TowerVisual.new()
+		_visual.visible = false
+		_visual.name = "GhostCache_%s" % _visual.tower_type
+		_visual = null
+	_visual = _ensure_ghost(tower_type)
 	_visual.name = "Ghost"
-	add_child(_visual)
-	_visual.build(tower_type, 1)
-	_apply_ghost_material(_visual)
+	_visual.visible = true
 	_apply_geometry()
 	_apply_colors()
+
+
+## Baut das Vorschaumodell eines Turmtyps einmalig mit Umriss-Material und hält es vor.
+func _ensure_ghost(type: String) -> TowerVisual:
+	_ensure_built()
+	var cached: TowerVisual = _ghost_cache.get(type)
+	if cached != null and is_instance_valid(cached):
+		return cached
+	var ghost := TowerVisual.new()
+	ghost.name = "GhostCache_%s" % type
+	ghost.visible = false
+	add_child(ghost)
+	ghost.build(type, 1)
+	_apply_ghost_material(ghost)
+	_ghost_cache[type] = ghost
+	return ghost
+
+
+## Baut alle vier Vorschaumodelle vor, damit das Umschalten zwischen den Turmtypen
+## sofort geschieht (wird vom Pipeline-Warm-up aufgerufen).
+func prewarm() -> void:
+	_ensure_built()
+	for type in GameData.tower_types():
+		_ensure_ghost(type)
+
+
+## Fertiges Vorschaumodell eines Typs (baut es bei Bedarf) – für Warm-up und Tests.
+func get_ghost_visual(type: String) -> TowerVisual:
+	var safe_type := type if GameData.is_tower_type(type) else "clone_trooper"
+	return _ensure_ghost(safe_type)
+
+
+func has_ghost_model(type: String) -> bool:
+	return _ghost_cache.has(type) and is_instance_valid(_ghost_cache[type])
+
+
+func get_ghost_cache_size() -> int:
+	return _ghost_cache.size()
+
+
+## Liefert einen Ringknoten der Vorschau (für das Pipeline-Warm-up).
+func get_ring_node(ring_name: String) -> MeshInstance3D:
+	_ensure_built()
+	match ring_name:
+		"RangeFill":
+			return _range_fill
+		"RangeRing":
+			return _range_ring
+		"MinRangeRing":
+			return _min_ring
+		"CursorRing":
+			return _cursor_ring
+	return null
 
 
 ## Zeigt die Vorschau an einem Spielfeldpunkt (x, z) und setzt gültig/ungültig.

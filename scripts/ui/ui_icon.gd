@@ -98,6 +98,12 @@ func _draw() -> void:
 			_arc(Vector2(12, 12), 8.5, 0.0, TAU, c, 1.8)
 			_polyline([Vector2(12, 11), Vector2(12, 17)], c, 2.2)
 			_circle(Vector2(12, 7.5), 1.2, c)
+		"save":
+			# Speichermodul: Diskette mit Etikett und Schreibschutzfenster.
+			_polyline([Vector2(4.5, 4.5), Vector2(17, 4.5), Vector2(19.5, 7), Vector2(19.5, 19.5), Vector2(4.5, 19.5), Vector2(4.5, 4.5)], c, 1.8)
+			_polyline([Vector2(8, 4.5), Vector2(8, 9.5), Vector2(15.5, 9.5), Vector2(15.5, 4.5)], c, 1.6)
+			_poly([Vector2(8, 14.5), Vector2(16, 14.5), Vector2(16, 19.5), Vector2(8, 19.5)], c, 0.35)
+			_polyline([Vector2(8, 14.5), Vector2(16, 14.5), Vector2(16, 19.5), Vector2(8, 19.5), Vector2(8, 14.5)], c, 1.5)
 		"skill":
 			# Skill-Tree: Wurzelknoten mit zwei Abzweigen.
 			_arc(Vector2(12, 5.6), 2.5, 0.0, TAU, c, 1.8)

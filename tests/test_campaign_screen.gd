@@ -39,7 +39,8 @@ func _key(keycode: int) -> InputEventKey:
 
 
 func _open_campaign() -> void:
-	_game.main_menu.get_button("start").pressed.emit()
+	# Direkter Einstieg in die bestehende Planetenauswahl (ohne Hauptquartier), fuer die Galaxy-Tests.
+	_game._open_campaign()
 
 
 func _open_overview() -> GalaxySelection:
@@ -58,17 +59,23 @@ func _open_zoomed() -> GalaxySelection:
 
 func test_start_button_opens_holographic_galaxy_selection() -> void:
 	check(_game.is_in_menu())
-	_open_campaign()
+	# Seit Phase 3: Start öffnet das Hauptquartier, der Strategietisch öffnet die bestehende Auswahl.
+	_game.main_menu.get_button("start").pressed.emit()
+	check(_game.is_in_menu(), "Hauptquartier bleibt im Menü")
+	check(_game.is_headquarters_open(), "Start öffnet zuerst das Hauptquartier")
+	check(not _game.galaxy_selection.is_open(), "Planetenauswahl noch nicht offen")
+	_game.headquarters.activate_station("strategy_table")
 	var screen: GalaxySelection = _game.galaxy_selection
 	check(_game.is_in_menu(), "Hologramm-Auswahl bleibt im Menü")
 	check(_game.is_campaign_open())
 	check(screen.is_open())
+	check(_game.is_galaxy_from_hq(), "Auswahl kennt den Rückweg ins Hauptquartier")
 	check_eq(_game.campaign_screen, screen, "campaign_screen bleibt Alias auf dieselbe Instanz")
 	check_eq(_game.get_node("GalaxySelection"), screen)
 	check_eq(screen.get_state_name(), "ACTIVATING", "Projektor startet mit Aktivierung")
 	check_eq(screen.get_viewport_node().render_target_update_mode, SubViewport.UPDATE_ALWAYS)
-	check(not _game.main_menu.is_open(), "Hauptmenü tritt hinter die Auswahl zurück")
-	check(_game.main_menu.is_closing(), "Hauptmenü blendet weich aus")
+	check(not _game.main_menu.is_open(), "Hauptmenü bleibt hinter dem Hauptquartier geschlossen")
+	check(not _game.main_menu.visible, "Hauptmenü ist ausgeblendet")
 	check(_game.get_space_backdrop().visible, "Weltraum bleibt im Hintergrund sichtbar")
 	check(not _game.hud.visible)
 	check(not _game.is_playing())
@@ -198,18 +205,33 @@ func test_hoth_selection_zooms_and_reveals_all_six_markers() -> void:
 	check_almost_eq(planet._marker_reveal, 1.0, 0.01, "Marker schrittweise eingeblendet")
 	check_eq(planet.marker_order.size(), 6, "alle sechs Hoth-Level als Missionspunkte")
 	var visible_ids := screen.get_visible_marker_ids()
-	check_eq(visible_ids.size(), 6, "alle sechs Missionspunkte auf der sichtbaren Vorderseite")
+	check_eq(visible_ids.size(), 3, "drei frontseitige Missionspunkte sichtbar")
+	check_eq(visible_ids, ["echo_base", "whiteout_canyon", "frozen_lake"], "erste drei Missionen bilden die Vorderseite")
 	var expected_order := CampaignData.level_ids_for("hoth")
 	for i in expected_order.size():
 		var id := expected_order[i]
 		var marker: MissionMarker = planet.get_marker(id)
 		check_not_null(marker, "%s Marker existiert" % id)
-		check(visible_ids.has(id), "%s ist sichtbar" % id)
 		check_eq(marker.level_id, id)
 		check_eq(marker.planet_id, "hoth")
 		check_eq(marker.status, "available" if i == 0 else "locked")
 		check_almost_eq(planet.marker_reveal_for(i), 1.0, 0.01, "%s eingeblendet" % id)
-		check(screen.get_marker_screen_pos(id).x > 0.0 and screen.get_marker_screen_pos(id).x < 1280.0, "%s auf dem Bildschirm" % id)
+		if visible_ids.has(id):
+			check(screen.get_marker_screen_pos(id).x > 0.0 and screen.get_marker_screen_pos(id).x < 1280.0, "%s auf dem Bildschirm" % id)
+		else:
+			check(i >= 3, "%s liegt auf der Rueckseite" % id)
+			var views := planet.update_marker_views(screen.get_camera())
+			check(float((views[id] as Dictionary).get("fade", 1.0)) < 0.01, "%s ist ausgeblendet" % id)
+	# Kampagnenweg liegt als Kind der Planeten-Orientation vor und rotiert mit.
+	var route: PlanetMissionRoute = planet.get_mission_route()
+	check_not_null(route)
+	check_eq(route.segment_count(), 5, "fuenf Wegsegmente in Kampagnenreihenfolge")
+	for i in route.segment_count():
+		var seg := route.get_segment_node(i)
+		check_not_null(seg)
+		check_eq(str(seg.get_meta("from_level", "")), expected_order[i])
+		check_eq(str(seg.get_meta("to_level", "")), expected_order[i + 1])
+		check(seg.get_parent() != null and seg.get_parent().get_parent() != null and seg.get_parent().get_parent().get_parent() == planet.get_node("Orientation"), "Segment haengt an der Orientation")
 	# Horizontal- und Vertikalrotation bleiben waehrend des Zooms erhalten.
 	check(not screen.get_overview_panel().visible, "Übersicht weicht der Missionsansicht")
 	check(screen.get_zoom_panel().visible, "Missionskontrolle sichtbar")
@@ -363,14 +385,18 @@ func test_end_overlay_campaign_button_returns_to_galaxy_and_shows_progress() -> 
 	_game.hud.show_end_overlay(true, 10, 16, {"total_waves": 10, "rating": "A", "medals": 4})
 	var button := _game.hud.get_end_campaign_button()
 	check_not_null(button)
-	check_eq(button.text, "Kampagnenkarte")
+	check_eq(button.text, "Hauptquartier")
 	_game._progress.complete("hoth", "echo_base", {"best_wave": 10, "lives_left": 16, "medals": 4, "rating": "A", "rating_score": 480})
 	button.pressed.emit()
-	check(_game.is_in_menu(), "Kampagnenkarte führt in den Menuezustand zurück")
+	check(_game.is_in_menu(), "Hauptquartier-Knopf führt in den Menüzustand zurück")
 	check(not _game.is_playing())
 	check(not _game.hud.visible)
+	check(_game.is_headquarters_open(), "Hauptquartier öffnet sich nach der Schlacht")
+	check(not _game.galaxy_selection.is_open(), "Planetenauswahl noch geschlossen")
+	check_eq(_game.headquarters.get_progress_text(), "1 / 6 MISSIONEN · 17 %", "Hauptquartier zeigt den Fortschritt")
+	_game.headquarters.activate_station("strategy_table")
 	var screen: GalaxySelection = _game.galaxy_selection
-	check(screen.is_open(), "Hologramm-Auswahl öffnet sich nach der Schlacht")
+	check(screen.is_open(), "Hologramm-Auswahl öffnet sich über den Strategietisch")
 	check_eq(screen.get_state_name(), "ACTIVATING")
 	screen.complete_transition_now()
 	screen.get_hoth_button().pressed.emit()

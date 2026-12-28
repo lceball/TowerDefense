@@ -1,6 +1,6 @@
 # Grafik- und Einstellungsreferenz (Star Fight)
 
-Stand: 24.12.2026 · Godot 4.8 Stable · Forward+ · D3D12 · GDScript
+Stand: 27.12.2026 · Godot 4.8 Stable · Forward+ · D3D12 · GDScript
 
 Diese Referenz beschreibt **jede** Option des Einstellungsmenüs: Schlüssel, Standardwert,
 erlaubte Werte, verwendete Engine-Eigenschaft, Wirkung zur Laufzeit (Live-Vorschau),
@@ -46,7 +46,7 @@ und echte Engine-Eigenschaften gebunden; es gibt keine dekorativen Schalter.
 
 | Sektion | Inhalt |
 |---|---|
-| `graphics` | Anzeige (Auflösung, Modus, V-Sync, FPS-Limit), Grafikprofil, 12 Profilwerte, Anisotropie |
+| `graphics` | Anzeige (Auflösung, Modus, V-Sync, FPS-Limit), Grafikprofil, 16 Profilwerte, Anisotropie |
 | `sound` | Master-, Musik-, Effektlautstärke (0–100 %), Stummschaltung |
 | `keys` | 16 Tastenbelegungen (Keycodes) |
 | `camera` | Empfindlichkeit, Trägheit, Rotations-/Zoomtempo, Achsen-Invertierung |
@@ -57,10 +57,10 @@ und echte Engine-Eigenschaften gebunden; es gibt keine dekorativen Schalter.
 
 ## 2. Grafikprofile (Teil 4)
 
-Profile setzen die 12 Schlüssel in `GameSettings.PRESET_KEYS` gleichzeitig. Weicht eine
+Profile setzen die 16 Schlüssel in `GameSettings.PRESET_KEYS` gleichzeitig. Weicht eine
 Einzeloption ab (oder ändert man eine), wird `quality` automatisch zu `custom`
 („Benutzerdefiniert“) und die Einzeloptionen gelten. Die Auswahl eines Profils schreibt
-alle 12 Werte wieder fest. **Nicht** Teil der Profile: Auflösung, Darstellungsmodus,
+alle 16 Werte wieder fest. **Nicht** Teil der Profile: Auflösung, Darstellungsmodus,
 V-Sync, FPS-Limit (Anzeige), Anisotropie-Stärke (Neustart) und Barrierefreiheit.
 
 | Schlüssel | Sehr niedrig `very_low` | Niedrig `low` | Mittel `medium` | **Hoch `high` (Standard)** | Ultra `ultra` | Benutzerdefiniert `custom` |
@@ -77,11 +77,16 @@ V-Sync, FPS-Limit (Anzeige), Anisotropie-Stärke (Neustart) und Barrierefreiheit
 | `snow` | low | low | normal | normal | high | Einzelwert |
 | `env_detail` | low | low | medium | high | ultra | Einzelwert |
 | `decor` | low | low | medium | high | ultra | Einzelwert |
+| `debanding` | false | false | true | true | true | Einzelwert |
+| `tonemap` | aces | aces | aces | aces | aces | Einzelwert |
+| `height_fog` | off | off | off | low | high | Einzelwert |
+| `ssr` | off | off | off | low | high | Einzelwert |
 
-**„Hoch“ entspricht dem bisherigen Bild** (FXAA, volle 3D-Auflösung, Schatten Hoch mit
-4 Stufen bis 95 m, SSAO aus, Glow an, Nebel wie bisher, Trilinear, volle Partikel,
-Schnee Normal, volle Umgebungsdetails, Dekoration unbegrenzt). Der Standardstart des Spiels
-ist unverändert „Hoch“.
+**„Hoch“ (Standard)** liefert das bisherige Bild (FXAA, volle 3D-Auflösung, Schatten Hoch
+mit 4 Stufen bis 95 m, SSAO aus, Glow an, Nebel wie bisher, Trilinear, volle Partikel,
+Schnee Normal, volle Umgebungsdetails, Dekoration unbegrenzt) und ergänzt seit der
+Grafik-Überholung (27.12.2026) die Banding-Glättung, leichten Bodendunst und leichte
+Spiegelungen (SSR) auf dem Eis. Der Standardstart des Spiels ist unverändert „Hoch“.
 
 Hinweise im Panel erklären jede Stufe (`SettingsPanel.QUALITY_HINTS`); das aktive Profil
 steht im Auswahlfeld „Grafikprofil“ auf dem Tab **Grafikqualität**.
@@ -139,11 +144,12 @@ steht im Auswahlfeld „Grafikprofil“ auf dem Tab **Grafikqualität**.
 
 ---
 
-## 5. Kantenglättung (Teil 5.3)
+## 5. Kantenglättung und Banding (Teil 5.3)
 
 | Schlüssel | Standard | Werte | Engine-Eigenschaften |
 |---|---|---|---|
 | `aa` | `fxaa` | `off`, `fxaa`, `msaa2`, `msaa4`, `msaa8`, `taa` | `Viewport.msaa_3d` (`MSAA_DISABLED/2X/4X/8X`), `Viewport.screen_space_aa` (`SCREEN_SPACE_AA_DISABLED/FXAA`), `Viewport.use_taa` |
+| `debanding` | `true` | bool | `Viewport.use_debanding` (Dithering gegen sichtbare Farbstufen in Himmels-, Nebel- und Glow-Verläufen; live, praktisch kostenlos) |
 
 - Die Verfahren schließen sich aus: `Game.apply_graphics_settings()` setzt immer alle drei
   Eigenschaften zusammen (FXAA nur bei `fxaa`, MSAA nur bei `msaa2/4/8`, TAA nur bei `taa`).
@@ -205,7 +211,10 @@ steht im Auswahlfeld „Grafikprofil“ auf dem Tab **Grafikqualität**.
 |---|---|---|---|
 | `ssao` | `off` | `off`, `low`, `medium`, `high`, `ultra` | `ssao_enabled`, `ssao_radius`, `ssao_intensity`, `ssao_power`, `ssao_detail`, `ssao_horizon` (0,06), `ssao_light_affect` |
 | `glow` | `true` | bool | `glow_enabled` |
+| `tonemap` | `aces` | `aces`, `agx`, `filmic` | `tonemap_mode` = `TONE_MAPPER_ACES` (3) / `TONE_MAPPER_AGX` (4) / `TONE_MAPPER_FILMIC` (2); `tonemap_exposure`/`tonemap_white` bleiben unverändert |
 | `fog` | `high` | `off`, `low`, `medium`, `high` | `fog_enabled`, `fog_density`, `fog_aerial_perspective`, `fog_sky_affect` |
+| `height_fog` | `low` | `off`, `low`, `medium`, `high` | `fog_height`, `fog_height_density` (Bodendunst; nur Hoth, im Weltraum-Menü aus) |
+| `ssr` | `low` | `off`, `low`, `medium`, `high` | `ssr_enabled`, `ssr_max_steps`, `ssr_fade_in`, `ssr_fade_out`, `ssr_depth_tolerance` |
 
 **SSAO-Stufen** (echte Parameter der Umgebungsverdeckung):
 
@@ -227,11 +236,28 @@ aus den gespeicherten Grafikwerten wiederhergestellt.
 
 **Glow:** `Environment.glow_enabled` (Parameter unverändert wie bisher).
 
+**Farbwiedergabe (Tonemapping, `tonemap`):** ACES (Standard, kräftiger Kontrast), AgX
+(weichere Lichter, geringere Übersättigung heller Schneeflächen) oder Filmic (flacherer
+Kontrast). Wirkt live auf Hoth und im Weltraum-Hauptmenü (dieselbe Szene-Umgebung).
+
+**Bodendunst (`height_fog`):** Höhennebel, der sich in Bodennähe staut. Stufen: `low`
+Höhe 1,6 m / Dichte 0,030 · `medium` 2,2 m / 0,055 · `high` 2,8 m / 0,085 · `off` aus
+(`fog_height_density = 0`). Wirkt nur auf Hoth (im Weltraum-Menü und im Hauptmenü aus)
+und nur, wenn `fog` nicht `off` ist.
+
+**Spiegelungen (SSR, `ssr`):** Bildschirmraumreflexionen auf blankem Eis
+(Gletscher, gefrorene Seen) und in den Fahrspuren der Straße. Stufen:
+
+| Stufe | Schritte (`ssr_max_steps`) | Fade-In | Fade-Out | Tiefentoleranz |
+|---|---|---|---|---|
+| `low` | 24 | 0,20 | 2,4 | 0,16 |
+| `medium` | 40 | 0,14 | 2,0 | 0,24 |
+| `high` | 64 | 0,10 | 1,8 | 0,32 |
+
 **Bewusst nicht als Option eingebaut** (Teil 5.7: „Nicht verwendete Effekte sollen nicht
 künstlich als Optionen eingebaut werden“) – im Panel auf dem Tab „Erweiterte Grafik“
 erklärt:
 - **SSIL** – von keiner Szene genutzt, nicht konfiguriert.
-- **SSR (Bildschirmraumreflexionen)** – keine spiegelnden Flächen / nicht konfiguriert.
 - **Volumetrischer Nebel** – die Szenen nutzen exponentiellen Tiefennebel, kein
   `volumetric_fog_enabled`.
 - **Tiefenunschärfe (DoF)** – nicht verwendet.
@@ -374,8 +400,8 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 
 - Panel `SettingsPanel` (Layer 62), max. 980 × 820 px, links 8 Registerkarten:
   1. **Anzeige** – Auflösung, Darstellungsmodus, V-Sync, FPS-Limit, **GUI-Größe (UI-Skalierung 80–140 %)**, **FPS-Anzeige**, „Anzeige auf Standard zurücksetzen“
-  2. **Grafikqualität** – Grafikprofil, Profilhinweis, 3D-Renderauflösung, Skalierungsmodus, Kantenglättung, Schattenqualität, SSAO
-  3. **Erweiterte Grafik** – Glow, Nebel, Texturfilter, Anisotropie (Neustart), Partikelqualität, Schneefall, Umgebungsdetail, Dekorationssichtweite, Hinweis zu nicht verwendeten Effekten
+  2. **Grafikqualität** – Grafikprofil, Profilhinweis, 3D-Renderauflösung, Skalierungsmodus, Kantenglättung, Banding glätten (Debanding), Schattenqualität, SSAO, Spiegelungen (SSR)
+  3. **Erweiterte Grafik** – Glow, Farbwiedergabe (Tonemapping), Nebel, Bodendunst (Höhennebel), Texturfilter, Anisotropie (Neustart), Partikelqualität, Schneefall, Umgebungsdetail, Dekorationssichtweite, Hinweis zu nicht verwendeten Effekten
   4. **Sound** – 8 Bus-Regler (Master, Musik, Umgebung, Waffen, Explosionen, Einheiten, Gegner, Benutzeroberfläche), 3 Schalter (Ton, Musik, Umgebung), Test-Sound
   5. **Steuerung** – 16 Tastenfelder, Konfliktmeldung, Standardbelegung
   6. **Kamera** – Empfindlichkeit, Rotationstempo, Zoomtempo, Trägheit, Achsen umkehren, Zoomrichtung umkehren
@@ -414,6 +440,10 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 | `graphics.snow` | `normal` | off/low/normal/high | sofort | – |
 | `graphics.env_detail` | `high` | low/medium/high/ultra | sofort | – |
 | `graphics.decor` | `high` | low/medium/high/ultra | sofort | – |
+| `graphics.debanding` | `true` | bool | sofort | – |
+| `graphics.tonemap` | `aces` | aces/agx/filmic | sofort | – |
+| `graphics.height_fog` | `low` | off/low/medium/high | sofort | – |
+| `graphics.ssr` | `low` | off/low/medium/high | sofort | – |
 | `sound.master` | `80` | 0–100 | sofort | – |
 | `sound.music` | `45` | 0–100 | sofort | – |
 | `sound.ambience` | `70` | 0–100 | sofort | – |
@@ -460,7 +490,8 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
   Tastenaufnahme/Konflikt, Rückfragen.
 - `tests/test_graphics_and_settings_overhaul.gd` – **jede** Option: Speichern/Laden,
   Neustart mit neuer `Game`-Instanz und Prüfung der Engine-Wirkung, Profil-Matrix
-  (Viewport, Schatten, SSAO, Glow, Nebel, Materialfilter, Schnee, Wetter, Dekor, Partikel),
+  (Viewport, Schatten, SSAO, Glow, Tonemapping, Nebel, Bodendunst, Spiegelungen (SSR),
+  Banding-Glättung, Materialfilter, Schnee, Wetter, Dekor, Partikel),
   Live-Vorschau + Abbrechen, Anzeige-Bestätigung (Behalten, Zeitablauf, Zurück),
   Anzeige-Reset, alle FPS-Limits, AA-Ausschließlichkeit, Skalierungsstufen/-modi,
   Aniso-Neustart, Kamera (Empfindlichkeit, Invertierung, Zoom, Rotation), Bildschirmwackeln
@@ -475,3 +506,243 @@ Umgebung, Ducking, Spiel-Hooks, Tests, Fenster-QA): **`docs/AUDIO_SYSTEM.md`**.
 - Zugehörige bestehende Suiten: `test_hoth_world.gd` (Wetter/SSAO/Schatten/Dekor),
   `test_snow_overlay.gd`, `test_game_scene.gd`, `test_combat_system.gd`, `test_phase4_4_qa.gd`,
   `test_hud.gd`, `test_orbit_camera.gd`, `test_original_waves_game.gd` u. a.
+
+- `tests/test_visual_warmup.gd` – Turmvorrat (12 Vorlagen, Kopien, Wiederverwendung), eigenständige
+  animierte Materialien und Rigs der Kopien, Geister-Cache der Bauvorschau, Platzieren/Verkaufen
+  mit Pool, 16 Warm-up-Aufträge inklusive Aufräumen und Kamera-Ebenentrennung, neues Warm-up nach
+  Grafikwechsel.
+
+## 18. Pipeline-Warm-up nach Grafikwechsel (27.12.2026)
+
+- Nach einer Änderung an Qualität, MSAA, Kantenglättung, TAA, 3D-Skalierung, SSAO, SSR, Glow,
+  Schatten, Nebel, Tonemapping oder Debanding ruft `Game._sync_warmup_signature()` das Warm-up
+  (`scripts/game/visual_warmup.gd`) auf. Ein kurzer Sammel-Delay (0,10 s) fasst schnelle
+  Änderungen zusammen.
+- Das Warm-up rendert in einem kleinen Unter-Viewport mit denselben 3D-Einstellungen und derselben
+  Welt nacheinander Vorschau-Ringe, die vier Baugeister, je Turmtyp die drei Ausführungen und alle
+  Gegnertypen der Fraktion (inklusive Sturmtruppler-Variante) auf einer eigenen Render-Ebene
+  (`1 << 19`), die die Spielkamera nicht sieht. Danach sind die Pipelines kompiliert und die
+  Modelle stehen im Vorrat (`TowerVisualPool`: 12 Vorlagen; `PlacementPreview`: 4 Geister).
+- Getter für Tests/Diagnose: `get_state()`, `get_generation()`, `get_completed_jobs()`,
+  `get_planned_jobs()`, `get_job_labels()`, `get_last_reason()`, `get_last_duration_ms()`,
+  `get_runs()`. Headless führt das Warm-up nur mit `force_headless_jobs = true` Aufträge aus.
+- Messung (RTX 4070, 1920×1080, Ultra): Bauauswahl 9,2–9,8 ms, Platzieren 12,3–20,9 ms
+  (Details in `docs/PERFORMANCE_AUDIT.md` §12).
+
+## 19. Low-Poly-Figurenmaterialien: Facettentöne, Kanten, Lackabplatzer (27.12.2026)
+
+- Der gemeinsame Oberflächen-Shader (`shaders/hardsurface.gdshaderinc`) hat vier neutrale
+  Uniforms (Standard 0 = bisheriges Verhalten für Welt, Plattform und Effekte):
+  - `facet_tint`: vier abgestufte Töne je Dreiecksfläche (fester Farbton pro Facette).
+  - `facet_edge`: helle Kante an Facettengrenzen, blendet mit der Entfernung aus.
+  - `facet_chip` / `facet_chip_color`: Lackabplatzer-Inseln in groben Weltzellen; Schnee deckt sie zu.
+- Facettenkennung aus Normale und Ebenenabstand der Fläche (Bildschirmableitungen der
+  Objektposition, unabhängig vom Modellmaßstab; seit §22 Objektraum statt Weltposition),
+  quantisiert, damit die Kennung je Facette exakt konstant bleibt; ohne Quantisierung verstärkt
+  der Hash Gleitkomma-Unterschiede zu Pixelrauschen.
+- Neue Figuren-Presets in `scripts/world/surface_library.gd`: `clone_armor_lp`, `trooper_lp`,
+  `walker_lp` (grobe Panzerplatten, `panel_scale` 0,95, harte Fugen), `jedi_cloth_lp`
+  (`vertex_color_srgb: false`, matt, `roughness_base` 0,92), `jedi_skin_lp`, `fig_metal_lp`.
+  Gemeinsam: `micro_amount` 0,03–0,04, `bump_height` 0, `wear` 0, `sparkle` 0, reduzierte
+  Schneemengen (Rüstungen 0,26–0,40, Stoff 0,10). Welt-Presets (`tower`, `walker`, `trooper`, …)
+  bleiben unverändert.
+- `TowerVisual._create_materials()` nutzt die Jedi- bzw. Klon-/Metall-Presets;
+  `EnemyVisual._create_materials()` bildet `trooper`/`walker` auf `trooper_lp`/`walker_lp` ab
+  und deckelt Fraktions-Schneewerte (Hoth 0,85 → 0,48 Rüstung, 0,62 Läufer).
+- Tests: `test_tower_models.gd` und `test_enemy_models.gd` prüfen das neue Material
+  (Facettentöne, harte Kanten, körnungsfrei, keine feinen Paneele auf Rüstungen, grobe Platten
+  auf Läufern, Schnee); Fraktionsdaten unverändert.
+- Sichtprüfung (1920×1080, echtes Fenster): 10 Nahaufnahmen aller Figuren (Klon-Soldat,
+  Klon-Schwerer, Ahsoka, Anakin, Sturmtruppler, Schneespäher, Schildträger, Feldtechniker,
+  AT-ST, AT-AT) – saubere Facettentöne, keine Körnung, Lackschaden-Inseln, Schneekappen.
+  Fenster-QA `smoke` 0 Fehler (4 Screenshots), `levels` 0 Fehler (97 Screenshots), 0 `SCRIPT ERROR`.
+
+## 20. Figuren-Feinschliff (27.12.2026)
+
+- **Facettenton (`shaders/hardsurface.gdshaderinc`):** Die vier Facettentöne sind um 0,10 nach
+  unten versetzt (`lvl = floor(...) / 3.0 - 0.60` statt `- 0.50`). Helle Rüstungen brennen auf
+  Schnee weniger aus, dunkle Facetten tragen die Form. Betrifft alle Figuren-Presets mit
+  `facet_tint` (auch Jäger und Speeder, siehe §21).
+- **Weiße Rüstungen (`scripts/world/surface_library.gd`):** `clone_armor_lp` (`facet_tint` 0,34,
+  `base_color` 0,90/0,92/0,96) und `trooper_lp` (`facet_tint` 0,34, `base_color` 0,86/0,89/0,94)
+  für mehr Kontrast auf Schnee.
+- **Ahsoka (`scripts/entities/ahsoka_rig.gd`):** Montrals kürzer und weiter nach außen/hinten
+  geneigt (Basen bei x ±0,070, y 0,246; Knicke bei x ±0,118, y 0,368; Spitzen bei x ±0,164,
+  y 0,462; Spitzenkegel 0,058 statt 0,078; Radien und Farbringe angepasst).
+- **Anakin (`scripts/entities/char_models.gd`, `_build_anakin_arms`):** linke Schulter als
+  kleinere, runde Stoffkappe (Radius 0,082, flachere Panels, helle Kante, Lederriemen) statt
+  großer Kugel; dunkler Brust-Einsatz schmaler (0,104 × 0,200).
+- **Schildträger (`scripts/entities/enemy_model_shield_bearer.gd`, `enemy_visual.gd`):** Schild
+  schmaler (0,40–0,56 breit, 0,58–1,80 hoch), seitlich versetzt (cx −0,33), kalte Stahlplatte
+  (`SHIELD_PLATE` 0,62/0,72/0,86) mit blauem Winkel und hellem Akzentstreifen, kleinere
+  Eckemitter und Statusleiste. Ruhepose schräg geneigt (`SHIELD_REST_YAW` −0,30,
+  `SHIELD_REST_PITCH` 0,07, `SHIELD_REST_ROLL` −0,05), auch in „weakened“, „disabled“ und beim
+  Sturz. Knotenname `Shield`, Schild-Dome und Testgrenzen bleiben.
+
+## 21. Weltraum-Hauptbildschirm: mehr Schiffe, Gefecht, Absturz (27.12.2026)
+
+- **Begleitschiffe (`scripts/world/escort_ship.gd`, `class_name EscortShip`):** `"consular"`
+  (Republik-Fregatte: Rumpf aus Facettenkeilen, zwei Bug-Gabeln mit roten Spitzen, Brückenturm,
+  drei Triebwerken) und `"gozanti"` (Imperium: Keilrumpf, vier Zylindertriebwerke an Pylonen,
+  Brückenrücken, zwei ventrale Andockklammern). `setup(kind, damaged)`; `damaged` verrußt Hülle,
+  Streifen und Triebwerke für das abstürzende Schiff. `Engines`-Knoten mit Glow, Halo und Fahne;
+  `get_kind()`, `get_length()`, `get_rear_local()`, `get_engine_count()`.
+- **Kulisse (`scripts/world/space_backdrop.gd`):** Sternenzerstörer (Maßstab 0,49) und Venator
+  (0,47) neu postiert; drei Begleitschiffe (`ESCORT_DEFS`: Consular über dem Venator-Bug,
+  Gozanti zwischen SD-Bug und Panel, Gozanti oben links); vier Jäger-Staffeln: TIE oben rechts,
+  X-Flügler unten rechts, TIE vor der Planetenscheibe, X-Flügler als Geleitschutz der Consular
+  (8 TIE + 6 X-Flügler = 14 Jäger, je 2,0 skaliert). Jäger-Laser (Pool 14, schneller) zielen
+  auch auf gegnerische Jäger; Schiffstreffer erzeugen Impact-Blitz. Turbolaser-Salven
+  (Pool 12) zwischen den Großschiffen und von Begleitschiffen (grün imperial, rot
+  republikanisch), Einschlagsblitze (Pool 26; additiv für Schilde/Glut, Mix-Blend für satte
+  Feuerbälle vor dem hellen Planeten). Abstürzendes Schiff: verrußte Consular
+  (`MenuCrashShip`) stürzt in einer Schleife (2,5 s Start, 13 s Flug, 4,5 s Pause) auf einer
+  Bézier-Bahn taumelnd hinter dem Venator vor die Planetenscheibe, mit Feuer- und Rauchfahne
+  (Pools 26/30, Brennpunkte rund um den Rumpf) und Explosion am Planeten; bei t = 0 unsichtbar.
+  Getter: `get_escorts()`, `get_crash_ship()`, `is_crash_active()`, `get_crash_runs()`,
+  `get_crash_explosion_total()`, `get_spawned_turbo_laser_total()`, `get_spawned_flash_total()`.
+- **Großschiffe (`star_destroyer.gd`, `venator_star_destroyer.gd`):** aufgehellte Rumpf- und
+  Aufbaufarben, Triebwerksfahnen (eigene additive Materialien im `Engines`-Knoten),
+  Leuchtstreifen der Hangarbuchten auf der Unterseite, Kiel-Lichterketten; Sternenzerstörer mit
+  acht ventralen Turbolaser-Türmen (`_under_y`, `_add_frustum`), Venator mit acht Flankentürmen.
+- **Jäger (`space_fighter.gd`):** Rumpf im Low-Poly-Malstil (`facet_tint` 0,20/0,22, `facet_edge`
+  0,30/0,32, `facet_chip`, matte Werte `metallic_base` 0,14–0,16, `roughness_base` 0,68–0,74
+  gegen weiße Glanzlichter), TIE-Rahmen dunkler. **Speeder (`sky_speeder.gd`):** Malstil-Overrides.
+- **Tests (`tests/test_space_menu.gd`):** Begleitschiffe, Absturzschiff, verrußte Hülle,
+  Facettentöne der Jäger, 14 Jäger in vier Staffeln, 5 Hüllen, Turbolaser, Blitze, Absturz und
+  Explosion, Staffelzonen; Hüllenabstand (≥ 12 m) und Jägerabstand (≥ 12 m) bleiben über 1500
+  Schritte geprüft.
+
+## 22. Facetten im Objektraum, ruhige Truppen, neues Planetenbild (27.12.2026)
+
+- **Flimmern laufender Truppen behoben (`shaders/hardsurface.gdshaderinc`):** Die
+  Facettenkennung (`fh1`, `fh2`, `facet_chip`-Zone) und das Patch-Salz wurden aus
+  Weltkoordinaten (`v_world_pos`, `an_world`) berechnet. Laufende oder drehende Truppen
+  (`_root.rotation.y` in `enemy_visual.gd`, Pfadbewegung) ließen die Hash-Zellen pro Bild
+  wandern; Facettenton und Lackabplatzer sprangen = Flimmern. Jetzt kommen Kennung, Salz und
+  Abplatzer-Zellen aus dem Objektraum (`v_obj_pos`, `an_local`, `op = v_obj_pos * detail_scale`):
+  `fn = normalize(cross(dFdx(op), dFdy(op)))`, `fplane = dot(op, fn)`, quantisiert auf 1/64
+  bzw. 1/256, `fh1`/`fh2` daraus, `cq = floor(v_obj_pos * 1.4 + ...)`, `patch` mit
+  `an_local`. Die Kennung hängt fest am Dreieck; `facet_tint`, `facet_chip` und die
+  Lichtberechnung bleiben optisch wie in §19/§20. `facet_edge` erkennt Facettengrenzen
+  weiterhin an der Normalen (konstant mit dem Modell). Welt-Presets mit `world_space = true`
+  (Terrain, statische Bauten) verhalten sich wie bisher.
+- **Prüfung:** Fenster-QA `-Scenario flicker` (temporär, 3 Nahaufnahmen laufender Truppen in
+  0,16 s Abstand, 1920×1080): Sturmtruppler, Schildträger, Feldtechniker und Späher zeigen
+  zwischen den Bildern denselben Facettenton je Fläche, keine springenden Abplatzer.
+  `test_enemy_models`, `test_tower_models`, `test_character_overhaul` grün.
+- **Planetenauswahl (`shaders/galaxy_planet.gdshader` neu, `shaders/galaxy_atmosphere.gdshader`,
+  `planet_projection.gd`, `mission_marker.gd`, `galaxy_selection.gd`, `galaxy_connector.gd`,
+  `galaxy_planet_data.gd`):** eigene Lichtrechnung für die Planetenoberfläche (Terminator,
+  Hemisphere-Ambient, Rim, Glanz, Glow), Hoth mit hellen Schneefeldern, blauen
+  Gletscherbecken und dunklen Hochgraten, kontrastreichere Wüste/Ozeanwelt, Platzhalter mit
+  1280 Dreiecken; Atmosphäre als schmaler Saum (`ATMO_RADIUS` 1,085 statt 1,215). Marker sind
+  kompakter (`BASE_SCALE` 0,88, `CORE_HEIGHT` 0,050) und blenden per Randblende der
+  Planetenscheibe aus (`smoothstep(0, 0,20·R, R − Abstand)` seit §23), bevor sie den Planetenrand
+  verlassen; 2D-Schloss und Beschriftung verschwinden noch früher. Details:
+  `docs/Holographic_Galaxy_Selection.md` §17.
+
+## 23. Marker am inneren Planeten, Hologramm-Blase als eigene Schicht (27.12.2026)
+
+- **Hierarchie (`scripts/ui/planet_projection.gd`):** `Planet_<id>` (Pivot) →
+  `Orientation` (Rotationsknoten des inneren Planeten, Basis aus `PlanetRotationController`):
+  `Surface`, `Clouds`, `Markers` (Node3D mit Identitäts-Transform) → sechs `MissionMarker`,
+  `MissionRoute` → `RouteSegments`; daneben `HoloShell` (kamera-zugewandt, dreht nicht mit):
+  `Atmosphere` + `HoloGrid` (ausgeblendet), und `OrbitRings` → `OrbitRingA/B/ActivateRing`.
+  `_apply_rotation` setzt `_holo_shell.transform = Transform3D(_halo_world_basis(), 0)` wie bei
+  den Ringen. `_make_shell(..., parent)` nimmt das Elternnode; `_build_markers` füllt
+  `_markers_root`.
+- **Blase unverändert:** `ATMO_RADIUS` 1,085, `galaxy_atmosphere.gdshader`, `strength (0,42 +
+  0,34·Fokus + 0,16·Energie)·Reveal`, Material, Transparenz, Position und Abstand bleiben;
+  Wolken (`Orientation/Clouds`, 1,058 R) drehen weiter mit der Oberfläche; Ringradien
+  1,26/1,40/1,52 unverändert. Die Fresnel-Kugel ist drehsymmetrisch — die Kameraausrichtung
+  ändert nichts am Bild (Vorher/Nachher-Vergleich identisch).
+- **Marker flacher (`scripts/ui/mission_marker.gd`):** `BASE_SCALE` 0,88 → 0,80, Lichtsäule
+  0,18 → 0,10 hoch (`_column.position.y = CORE_HEIGHT + 0,05·scale.y`); Kern + Halo + Säule
+  bleiben damit in Ruhe dicht an der Oberfläche (≈ 1,09–1,11 R statt ≈ 1,14–1,17 R; ausgewählt
+  ≈ 1,21 R statt ≈ 1,34 R).
+- **Randblende (`scripts/ui/galaxy_selection.gd`):** Band 0,14 → 0,20 des Scheibenradius; Marker
+  verschwinden, bevor sie den leuchtenden Rand der Blase erreichen. In Ruhe bleiben drei Marker
+  sichtbar; Picking (fade > 0,32), Hover, Auswahl, Karte und Verbindungslinie unverändert.
+- **Tests (`tests/test_galaxy_selection.gd`):** Schalenpfade `HoloShell/Atmosphere` und
+  `HoloShell/HoloGrid` (Wolken `Orientation/Clouds`); neu: jeder Marker hängt an
+  `Orientation/Markers` (Kind von `Orientation`) und nicht an der Blase; `HoloShell` vorhanden,
+  kamera-zugewandt, läuft nicht eigenständig und bleibt beim Drehen unverändert;
+  `ATMO_RADIUS` 1,085.
+- **QA 1920×1080 (echtes Fenster):** `planetmarker` vorher/nachher (Ruhe, Züge in alle
+  Richtungen, Trägheit, Rückseite, Hover, Auswahl, alle drei Planeten) 0 Fehler; `campaign`
+  210 Checks ok, 0 Fehler, 37 Screenshots. Details: `docs/Holographic_Galaxy_Selection.md` §18.
+
+## 24. Planetenoberfläche außen-orientiert: Wicklung korrigiert, Eis-Belichtung (28.12.2026)
+
+- **Ursache (`scripts/ui/planet_projection.gd`, `_build_surface_mesh`):** Die Oberfläche
+  übernahm die Dreiecke aus `HothGeometry.icosphere_triangles()` roh (CCW von außen = in Godot
+  Rückseite). `shaders/galaxy_planet.gdshader` nutzt `cull_back`; dadurch wurde die vordere
+  Halbkugel verworfen und die Kugel von innen (Rückseite der fernen Halbkugel) gezeichnet. Die
+  sichtbare Oberfläche lief optisch gegen die Node-Drehung; Marker, Route und Wolken (Kinder von
+  `Orientation`, korrekt gewickelt) liefen mit. Sichtprobe mit Farbpunkten an ±X/±Y/±Z:
+  vorher war bei yaw 0 nur der −Z-Punkt (Rückseite) sichtbar, +Z fehlte.
+- **Fix:** In `_build_surface_mesh` werden `vb` und `vc` getauscht, wenn
+  `(vb − va) × (vc − va) · centroid > 0` ist (mathematische Normale zeigt nach außen = falsche
+  Godot-Front). Vertex-Normalen bleiben außen, `cull_back` bleibt, Geometrie/Punkte/Relief
+  unverändert. Andere Kugeln (`HothGeometry.add_tri`, `build_icosphere_mesh`) waren schon
+  korrekt.
+- **Eis-Belichtung:** Seit die Vorderseite gezeichnet wird, trifft Hoth das Tageslicht. Hoth
+  (`style "ice"`) lief ohne Korrektur weiß zu: Mittelwert Luma 0,913, 34,6 % Pixel > 0,96.
+  `_apply_palette_to_materials()` setzt `set_meta("exposure", 0.78 if _style == "ice" else 1.0)`,
+  `_apply_visuals()` multipliziert `brightness` damit. Ergebnis: Mittelwert 0,875, 11,5 % > 0,96,
+  Kontrast 0,0258 (vorher 0,736 / 1,0 % / 0,0273; ohne Korrektur 0,0232). Wüste/Ozean bleiben 1,0.
+- **Unverändert:** Blase (`HoloShell/Atmosphere`, `ATMO_RADIUS` 1,085, Strength, kamera-zugewandt),
+  Ringe, Wolken, Kamera, Marker-/Routen-Geometrie, Picking, Karte, UI, Level, Freischaltung.
+- **Nachweise:** `qa_rigidprobe` (Farbpunkte an Modellachsen im `cull_back`-Zustand) nach dem Fix
+  `failures=0`: sichtbare Achsen 1,9–11,0 px an der Knotenvorhersage, rückseitige Achsen 0 px.
+  `qa_markersync` `failures=0`: Marker-Differenz 0,7–4,1 px, Picking 36/36, Bildfit starr vor
+  statisch/gegenläufig (z. B. Zug-Mitte 0,831 / 0,054 / 0,092), Route 19/19, Hover 3/3,
+  Platzhalter 02/03 ohne Marker. Bilder: `docs/screenshots/planet_marker_fix_1920x1080/`.
+  Details: `docs/Holographic_Galaxy_Selection.md` §19.
+- **Tests (`tests/test_galaxy_selection.gd`):** neuer Test
+  `test_surface_front_faces_outward_and_rotates_with_markers_and_route` prüft für alle drei
+  Planeten die Frontnormale jedes Oberflächendreiecks (nach außen), die Wolkenhülle und die
+  gemeinsame Rotation von Oberfläche, Markern und Route an `Orientation`
+  (`PlanetRotationController.basis()`), die Blase außerhalb dieses Knotens. Suite 19/19 grün.
+  Vollständige Regression: `PROJECT_STATUS.md` §0s.
+
+## 25. Low-Poly-Art-Direction-Overhaul (28.12.2026)
+
+- **Designsystem:** `scripts/world/visual_style.gd` definiert `ART_DIRECTION`
+  („Premium Stylized Low-Poly Sci-Fi“), `MATERIAL_TYPES` (18 Typen → Presets), `FLAT_SHADING_RULES`,
+  `STYLE_RULES` je Asset-Gruppe und erweiterte `POLY_BUDGET` (Figur 13.000, Läufer 15.000, Boss
+  22.000, Gebäude 16.000, Projektor 15.000, kleine Deko 120, mittlere Props 600, ferne Kulisse
+  400). Verbindlich in `AGENTS.md` verankert; Details `docs/LOW_POLY_VISUAL_OVERHAUL.md`.
+- **Materialbibliothek:** Neue Presets `structure_lp`, `metal_lp`, `wood_lp`, `snow_lp`, `ice_lp`,
+  `holo_metal_lp`, `hull_sd_lp`, `hull_venator_lp`, `hull_stripe_lp`, `fighter_lp`, `speeder_lp`
+  (Facetten, Vertexfarben, `bump_height 0`, Körnung 0–0,035, grobes Plattenraster nur für
+  Struktur/Hüllen). `snow_bank`, `ice_trim`, `ice_chunk` ohne Bump/Körnung; Tor- und
+  Echo-Base/Routen-Materialien auf die Presets umgestellt. Emissive Leuchtfelder behalten ihr
+  Standardmaterial (Testverträge).
+- **Geometrie:** `HothGeometry.add_chamfer_box_basis` (44 Dreiecke), `add_rock_chunk_basis`
+  (12), `add_crag` (dreistufige Felsspitze), `build_snow_drift_mesh` (18, Dünenrücken mit
+  Vertexfarben). Levelthemen: Crag-Gruppen statt weißer Plattformen auf Sperrflächen,
+  Canyonmauern als eingelassene Felsmassen, keine schwebenden Schneescheiben, niedrige
+  Südkulissen mit freier Kameralinie, `SnowDrifts` nur außerhalb des Südstreifens. Effekte:
+  Explosions-Trümmer facettiert.
+- **Hauptmenü/Projektor:** Schiffe auf `*_lp`-Presets ohne Körnung; Projektor aus abgeschrägten
+  Trommeln, Prismen und Chamfer-Meshes mit MultiMeshes (`DaisArmor`, `DaisBolts`), Material
+  `holo_metal_lp`. Hologramm-Logik, Planetenrotation, Marker, `HoloShell` und Kampagnenweg
+  unverändert.
+- **Messung (28.12.2026):** Menü 106.020 Dreiecke (SD 11.071, Venator 12.581, Eskorte 6.120,
+  Jäger 1.880), Projektor 7.652, Echo Base 14.204, Level 67.136–79.868 statische Dreiecke.
+  Benchmark-Kurzlauf 1920×1080: `enemies100` 106,5 fps, `combat` 103,3 fps, `wave8` 109,7 fps
+  (Referenz 103,4 / 100,5 / 110,1 fps, im Present-Limit/Streubereich, kein Rückschritt).
+- **QA 1920×1080:** neues Szenario `qa_art.gd` (30 Screenshots: Menü, Schiffe, Planet/Mond,
+  4 Charaktere, Gegner inkl. AT-AT, 6 Level-Übersichten + 6 Basen, Kampf, Fähigkeit, Explosion,
+  Boss) und `-Scenario campaign` (37 Screenshots, 0 Fehler). Sichtfehler behoben: Crags vor
+  Echo Base, schwebende Schneescheiben, weiße Tischplatten, stippige Straßenränder,
+  Hüllenkörnung, Bildkomposition Anakin. Ablage:
+  `docs/screenshots/low_poly_overhaul_1920x1080/`.
+- **Tests:** `test_visual_design.gd` um zwei Tests erweitert (Art-Direction/Presets/Budgets und
+  Geometrie-Helfer mit flachen Normalen; 10/10 grün); fokussierte Gruppe 11 Suiten 125/125 grün;
+  `test_hoth_world.gd` auf `ArrayMesh.surface_get_material(0)` für die Schneewehen-Prüfung
+  umgestellt (12/12 grün, kein `SCRIPT ERROR`); vollständige Regression **51 Suiten, 522/522
+  Tests bestanden, 0 Fehler**, 742 s, Exit 0, 0 `SCRIPT ERROR`, 1 vorbestehende ObjectDB-
+  Leakwarnung (`PROJECT_STATUS.md` §0t).

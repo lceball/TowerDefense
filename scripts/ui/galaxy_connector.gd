@@ -28,6 +28,8 @@ var _time := 0.0
 var _markers: Array[Dictionary] = []
 var _tooltip: Dictionary = {}
 var _right_limit := 0.0
+var _disc_center := Vector2.ZERO
+var _disc_radius := 0.0
 
 var _active := false
 var _alpha := 0.0
@@ -57,10 +59,12 @@ func _ready() -> void:
 
 # --- Datenzufuhr von GalaxySelection ---------------------------------------
 
-func set_marker_entries(entries: Array[Dictionary], hovered: Dictionary, right_limit: float) -> void:
+func set_marker_entries(entries: Array[Dictionary], hovered: Dictionary, right_limit: float, disc_center: Vector2 = Vector2.ZERO, disc_radius: float = 0.0) -> void:
 	_markers = entries
 	_tooltip = hovered
 	_right_limit = right_limit
+	_disc_center = disc_center
+	_disc_radius = disc_radius if disc_radius > 1.0 else 0.0
 	queue_redraw()
 
 
@@ -229,7 +233,13 @@ func _draw_marker_accent(m: Dictionary, view_rect: Rect2) -> void:
 	var sel := bool(m.get("selected", false))
 	var hov := bool(m.get("hovered", false))
 	var status := str(m.get("status", GalaxyPlanetData.STATUS_AVAILABLE))
-	var a := clampf(fade, 0.0, 1.0) * smoothstep(0.0, 0.55, reveal)
+	# 2D-Akzente (Ring, Schloss, Tag) frueher ausblenden als das 3D-Modell: so
+	# haengen Schloss oder Beschriftung nie ueber den Planetenrand hinaus.
+	var limb := 1.0
+	if _disc_radius > 1.0:
+		var margin := _disc_radius - pos.distance_to(_disc_center)
+		limb = smoothstep(_disc_radius * 0.02, _disc_radius * 0.18, margin)
+	var a := clampf(fade, 0.0, 1.0) * smoothstep(0.0, 0.55, reveal) * limb
 	var col := ICE
 	if status == GalaxyPlanetData.STATUS_COMPLETED:
 		col = MOSS

@@ -25,7 +25,7 @@ Teststand nach der Runde: **47 Testdateien (Suiten), 465/465 Tests grün** (Head
 | `scripts/core/route_data.gd` (neu) | Routen-Stammdaten (`main`, `north`, `south`), Farben, Bedrohungsstufen, deterministische Gruppenzuordnung (`route`/`routes`), Wellen- und Gruppenverteilung |
 | `scripts/core/dynamic_event_manager.gd` (neu) | Zentraler Event-Manager: Definitionen (`DEFS`), Phasen `idle → warning → active → idle`, Fairness-Regeln, Seed, Signale, `force_trigger`/`reset`/`set_seed` |
 | `scripts/core/mission_objectives.gd` (neu) | Datengetriebene Missionsziele (`DEFS`), ereignisbasierte Zustände/Fortschritt, einmalige Belohnungen, Wertung, Medaillen |
-| `scripts/world/route_visuals.gd` (neu) | Routenmarkierungen (Farbcodierung, Pfosten, Schilder, Pfeile), Gefährdungsringe/-hinweise entlang der Pfade |
+| `scripts/world/route_visuals.gd` (neu) | Routenmarkierungen (Farbcodierung, Pfosten, Schilder, Pfeile), Straßenbelag je Stil; Bedrohungsindikatoren (`ThreatIndicators`: gestrichelte `ThreatEdges` + Doppel-`ThreatChevrons`, 27.12.2026 statt der früheren `AlertRing*`-Kreise) |
 | `scripts/world/event_visuals.gd` (neu) | Versorgungsschiff (Anflug, Schweben, Beam, Abflug, Pool/Idle), Eisflächen-Visual (Ring, Kristalle, Schollen) |
 | `scripts/core/wave_manager.gd` | Routen je Spawn-Eintrag (`_last_spawn_route`, `get_last_spawn_route()`), `queue_reinforcements(route, entries)`, `route_counts_for_wave()` |
 | `scripts/entities/enemy.gd` | `route_id`/`get_route_id()`, `deactivate()` (setzt `route_id` zurück), Wiederverwendung über Pool ohne falsche Pfadreferenz |
@@ -105,9 +105,13 @@ bleiben am Hauptweg).
 
 - **Auf der Karte:** `RouteVisuals` markiert die drei Wege dauerhaft mit ihrer
   Routenfarbe (Pfosten, Pfeilmarkierungen, Schilder an den Zugängen). Bei aktiver
-  bzw. kommender Welle zeigt `RouteVisuals` farbige Alarmringe entlang der Pfade;
-  die Ringanzahl entspricht der Gegnerzahl der Welle je Route (`get_alert_count`,
-  Wellenringaufbau in `Game._refresh_route_display`).
+  bzw. kommender Welle zeigt `RouteVisuals` straßenintegrierte Bedrohungsindikatoren:
+  gestrichelte Leuchtkanten an beiden Fahrbahnrändern (`ThreatEdges`, Abstand
+  `half + 0,10`) und pulsierende Doppel-Chevrons in Fahrtrichtung (`ThreatChevrons`,
+  zeitversetzt je Route); Farbe/Deckkraft folgen der Bedrohungsstufe. Die Indikatorzahl
+  entspricht weiter der Gegnerzahl der Welle je Route (`get_alert_count`,
+  Aufbau in `Game._refresh_route_display`). Die früheren flachen `AlertRing*`-Scheiben
+  gibt es nicht mehr (Nachtrag 27.12.2026, siehe `PLANET_ROTATION_AND_MISSION_ROUTES.md`).
 - **Einsatzlage-Panel (links oben):** listet alle drei Routen mit Farbpunkt,
   Name, Gegnerzahl und Bedrohungsstufe: `hoch` ab 13, `mittel` ab 6, `gering` ab 1,
   `frei` bei 0 (`RouteData.THREAT_LEVELS`). Zusätzlich: Primärziel, Missionziele,
@@ -167,7 +171,7 @@ Fairness-Regeln (Tests in `test_dynamic_events.gd`):
 |---|---|---|---|---|---|---|---|---|---|
 | `blizzard` | Schwerer Schneesturm | nachteilig | 4,0 s | 18,0 s | 45 s | 2 | 2 | 3,0 | Sichtbarer Sturm (Schneefall, Wind, Licht, Sicht); Reichweite aller Einheiten (auch während des Sturms neu platzierter) × 0,8 (−20 %) |
 | `supply_drop` | Versorgungsschiff | vorteilhaft | 3,0 s | 6,0 s | 55 s | 2 | 2 | 3,0 | Versorgungsschiff fliegt ein (Anflug 1,5 s, Schweben, Abflug 1,2 s), Beam auf Landepad `(-3.5, 0, 0)`, **+75 Credits** einmalig bei 45 % der Wirkdauer (2,7 s) |
-| `ice_instability` | Instabile Eisfläche | nachteilig | 3,5 s | 10,0 s | 40 s | 3 | 2 | 3,0 | Festes Eisvisual (Ring + Kristalle) auf einer von drei Zonen reihum: Hauptweg Westkurve `(-7, 0)`, Südschneise Außenbogen `(2, 9)`, Nordrinne Nordbogen `(-2, -9.5)` (Radius 3,2); Gegner in der Zone −35 % Tempo (Faktor 0,65), 4-Hz-Tick, Slow 0,60 s; keine dauerhaften Hindernisse, Pfade unverändert |
+| `ice_instability` | Instabile Eisfläche | nachteilig | 3,5 s | 10,0 s | 40 s | 3 | 2 | 3,0 | Festes Eisvisual (Ring + Kristalle) auf einer der Zonen je Level reihum (Radius 3,2; Level 1 seit 27.12.2026: Vorfeld · Mittelkurve `(-0,5, -7,2)`, Vorfeld · Südschleife `(7,6, 6,0)`; Level 5 u. a. Hauptpass · Windecke `(-7,7, -1,0)`; Level 6 u. a. Südlicher Zugang · Schneebecken `(-0,8, 8,8)`; übrige Zonen unverändert, siehe `HothLevels`); Gegner in der Zone −35 % Tempo (Faktor 0,65), 4-Hz-Tick, Slow 0,60 s; keine dauerhaften Hindernisse, Pfade unverändert |
 | `enemy_reinforcement` | Feindliche Verstärkung | nachteilig | 5,0 s | 0 s (sofortige Welle) | 60 s | 4 | 2 | 2,0 | Über die **Nordrinne**: 5 Sturmtruppler (Intervall 0,6 s, ab 0 s) + 2 Späher (Intervall 0,8 s, ab 1,8 s) über die normale Spawn-Queue (`WaveManager.queue_reinforcements`) – keine Sondergegner außerhalb von Pool/Queue |
 
 Ereignisdetails:
@@ -317,8 +321,11 @@ Level-Eintrag (`hoth/echo_base`):
   Wert ersetzt den alten, `RATING_THRESHOLDS.rank` als Vergleichswert).
 
 Alte Spielstände ohne diese Felder bleiben lesbar; kaputte Zusatzfelder werden
-ignoriert; abgeschlossene Level bleiben erhalten. Kein Spielstand für laufende
-Schlachten.
+ignoriert; abgeschlossene Level bleiben erhalten. Seit dem Speichersystem (28.12.2026)
+ergänzt `CampaignProgress` je Level `medal_tier`, `best_time_seconds` sowie
+`successes`/`failures`; die Ziele werden zusätzlich als Snapshot im sicheren
+Wellen-Checkpoint gesichert. Laufende Wellen werden weiterhin nicht gespeichert
+(Details `docs/CAMPAIGN_SAVE_SYSTEM.md`).
 
 ---
 
@@ -490,10 +497,11 @@ anschließend gesichtet. Ablage: `docs/screenshots/phase2_gameplay_1920x1080/`.
 
 ## 10. Bekannte Einschränkungen
 
-- **Kein Spielstand für laufende Schlachten:** `CampaignProgress` speichert nur
-  Levelabschluss samt Zielen/Medaillen/Bestwertung; eine laufende Partie wird nicht
-  gespeichert. Die gespeicherten Bestwerte werden derzeit nur im End-Overlay
-  angezeigt (keine neue Levelauswahl-UI).
+- **Kein Spielstand für laufende Schlachten:** Gespeichert werden nur sichere
+  Checkpoints zwischen zwei Wellen und das Schlachtende (Sieg/Niederlage samt Zielen,
+  Medaillen, Rekorden und Freischaltungen); Gegner, Projektile und Effekte einer laufenden
+  Welle werden nicht serialisiert. Bestwerte zeigt das End-Overlay und die Rekordzeile im
+  Missionsdetail der Planetenauswahl (`docs/CAMPAIGN_SAVE_SYSTEM.md`).
 - **Ereigniszeit-Anzeige in 0,1-s-Schritten:** Banner und Einsatzlage zeigen
   dieselbe Restzeit, aktualisiert im 0,1-s-Raster (keine Frame-genaue Anzeige).
 - **Eisflächen-Zonen:** drei feste, reihum verwendete Zonen (eine je Route), keine

@@ -175,16 +175,20 @@ static func ambience_layers() -> Dictionary:
 	if not _ambience.is_empty():
 		return _ambience
 	_ambience = {
-		"wind_calm": {"stream": "res://assets/audio/ambience/amb_wind_calm.wav", "bus": "Ambience", "volume_db": -13.0, "menu": 0.0, "gameplay": 1.0},
-		"wind_gust": {"stream": "res://assets/audio/ambience/amb_wind_gust.wav", "bus": "Ambience", "volume_db": -12.5, "menu": 0.0, "gameplay": 0.72},
-		"blizzard": {"stream": "res://assets/audio/ambience/amb_blizzard.wav", "bus": "Ambience", "volume_db": -17.0, "menu": 0.0, "gameplay": 0.5},
-		"deep": {"stream": "res://assets/audio/ambience/amb_deep.wav", "bus": "Ambience", "volume_db": -9.0, "menu": 0.7, "gameplay": 0.8},
-		"space": {"stream": "res://assets/audio/ambience/amb_space.wav", "bus": "Ambience", "volume_db": -10.0, "menu": 1.0, "gameplay": 0.0},
+		"wind_calm": {"stream": "res://assets/audio/ambience/amb_wind_calm.wav", "bus": "Ambience", "volume_db": -13.0, "menu": 0.0, "gameplay": 1.0, "hq": 0.0},
+		"wind_gust": {"stream": "res://assets/audio/ambience/amb_wind_gust.wav", "bus": "Ambience", "volume_db": -12.5, "menu": 0.0, "gameplay": 0.72, "hq": 0.0},
+		"blizzard": {"stream": "res://assets/audio/ambience/amb_blizzard.wav", "bus": "Ambience", "volume_db": -17.0, "menu": 0.0, "gameplay": 0.5, "hq": 0.0},
+		"deep": {"stream": "res://assets/audio/ambience/amb_deep.wav", "bus": "Ambience", "volume_db": -9.0, "menu": 0.7, "gameplay": 0.8, "hq": 0.46},
+		"space": {"stream": "res://assets/audio/ambience/amb_space.wav", "bus": "Ambience", "volume_db": -10.0, "menu": 1.0, "gameplay": 0.0, "hq": 0.2},
+		# Hauptquartier-Atmosphaere: leise technische Betten aus vorhandenen Streams.
+		"hq_generator": {"stream": "res://assets/audio/ambience/amb_generator.wav", "bus": "Ambience", "volume_db": -21.0, "menu": 0.0, "gameplay": 0.0, "hq": 0.8},
+		"hq_radar": {"stream": "res://assets/audio/ambience/amb_radar.wav", "bus": "Ambience", "volume_db": -25.0, "menu": 0.0, "gameplay": 0.0, "hq": 0.55},
+		"hq_ship": {"stream": "res://assets/audio/ambience/amb_ship_far.wav", "bus": "Ambience", "volume_db": -19.0, "menu": 0.0, "gameplay": 0.0, "hq": 0.6},
 	}
 	return _ambience
 
 
-## 3D-Umgebungsquellen der Echo Base (Bus Ambience).
+## 3D-Umgebungsquellen der Echo Base (Bus Ambience; nur im Gameplay-Zustand aktiv).
 static func ambience_emitters() -> Dictionary:
 	return {
 		"generator": {"stream": "res://assets/audio/ambience/amb_generator.wav", "bus": "Ambience", "volume_db": -13.0, "unit_size": 5.0, "max_distance": 30.0, "position": Vector3(17.2, 1.0, 3.4)},

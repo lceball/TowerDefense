@@ -25,7 +25,7 @@ func _init() -> void:
 	_flash_mat = FXUtil.glow_material(Color(1.0, 0.9, 0.55, 0.0), true, false)
 	_flash = MeshInstance3D.new()
 	_flash.name = "Flash"
-	_flash.mesh = FXUtil.particle_sphere(0.5, null, 12, 6)
+	_flash.mesh = FXUtil.particle_sphere(0.5, null)
 	_flash.material_override = _flash_mat
 	_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_flash.visible = false

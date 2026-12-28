@@ -1,7 +1,8 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back, fog_disabled;
-// Atmosphaerenschein um die projizierte Planetenscheibe: Fresnel-Rand mit
-// tageslichtseitiger Verstaerkung und weichem Lichthof nach aussen.
+// Schmaler Atmosphaerenschein am Planetenrand: additiver Fresnel-Saum auf einer
+// knapp ueber der Oberflaeche liegenden Schale. Kein grosser transparenter Ballon:
+// der Saum liegt dicht am Planeten und leuchtet auf der Tagseite kraeftiger.
 
 uniform vec3 rim_color : source_color = vec3(0.32, 0.70, 1.0);
 uniform vec3 light_dir = vec3(-0.45, 0.55, 0.70);
@@ -16,11 +17,13 @@ void vertex() {
 }
 
 void fragment() {
-	float nv = clamp(dot(normalize(world_normal), normalize(CAMERA_POSITION_WORLD - world_pos)), 0.0, 1.0);
-	float rim = pow(1.0 - nv, 3.4);
-	float halo = pow(1.0 - nv, 1.7) * 0.22;
-	float lit = smoothstep(-0.42, 0.62, dot(normalize(world_normal), normalize(light_dir)));
-	float alpha = (rim * 1.20 + halo) * strength * (0.34 + 0.86 * lit);
-	ALBEDO = rim_color * (0.48 + 1.05 * lit);
-	ALPHA = clamp(alpha, 0.0, 1.0);
+	vec3 n = normalize(world_normal);
+	vec3 v = normalize(CAMERA_POSITION_WORLD - world_pos);
+	float nv = clamp(dot(n, v), 0.0, 1.0);
+	float rim = pow(1.0 - nv, 3.0);
+	float halo = pow(1.0 - nv, 1.6) * 0.10;
+	float lit = smoothstep(-0.42, 0.62, dot(n, normalize(light_dir)));
+	float visibility = 0.30 + 0.86 * lit;
+	ALBEDO = rim_color * (0.55 + 0.95 * lit);
+	ALPHA = clamp((rim * 1.15 + halo) * strength * visibility, 0.0, 1.0);
 }

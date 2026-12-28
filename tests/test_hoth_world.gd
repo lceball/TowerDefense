@@ -238,7 +238,7 @@ func test_star_destroyer_is_a_detailed_3d_silhouette_in_the_sky() -> void:
 
 # --- Pfad, Leuchtfeuer, Snowspeeder, Partikel -----------------------------------
 
-func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
+func test_path_track_markings_and_speeders_bring_the_map_to_life() -> void:
 	var map := _game.map
 	var visual := map.get_node_or_null("PathVisual")
 	check_not_null(visual)
@@ -249,8 +249,11 @@ func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
 	check_not_null(visual.get_node_or_null("EdgeLine-1"))
 	check_not_null(visual.get_node_or_null("EdgeLine+1"))
 	check_not_null(visual.get_node_or_null("RoadMarkings"))
-	check_not_null(visual.get_node_or_null("GuidePosts"))
-	check_not_null(visual.get_node_or_null("GuidePostLights"))
+	# Laternen/Leitpfosten am Fahrbahnrand sind bewusst entfernt.
+	check(visual.get_node_or_null("GuidePosts") == null, "keine Leitpfosten am Fahrbahnrand")
+	check(visual.get_node_or_null("GuidePostLights") == null, "keine Pfostenlichter am Fahrbahnrand")
+	check(visual.get_node_or_null("RoutePosts") == null, "keine Routenpfosten")
+	check(visual.get_node_or_null("RoutePostLights") == null, "keine Routenpfostenlichter")
 	var rocks := visual.get_node_or_null("PathRocks") as MultiMeshInstance3D
 	check_not_null(rocks)
 	check(rocks.multimesh.instance_count > 10, "Eisbrocken säumen den Pfad")
@@ -285,32 +288,33 @@ func test_path_track_beacons_and_speeders_bring_the_map_to_life() -> void:
 		var prev_corner := Vector2(route_waypoints[i - 1].x, route_waypoints[i - 1].z)
 		var next_corner := Vector2(route_waypoints[i + 1].x, route_waypoints[i + 1].z)
 		var max_round := minf(prev_corner.distance_to(corner), next_corner.distance_to(corner)) * 0.5
-		check(nearest > 0.3, "Innenecke %d ist rund statt spitz" % i)
-		check(nearest <= max_round + 0.1, "Kurve bleibt kompakt (Ecke %d)" % i)
+		# Auch sanfte Kurven (> 30 Grad) muessen gerundet sein; bei sehr flachen
+		# Knicken bleibt die Abweichung naturgemaess kleiner als bei 90-Grad-Ecken.
+		var corner_deviation := centerline[1].distance_to(centerline[0])
+		check(nearest > 0.02, "Innenecke %d ist rund statt spitz (%.3f m)" % [i, nearest])
+		check(nearest <= max_round + 0.12, "Kurve bleibt kompakt (Ecke %d)" % i)
 	# Der Gegnerpfad folgt derselben gerundeten Linie.
 	var curve_pts := map.path.curve.get_baked_points()
 	var curve_nearest := INF
 	var c0 := Vector2(route_waypoints[1].x, route_waypoints[1].z)
 	for cp in curve_pts:
 		curve_nearest = minf(curve_nearest, Vector2(cp.x, cp.z).distance_to(c0))
-	check(curve_nearest > 0.3, "Gegner laufen um die runde Ecke, nicht über den scharfen Punkt")
+	check(curve_nearest > 0.08, "Gegner laufen um die runde Ecke, nicht über den scharfen Punkt (%.3f m)" % curve_nearest)
 	# Die Schneewälle folgen der gerundeten Straße lückenlos.
 	var bank := visual.get_node("SnowBank+1") as MeshInstance3D
 	var bank_mesh := bank.mesh as ArrayMesh
 	check_not_null(bank_mesh)
 	check(bank_mesh.get_surface_count() == 1 and bank_mesh.surface_get_array_len(0) > centerline.size() * 4, "Schneewall besteht aus vielen Kurvenabschnitten")
-	var expected_beacons := route_waypoints.size() - 2
-	check_eq(map.get_beacon_count(), expected_beacons, "Leuchtfeuer an allen Pfadecken")
-	check_not_null(map.get_node_or_null("Beacons/Beacon1"))
-	check_not_null(map.get_node_or_null("Beacons/Beacon%d" % expected_beacons))
-	check_not_null(map.get_node_or_null("EntryPosts/EntryPost0"))
-	check_not_null(map.get_node_or_null("EntryPosts/EntryPost1"))
-	var lamp := map.get_node("Beacons/Beacon1/Lamp") as MeshInstance3D
-	var lamp_mat := lamp.material_override as StandardMaterial3D
-	check(lamp_mat.emission_enabled)
-	var before := lamp_mat.emission_energy_multiplier
-	map._process(0.4)
-	check(absf(lamp_mat.emission_energy_multiplier - before) > 0.05, "Leuchtfeuer pulsieren")
+	# Keine Leuchtfeuer oder Eingangslaternen mehr an Pfadecken und Torzufahrten.
+	check_eq(map.get_beacon_count(), 0, "keine Leuchtfeuer entlang der Strecke")
+	check(map.get_node_or_null("Beacons") == null, "kein Beacons-Knoten")
+	check(map.get_node_or_null("EntryPosts") == null, "kein EntryPosts-Knoten")
+	check(map.route_visuals != null, "RouteVisuals vorhanden")
+	for rid in RouteData.ORDER:
+		var route_root := map.get_node_or_null("RouteVisuals/Route" + rid.capitalize())
+		if route_root != null:
+			check(route_root.get_node_or_null("RouteEntryBeacon") == null, "%s: kein Einstiegs-Leuchtpfosten" % rid)
+			check(route_root.get_node_or_null("RouteGoalBeacon") == null, "%s: kein Ziel-Leuchtpfosten" % rid)
 
 	check_eq(map.speeders.size(), 2, "zwei Snowspeeder kreisen")
 	var s1 := map.speeders[0]
@@ -520,7 +524,7 @@ func test_world_and_base_surfaces_use_detailed_procedural_materials() -> void:
 	check(rock_mat != null and rock_mat.shader.resource_path.ends_with("hardsurface.gdshader"), "Felsen nutzen das Detail-Material")
 	check(float(rock_mat.get_shader_parameter("strata")) > 0.1, "Felsen haben Risse und Schichtung")
 	var drifts := terrain.get_node("SnowDrifts") as MultiMeshInstance3D
-	check(drifts.multimesh.mesh.material is ShaderMaterial, "Schneewehen nutzen das Schnee-Detail-Material")
+	check((drifts.multimesh.mesh as ArrayMesh).surface_get_material(0) is ShaderMaterial, "Schneewehen nutzen das Schnee-Detail-Material")
 	var base := _game.map.get_echo_base()
 	var block := base.get_node("MainBlock") as MeshInstance3D
 	var block_mat := block.material_override as ShaderMaterial
@@ -529,12 +533,10 @@ func test_world_and_base_surfaces_use_detailed_procedural_materials() -> void:
 	var crate := base.get_node("CrateC") as MeshInstance3D
 	var crate_mat := crate.material_override as ShaderMaterial
 	check(crate_mat != null and crate_mat.get_shader_parameter("strata") != null, "Holzkisten nutzen das Holz-Detail-Material")
-	var posts := _game.map.get_node("PathVisual/GuidePosts") as MeshInstance3D
-	check(posts.material_override is ShaderMaterial, "Leitpfosten nutzen das Detail-Material")
 	var rails := _game.map.get_node("PathVisual/SnowBank+1") as MeshInstance3D
 	check(rails.material_override is ShaderMaterial, "Schneewälle nutzen das Schnee-Detail-Material")
-	var beacon := _game.map.get_node("Beacons/Beacon1/Base") as MeshInstance3D
-	check(beacon.material_override is ShaderMaterial, "Leuchtfeuer-Sockel nutzen das Metall-Detail-Material")
+	var markings := _game.map.get_node("PathVisual/RoadMarkings") as MeshInstance3D
+	check(markings.material_override is ShaderMaterial, "Fahrbahnmarkierungen nutzen das Detail-Material")
 	var ship := _game.map.get_star_destroyer()
 	var dome := ship.get_node("ShieldDomeL") as MeshInstance3D
 	var dome_mat := dome.material_override as ShaderMaterial

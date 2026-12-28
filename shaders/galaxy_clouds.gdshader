@@ -26,7 +26,9 @@ float swirl(vec3 d, float t) {
 
 void fragment() {
 	vec3 d = normalize(local_dir);
-	float n = swirl(d, TIME);
+	// Muster statisch im Planetenraum (kein Zeitdrift): Wolken drehen mit der Kugel
+	// starr mit und wandern bei keiner Planetendrehung ueber die Oberflaeche.
+	float n = swirl(d, 0.0);
 	float cloud = smoothstep(coverage, coverage + 0.60, n);
 	float belt = 1.0 - smoothstep(0.55, 0.97, abs(d.y));
 	cloud *= 0.52 + 0.48 * belt;

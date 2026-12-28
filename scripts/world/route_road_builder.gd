@@ -1,7 +1,7 @@
 class_name RouteRoadBuilder
 extends RefCounted
 ## Baut die Fahrbahn einer Route nach ihrem Stil (RouteStyleData): Querschnitt,
-## Randlinien, Schneewälle, Markierungen, Pfosten, Eisbrocken. Die Fahrbahn wird
+## Randlinien, Schneewälle, Markierungen, Eisbrocken. Die Fahrbahn wird
 ## über kurze Anschlussstücke bis in die Start- und Endportale verlängert, damit
 ## Straße und Tor nahtlos verbunden sind.
 
@@ -30,8 +30,8 @@ static func styled_points(world: HothWorld, route_id: String) -> Array[Vector2]:
 
 
 ## Baut alle Straßenelemente unter parent. main_visual=true vergibt die Namen des
-## PathVisual (IceRoad, EdgeLine±1, SnowBank±1, GuidePosts, ...), sonst die der
-## Nebenrouten (RouteMarkings, RoutePosts, ...).
+## PathVisual (IceRoad, EdgeLine±1, SnowBank±1, ...), sonst die der
+## Nebenrouten (RouteMarkings, ...). Laternen/Pfosten entlang der Fahrbahn gibt es nicht.
 static func build(parent: Node3D, pts: Array[Vector2], style: Dictionary, route_color: Color, main_visual: bool = false, terrain_y: float = 0.0) -> void:
 	if pts.size() < 2:
 		return
@@ -65,18 +65,19 @@ static func build(parent: Node3D, pts: Array[Vector2], style: Dictionary, route_
 			"dashed":
 				mesh = _dashed_edge_mesh(pts, edge_lat, float(side), y + 0.041, 0.11, 0.78, 1.85, 1.1)
 			"hazard":
+				# Ruhige, flache Warnkante aus schmalen alternierenden Balken.
 				var hazard_st := HothGeometry.begin()
 				var idx := 0
-				for s in sample_path(pts, 0.86, 1.0):
+				for s in sample_path(pts, 1.15, 1.0):
 					var p: Vector2 = s["pos"]
 					var d: Vector2 = s["dir"]
 					var n: Vector2 = s["n"]
 					var q := p + n * (float(side) * edge_lat)
-					var basis := Basis(Vector3.UP, atan2(d.x, d.y))
 					var col := edge_col if idx % 2 == 0 else DARK_EDGE
-					HothGeometry.add_box_basis(hazard_st, Vector3(q.x, y + 0.047, q.y), Vector3(0.125, 0.013, 0.44), col, basis)
+					add_marking_quad(hazard_st, q, d, 0.085, 0.56, y + 0.047, col)
 					idx += 1
-				mesh = HothGeometry.commit(hazard_st)
+				_add_mesh(parent, "EdgeLine%+.0f" % side, HothGeometry.commit(hazard_st), _unshaded(Color.WHITE, true))
+				continue
 			_:
 				mesh = HothGeometry.build_road_strip(pts, 0.042, float(side) * edge_lat, y + 0.041)
 		_add_mesh(parent, "EdgeLine%+.0f" % side, mesh, edge_mat)
@@ -90,9 +91,37 @@ static func build(parent: Node3D, pts: Array[Vector2], style: Dictionary, route_
 		_add_mesh(parent, "SnowBank%+.0f" % side, bank_mesh, bank_mat, true)
 
 	_build_markings(parent, pts, style, half, route_color, y, main_visual)
-	_build_posts(parent, pts, style, half, route_color, y)
 	if bool(style.get("ice_chunks", false)):
 		_build_ice_chunks(parent, pts, half, y)
+
+
+## Flaches, quergeschnittenes Markierungsband (Lauffläche) fuer Fahrbahnzeichen.
+static func add_marking_quad(st: SurfaceTool, center: Vector2, dir: Vector2, width: float, length: float, y: float, color: Color) -> void:
+	var n := Vector2(-dir.y, dir.x) * (width * 0.5)
+	var f := dir * (length * 0.5)
+	var a := center - f
+	var b := center + f
+	HothGeometry.add_quad(st,
+		Vector3(a.x - n.x, y, a.y - n.y),
+		Vector3(b.x - n.x, y, b.y - n.y),
+		Vector3(b.x + n.x, y, b.y + n.y),
+		Vector3(a.x + n.x, y, a.y + n.y),
+		color, Vector3.UP)
+
+
+## Sauberer, flaechiger Richtungspfeil (V-Form) mit Spitze bei tip, zeigt entlang dir.
+## Beide Schenkel treffen sich exakt an der Spitze (keine schraegen Einzelstaebe).
+static func add_chevron(st: SurfaceTool, tip: Vector2, dir: Vector2, half_w: float, length: float, thickness: float, y: float, color: Color) -> void:
+	var n := Vector2(-dir.y, dir.x)
+	var apex := tip + dir * (thickness * 0.35)
+	var leg_len := maxf(0.06, length - thickness * 0.35)
+	for side in [-1.0, 1.0]:
+		var rear := tip - dir * leg_len + n * (float(side) * half_w)
+		var seg := rear - apex
+		var seg_len := seg.length()
+		if seg_len < 0.01:
+			continue
+		add_marking_quad(st, (apex + rear) * 0.5, seg / seg_len, thickness, seg_len, y, color)
 
 
 static func _build_markings(parent: Node3D, pts: Array[Vector2], style: Dictionary, half: float, route_color: Color, y: float, main_visual: bool) -> void:
@@ -102,162 +131,52 @@ static func _build_markings(parent: Node3D, pts: Array[Vector2], style: Dictiona
 	var inset := float(style.get("mark_inset", 1.0))
 	var st := HothGeometry.begin()
 	var mark_y := y + 0.058
+	var use_vertex_colors := false
 	match mark_kind:
 		"chevron":
+			# Klare, flaechige Richtungspfeile, die in Fahrtrichtung zeigen.
+			var arrow_half := minf(0.42, half * 0.52)
 			for s in sample_path(pts, spacing, inset):
 				var p: Vector2 = s["pos"]
 				var d: Vector2 = s["dir"]
-				var n: Vector2 = s["n"]
-				var yaw := atan2(d.x, d.y)
-				for side in [-1.0, 1.0]:
-					var q := p + n * (float(side) * 0.20)
-					var basis := Basis(Vector3.UP, yaw - float(side) * 0.55)
-					HothGeometry.add_box_basis(st, Vector3(q.x, mark_y, q.y), Vector3(0.075, 0.012, 0.56), mark_col, basis)
+				add_chevron(st, p, d, arrow_half, 0.50, 0.11, mark_y, mark_col)
 		"studs":
 			for s in sample_path(pts, spacing, inset):
 				var p: Vector2 = s["pos"]
 				var d: Vector2 = s["dir"]
 				var n: Vector2 = s["n"]
-				var basis := Basis(Vector3.UP, atan2(d.x, d.y))
 				for side in [-1.0, 1.0]:
-					var q := p + n * (float(side) * half * 0.42)
-					HothGeometry.add_box_basis(st, Vector3(q.x, mark_y, q.y), Vector3(0.13, 0.013, 0.18), mark_col, basis)
+					var q := p + n * (float(side) * half * 0.40)
+					add_marking_quad(st, q, d, 0.10, 0.17, mark_y, mark_col)
 		"tracks":
 			for side in [-1.0, 1.0]:
-				var line := HothGeometry.begin()
 				# Zwei durchgehende Fahrspur-Rillen.
-				var strip := HothGeometry.build_road_strip(pts, 0.052, float(side) * half * 0.44, y + 0.052)
+				var strip := HothGeometry.build_road_strip(pts, 0.048, float(side) * half * 0.44, y + 0.052)
 				_add_mesh(parent, "TrackLine%+.0f" % side, strip, _unshaded(mark_col.darkened(0.35)))
-				# Kurze helle Mittelticks.
-				for s in sample_path(pts, spacing, inset):
-					var p: Vector2 = s["pos"]
-					var d: Vector2 = s["dir"]
-					HothGeometry.add_box_basis(st, Vector3(p.x, mark_y, p.y), Vector3(0.07, 0.012, 0.42), mark_col, Basis(Vector3.UP, atan2(d.x, d.y)))
-				line.clear()
-		"hazard":
-			var idx := 0
+			# Kurze helle Mittelticks.
 			for s in sample_path(pts, spacing, inset):
 				var p: Vector2 = s["pos"]
 				var d: Vector2 = s["dir"]
-				var n: Vector2 = s["n"]
-				var basis := Basis(Vector3.UP, atan2(d.x, d.y))
-				for k in 3:
-					var along := (float(k) - 1.0) * 0.30
-					var q := p + d * along + n * (0.10 if (idx + k) % 2 == 0 else -0.10)
-					var col := mark_col if (idx + k) % 2 == 0 else DARK_EDGE
-					HothGeometry.add_box_basis(st, Vector3(q.x, mark_y, q.y), Vector3(0.10, 0.013, 0.27), col, basis)
-				idx += 1
+				add_marking_quad(st, p, d, 0.065, 0.40, mark_y, mark_col)
+		"hazard":
+			# Ruhige, durchgehende Mittelspur aus schmalen alternierenden Balken.
+			use_vertex_colors = true
+			var hazard_idx := 0
+			for s in sample_path(pts, spacing, inset):
+				var p: Vector2 = s["pos"]
+				var d: Vector2 = s["dir"]
+				var col := mark_col if hazard_idx % 2 == 0 else DARK_EDGE
+				add_marking_quad(st, p, d, 0.13, 0.55, mark_y, col)
+				hazard_idx += 1
 		_:
 			for s in sample_path(pts, spacing, inset):
 				var p: Vector2 = s["pos"]
 				var d: Vector2 = s["dir"]
-				var basis := Basis(Vector3.UP, atan2(d.x, d.y))
-				HothGeometry.add_box_basis(st, Vector3(p.x, mark_y, p.y), Vector3(0.068, 0.012, 0.52), mark_col, basis)
+				add_marking_quad(st, p, d, 0.075, 0.62, mark_y, mark_col)
 	var mesh := HothGeometry.commit(st)
 	if mesh != null and mesh.get_surface_count() > 0:
 		var node_name := "RoadMarkings" if main_visual else "RouteMarkings"
-		_add_mesh(parent, node_name, mesh, _unshaded(mark_col))
-
-
-static func _build_posts(parent: Node3D, pts: Array[Vector2], style: Dictionary, half: float, route_color: Color, y: float) -> void:
-	var kind := str(style.get("post_kind", "route_post"))
-	var post_col: Color = style.get("post_color", route_color)
-	var spacing := float(style.get("post_spacing", 4.0))
-	var lateral := half + 0.98
-	var post_st := HothGeometry.begin()
-	var glow_st := HothGeometry.begin()
-	var rock_st := HothGeometry.begin()
-	var ice_st := HothGeometry.begin()
-	var metal_st := HothGeometry.begin()
-	var cloth_st := HothGeometry.begin()
-	var use_post := false
-	var use_glow := false
-	var use_rock := false
-	var use_ice := false
-	var use_metal := false
-	var use_cloth := false
-	var idx := 0
-	for s in sample_path(pts, spacing, 2.6):
-		var p: Vector2 = s["pos"]
-		var d: Vector2 = s["dir"]
-		var n: Vector2 = s["n"]
-		var side := 1.0 if idx % 2 == 0 else -1.0
-		var q := p + n * (side * lateral)
-		var yaw := atan2(d.x, d.y)
-		match kind:
-			"cairn":
-				use_rock = true
-				var rng := RandomNumberGenerator.new()
-				rng.seed = 5000 + idx * 37
-				var base_col := Color(0.44, 0.50, 0.60).lerp(Color(0.62, 0.66, 0.74), rng.randf() * 0.5)
-				use_glow = true
-				HothGeometry.add_box_basis(rock_st, Vector3(q.x, y + 0.15, q.y), Vector3(0.42, 0.30, 0.36), base_col, Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)))
-				HothGeometry.add_box_basis(rock_st, Vector3(q.x + 0.03, y + 0.40, q.y - 0.02), Vector3(0.30, 0.24, 0.27), base_col.lightened(0.10), Basis(Vector3.UP, rng.randf_range(-0.7, 0.7)))
-				HothGeometry.add_box_basis(rock_st, Vector3(q.x, y + 0.59, q.y), Vector3(0.19, 0.16, 0.18), base_col.lightened(0.18), Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)))
-				HothGeometry.add_sphere(glow_st, Vector3(q.x, y + 0.74, q.y), 0.070, post_col, 7, 4)
-			"ice_pylon":
-				use_ice = true
-				var lean := Basis(Vector3.BACK, 0.10 * side) * Basis(Vector3.RIGHT, 0.05)
-				use_glow = true
-				HothGeometry.add_cyl(ice_st, Vector3(q.x, y + 0.34, q.y), 0.015, 0.115, 0.68, 5, Color(0.66, 0.88, 0.98), lean)
-				HothGeometry.add_cyl(ice_st, Vector3(q.x + side * 0.11, y + 0.20, q.y + 0.04), 0.01, 0.065, 0.40, 5, Color(0.74, 0.92, 1.0), Basis(Vector3.BACK, 0.24 * side))
-				HothGeometry.add_sphere(glow_st, Vector3(q.x - side * 0.04, y + 0.71, q.y), 0.060, post_col, 7, 4)
-			"bollard", "pipe":
-				use_metal = true
-				var is_pipe := kind == "pipe"
-				var r_bot := 0.16 if is_pipe else 0.115
-				var r_top := 0.135 if is_pipe else 0.085
-				var h := 0.40 if is_pipe else 0.54
-				use_glow = true
-				HothGeometry.add_cyl(metal_st, Vector3(q.x, y + h * 0.5, q.y), r_top, r_bot, h, 8, Color(0.32, 0.38, 0.46))
-				HothGeometry.add_cyl(metal_st, Vector3(q.x, y + h + 0.03, q.y), r_top * 0.92, r_top * 0.92, 0.06, 8, post_col, Basis.IDENTITY)
-				HothGeometry.add_sphere(glow_st, Vector3(q.x, y + h + 0.13, q.y), 0.065, post_col, 7, 4)
-			"flag":
-				use_metal = true
-				use_cloth = true
-				use_glow = true
-				HothGeometry.add_cyl(metal_st, Vector3(q.x, y + 0.46, q.y), 0.024, 0.036, 0.92, 6, Color(0.46, 0.52, 0.60))
-				HothGeometry.add_box_basis(cloth_st, Vector3(q.x + side * 0.15, y + 0.76, q.y), Vector3(0.26, 0.17, 0.02), post_col, Basis(Vector3.UP, yaw + 0.25))
-				HothGeometry.add_sphere(glow_st, Vector3(q.x, y + 0.96, q.y), 0.055, post_col, 7, 4)
-			_:
-				use_post = true
-				use_glow = true
-				HothGeometry.add_cyl(post_st, Vector3(q.x, y + 0.26, q.y), 0.032, 0.052, 0.44, 6, post_col.lerp(Color(0.20, 0.26, 0.34), 0.5))
-				HothGeometry.add_cyl(glow_st, Vector3(q.x, y + 0.56, q.y), 0.022, 0.050, 0.07, 6, post_col)
-				HothGeometry.add_sphere(glow_st, Vector3(q.x, y + 0.61, q.y), 0.050, post_col, 7, 4)
-		idx += 1
-	var post_name := "GuidePosts" if kind == "beacon" or kind == "route_post" else "RoutePosts"
-	if use_post:
-		_add_mesh(parent, post_name, HothGeometry.commit(post_st), SurfaceLibrary.create("post"), true)
-	if use_metal:
-		_add_mesh(parent, "RoutePostMetal", HothGeometry.commit(metal_st), SurfaceLibrary.create("base_metal", {
-			"use_vertex_color": true, "vertex_color_srgb": true, "world_space": false,
-			"panel_scale": 0.0, "snow_amount": 0.45, "frost": 0.30, "metallic_base": 0.42, "roughness_base": 0.46,
-		}), true)
-	if use_rock:
-		_add_mesh(parent, "RouteCairns", HothGeometry.commit(rock_st), SurfaceLibrary.create("rock", {
-			"use_vertex_color": true, "vertex_color_srgb": false, "world_space": false,
-			"snow_amount": 0.80, "frost": 0.35, "strata": 0.20, "panel_scale": 0.0, "detail_scale": 0.8,
-		}), true)
-	if use_ice:
-		_add_mesh(parent, "RouteIcePylons", HothGeometry.commit(ice_st), SurfaceLibrary.create("base_metal", {
-			"use_vertex_color": true, "vertex_color_srgb": true, "world_space": false,
-			"panel_scale": 0.0, "snow_amount": 0.22, "frost": 0.50, "metallic_base": 0.10, "roughness_base": 0.20, "bump_height": 0.004,
-		}), true)
-	if use_cloth:
-		_add_mesh(parent, "RouteFlags", HothGeometry.commit(cloth_st), SurfaceLibrary.create("base_metal", {
-			"use_vertex_color": true, "vertex_color_srgb": true, "world_space": false,
-			"panel_scale": 0.0, "snow_amount": 0.35, "frost": 0.25, "metallic_base": 0.05, "roughness_base": 0.62,
-		}), true)
-	if use_glow:
-		var glow_mesh := HothGeometry.commit(glow_st)
-		var glow_mat := StandardMaterial3D.new()
-		glow_mat.albedo_color = post_col
-		glow_mat.emission_enabled = true
-		glow_mat.emission = post_col
-		glow_mat.emission_energy_multiplier = 2.0
-		glow_mat.roughness = 0.4
-		_add_mesh(parent, "GuidePostLights" if kind == "beacon" or kind == "route_post" else "RoutePostLights", glow_mesh, glow_mat)
+		_add_mesh(parent, node_name, mesh, _unshaded(Color.WHITE if use_vertex_colors else mark_col, use_vertex_colors))
 
 
 static func _build_ice_chunks(parent: Node3D, pts: Array[Vector2], half: float, y: float) -> void:
@@ -310,10 +229,12 @@ static func _dashed_edge_mesh(pts: Array[Vector2], lateral: float, side: float, 
 	return HothGeometry.commit(st)
 
 
-static func _unshaded(color: Color) -> StandardMaterial3D:
+static func _unshaded(color: Color, vertex_colors: bool = false) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = color
+	if vertex_colors:
+		mat.vertex_color_use_as_albedo = true
 	mat.disable_receive_shadows = true
 	return mat
 

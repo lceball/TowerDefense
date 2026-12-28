@@ -9,6 +9,7 @@ extends Node3D
 ## (Kern + Mantel + Halo), Partikel-MultiMesh und Kernlicht. Die Aktivierung ist
 ## gestaffelt: LEDs -> Kern -> Ringe -> Strahl. Keine externen Assets.
 
+const SurfaceLibrary := preload("res://scripts/world/surface_library.gd")
 const LED_COUNT := 12
 const BEAM_HEIGHT := 4.55
 const MOTE_COUNT := 26
@@ -32,7 +33,7 @@ var _ring_mats: Array[StandardMaterial3D] = []
 var _trace_mat: StandardMaterial3D
 var _led_mats: Array[StandardMaterial3D] = []
 var _led_states: Array[float] = []
-var _pylon_mat: StandardMaterial3D
+var _pylon_mat: ShaderMaterial
 var _pylon_tip_mat: StandardMaterial3D
 var _gantry_mats: Array[StandardMaterial3D] = []
 var _beam_mat: ShaderMaterial
@@ -45,10 +46,11 @@ var _gantry_nodes: Array[MeshInstance3D] = []
 var _light: OmniLight3D
 var _mote_mesh: MultiMesh
 var _motes: Array[Dictionary] = []
-var _metal_dark: StandardMaterial3D
-var _metal_mid: StandardMaterial3D
-var _metal_light: StandardMaterial3D
-var _metal_black: StandardMaterial3D
+var _metal_dark: ShaderMaterial
+var _metal_mid: ShaderMaterial
+var _metal_light: ShaderMaterial
+var _metal_black: ShaderMaterial
+var _mesh_cache: Dictionary = {}
 var _glow_power := 0.0
 var _beam_build := 0.0
 var _core_power := 0.0
@@ -61,13 +63,13 @@ func _ready() -> void:
 		_build()
 
 
-func _make_metal(color: Color, metallic := 0.75, roughness := 0.34) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.metallic = metallic
-	mat.roughness = roughness
-	mat.metallic_specular = 0.65
-	return mat
+## Facettiertes Hologramm-Metall aus der zentralen Materialbibliothek: matte bis
+## seidige Flächen, kräftige Facettentöne und harte Kanten statt glatter PBR-Optik.
+func _make_metal(color: Color, metallic := 0.55, roughness := 0.40) -> ShaderMaterial:
+	return SurfaceLibrary.colored("holo_metal_lp", color, {
+		"metallic_base": clampf(metallic, 0.0, 0.80), "roughness_base": clampf(roughness, 0.24, 0.92),
+		"facet_tint": 0.32, "facet_edge": 0.58,
+	})
 
 
 func _make_emitter(base: Color, additive := false) -> StandardMaterial3D:
@@ -93,13 +95,44 @@ func _set_glow(mat: StandardMaterial3D, power: float, alpha := 1.0) -> void:
 		mat.albedo_color = Color(clampf(base.r * k, 0.0, 1.6), clampf(base.g * k, 0.0, 1.6), clampf(base.b * k, 0.0, 1.6), 1.0)
 
 
-func _add_cyl(parent: Node3D, node_name: String, r_top: float, r_bottom: float, height: float, y: float, mat: Material, segments := 64) -> MeshInstance3D:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = r_top
-	mesh.bottom_radius = r_bottom
-	mesh.height = height
-	mesh.radial_segments = segments
-	mesh.rings = 1
+## Abgeschrägte Trommel (Low-Poly-Zylinder): Der Mantel läuft oben und unten in
+## eine schmale Fase aus, sodass der Rand eine eigene Lichtfacette bekommt.
+func _beveled_cyl_mesh(r_top: float, r_bottom: float, height: float, sides: int, bevel: float) -> ArrayMesh:
+	var key := "bcyl|%.3f|%.3f|%.3f|%d|%.3f" % [r_top, r_bottom, height, sides, bevel]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as ArrayMesh
+	var st := HothGeometry.begin()
+	var hh := height * 0.5
+	var bev := clampf(bevel, 0.0, minf(height * 0.3, minf(r_top, r_bottom) * 0.35))
+	# Ringe von unten nach oben: (y, Radius).
+	var ys: Array[float] = [-hh, -hh + bev, hh - bev, hh]
+	var rs: Array[float] = [maxf(r_bottom - bev, 0.001), r_bottom, r_top, maxf(r_top - bev, 0.001)]
+	for k in 3:
+		for s in sides:
+			var a0 := TAU * float(s) / float(sides)
+			var a1 := TAU * float(s + 1) / float(sides)
+			var am := (a0 + a1) * 0.5
+			var out := Vector3(cos(am), (0.35 if k == 0 else (-0.35 if k == 2 else 0.0)), sin(am))
+			var p00 := Vector3(cos(a0) * float(rs[k]), float(ys[k]), sin(a0) * float(rs[k]))
+			var p01 := Vector3(cos(a1) * float(rs[k]), float(ys[k]), sin(a1) * float(rs[k]))
+			var p10 := Vector3(cos(a0) * float(rs[k + 1]), float(ys[k + 1]), sin(a0) * float(rs[k + 1]))
+			var p11 := Vector3(cos(a1) * float(rs[k + 1]), float(ys[k + 1]), sin(a1) * float(rs[k + 1]))
+			HothGeometry.add_quad(st, p00, p01, p11, p10, Color.WHITE, out)
+	# Deckel oben und unten als Facettenfächer.
+	for s in sides:
+		var a0 := TAU * float(s) / float(sides)
+		var a1 := TAU * float(s + 1) / float(sides)
+		HothGeometry.add_tri(st, Vector3(0.0, hh, 0.0), Vector3(cos(a0) * float(rs[3]), hh, sin(a0) * float(rs[3])), Vector3(cos(a1) * float(rs[3]), hh, sin(a1) * float(rs[3])), Color.WHITE, Vector3.UP)
+		HothGeometry.add_tri(st, Vector3(0.0, -hh, 0.0), Vector3(cos(a0) * float(rs[0]), -hh, sin(a0) * float(rs[0])), Vector3(cos(a1) * float(rs[0]), -hh, sin(a1) * float(rs[0])), Color.WHITE, Vector3.DOWN)
+	var mesh := HothGeometry.commit(st)
+	_mesh_cache[key] = mesh
+	return mesh
+
+
+func _add_cyl(parent: Node3D, node_name: String, r_top: float, r_bottom: float, height: float, y: float, mat: Material, segments := 12) -> MeshInstance3D:
+	# Bewusst wenige, klar sichtbare Facetten (8–12 Seiten) mit abgeschrägtem Rand.
+	var sides := clampi(segments, 8, 12)
+	var mesh := _beveled_cyl_mesh(r_top, r_bottom, height, sides, minf(0.045, height * 0.22))
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
 	mi.mesh = mesh
@@ -110,12 +143,53 @@ func _add_cyl(parent: Node3D, node_name: String, r_top: float, r_bottom: float, 
 	return mi
 
 
+## Abgeschrägter Quader als facettiertes Mesh (44 Dreiecke) mit Cache.
+func _chamfer_mesh(box_size: Vector3, bevel := -1.0) -> ArrayMesh:
+	var key := "cham|%.3f|%.3f|%.3f|%.3f" % [box_size.x, box_size.y, box_size.z, bevel]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as ArrayMesh
+	var st := HothGeometry.begin()
+	HothGeometry.add_chamfer_box_basis(st, Vector3.ZERO, box_size, Color.WHITE, Basis.IDENTITY, bevel)
+	var mesh := HothGeometry.commit(st)
+	_mesh_cache[key] = mesh
+	return mesh
+
+
+## Verjüngter Prismenkörper (Sockel breit, Kopf schmal und leicht versetzt) für
+## Emitter-Pylonen und Stabilisierungspods: klare Kristallform statt Quader.
+func _tapered_mesh(box_size: Vector3, top_scale := 0.55, top_shift_z := 0.0) -> ArrayMesh:
+	var key := "taper|%.3f|%.3f|%.3f|%.3f|%.3f" % [box_size.x, box_size.y, box_size.z, top_scale, top_shift_z]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as ArrayMesh
+	var st := HothGeometry.begin()
+	var hx := box_size.x * 0.5
+	var hy := box_size.y * 0.5
+	var hz := box_size.z * 0.5
+	var tx := hx * top_scale
+	var tz := hz * top_scale
+	var b0 := Vector3(-hx, -hy, -hz)
+	var b1 := Vector3(hx, -hy, -hz)
+	var b2 := Vector3(hx, -hy, hz)
+	var b3 := Vector3(-hx, -hy, hz)
+	var t0 := Vector3(-tx, hy, -tz + top_shift_z)
+	var t1 := Vector3(tx, hy, -tz + top_shift_z)
+	var t2 := Vector3(tx, hy, tz + top_shift_z)
+	var t3 := Vector3(-tx, hy, tz + top_shift_z)
+	HothGeometry.add_quad(st, t0, t1, t2, t3, Color.WHITE, Vector3.UP)
+	HothGeometry.add_quad(st, b3, b2, b1, b0, Color.WHITE, Vector3.DOWN)
+	HothGeometry.add_quad(st, b3, b2, t2, t3, Color.WHITE, Vector3.BACK)
+	HothGeometry.add_quad(st, b1, b0, t0, t1, Color.WHITE, Vector3.FORWARD)
+	HothGeometry.add_quad(st, b0, b3, t3, t0, Color.WHITE, Vector3.LEFT)
+	HothGeometry.add_quad(st, b2, b1, t1, t2, Color.WHITE, Vector3.RIGHT)
+	var mesh := HothGeometry.commit(st)
+	_mesh_cache[key] = mesh
+	return mesh
+
+
 func _add_box(parent: Node3D, node_name: String, box_size: Vector3, pos: Vector3, mat: Material, rot_y := 0.0) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	mesh.size = box_size
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
-	mi.mesh = mesh
+	mi.mesh = _chamfer_mesh(box_size)
 	mi.material_override = mat
 	mi.position = pos
 	mi.rotation.y = rot_y
@@ -124,12 +198,20 @@ func _add_box(parent: Node3D, node_name: String, box_size: Vector3, pos: Vector3
 	return mi
 
 
-func _add_torus(parent: Node3D, node_name: String, inner: float, outer: float, y: float, mat: Material, rings := 64, ring_segs := 8) -> MeshInstance3D:
-	var mesh := TorusMesh.new()
-	mesh.inner_radius = inner
-	mesh.outer_radius = outer
-	mesh.rings = rings
-	mesh.ring_segments = ring_segs
+func _add_tapered(parent: Node3D, node_name: String, box_size: Vector3, pos: Vector3, mat: Material, rot_y: float, top_scale: float, top_shift_z: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = _tapered_mesh(box_size, top_scale, top_shift_z)
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation.y = rot_y
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+func _add_torus(parent: Node3D, node_name: String, inner: float, outer: float, y: float, mat: Material, rings := 20, ring_segs := 4) -> MeshInstance3D:
+	var mesh := HothGeometry.build_torus_mesh(inner, outer, rings, ring_segs)
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
 	mi.mesh = mesh
@@ -161,28 +243,25 @@ func _build() -> void:
 	if built:
 		return
 	built = true
-	_metal_dark = _make_metal(Color(0.030, 0.066, 0.112), 0.84, 0.32)
-	_metal_mid = _make_metal(Color(0.066, 0.140, 0.225), 0.76, 0.28)
-	_metal_light = _make_metal(Color(0.110, 0.215, 0.315), 0.70, 0.26)
-	_metal_black = _make_metal(Color(0.012, 0.026, 0.046), 0.55, 0.46)
+	# Seidige Low-Poly-Metalle mit klaren Facetten (Metallic 0,40–0,58, Rauheit 0,36–0,54).
+	_metal_dark = _make_metal(Color(0.070, 0.145, 0.225), 0.58, 0.42)
+	_metal_mid = _make_metal(Color(0.125, 0.245, 0.355), 0.56, 0.38)
+	_metal_light = _make_metal(Color(0.220, 0.380, 0.490), 0.52, 0.36)
+	_metal_black = _make_metal(Color(0.040, 0.080, 0.135), 0.40, 0.54)
 
 	# --- Gestufter Sockel / Kommandotisch ---------------------------------
-	_add_cyl(self, "OuterDais", 2.72, 2.82, 0.12, -0.20, _metal_black, 80)
-	_add_torus(self, "DaisTrim", 2.58, 2.68, -0.125, _metal_light, 88, 6)
-	_add_cyl(self, "BaseRing", 2.36, 2.44, 0.16, -0.09, _metal_dark, 72)
-	_add_cyl(self, "StepPlate", 1.98, 2.06, 0.13, 0.005, _metal_mid, 64)
-	_add_cyl(self, "InnerDeck", 1.46, 1.52, 0.11, 0.085, _metal_dark, 56)
-	_add_cyl(self, "EmitterWell", 0.88, 0.94, 0.09, 0.135, _metal_black, 48)
+	_add_cyl(self, "OuterDais", 2.72, 2.82, 0.12, -0.20, _metal_black, 12)
+	_add_torus(self, "DaisTrim", 2.58, 2.68, -0.125, _metal_light, 28, 4)
+	_add_cyl(self, "BaseRing", 2.36, 2.44, 0.16, -0.09, _metal_dark, 12)
+	_add_cyl(self, "StepPlate", 1.98, 2.06, 0.13, 0.005, _metal_mid, 12)
+	_add_cyl(self, "InnerDeck", 1.46, 1.52, 0.11, 0.085, _metal_dark, 12)
+	_add_cyl(self, "EmitterWell", 0.88, 0.94, 0.09, 0.135, _metal_black, 12)
 
 	# --- Energiezentrum ----------------------------------------------------
 	_core_mat = _make_emitter(CYAN)
 	_core_lens_mat = _make_emitter(ICE_WHITE)
-	_add_cyl(self, "CoreChamber", 0.58, 0.64, 0.075, 0.165, _core_mat, 48)
-	var lens := SphereMesh.new()
-	lens.radius = 0.52
-	lens.height = 1.04
-	lens.radial_segments = 36
-	lens.rings = 16
+	_add_cyl(self, "CoreChamber", 0.58, 0.64, 0.075, 0.165, _core_mat, 10)
+	var lens := HothGeometry.build_icosphere_mesh(0.52, 2)
 	var lens_mi := MeshInstance3D.new()
 	lens_mi.name = "CoreLens"
 	lens_mi.mesh = lens
@@ -206,23 +285,21 @@ func _build() -> void:
 		_ring_mats.append(mat)
 		mat.set_meta("power", 0.0)
 		mat.set_meta("factor", float(spec[3]))
-		_add_torus(self, "EnergyRing%d" % i, float(spec[0]), float(spec[1]), float(spec[2]), mat, 72, 8)
+		_add_torus(self, "EnergyRing%d" % i, float(spec[0]), float(spec[1]), float(spec[2]), mat, 24, 4)
 
 	# Fokussierlinsenkranz um den Kern.
 	var lens_ring_mat := _make_emitter(CYAN.lerp(ICE_WHITE, 0.45))
 	_ring_mats.append(lens_ring_mat)
 	lens_ring_mat.set_meta("power", 0.0)
 	lens_ring_mat.set_meta("factor", 0.55)
-	_add_torus(self, "LensArray", 0.46, 0.515, 0.235, lens_ring_mat, 48, 8)
+	_add_torus(self, "LensArray", 0.46, 0.515, 0.235, lens_ring_mat, 20, 4)
 
 	# --- 12 Leiterkanaele + Kontaktpads als MultiMesh ----------------------
 	_trace_mat = _make_emitter(Color(0.22, 0.58, 0.94))
-	var channel_mesh := BoxMesh.new()
-	channel_mesh.size = Vector3(0.036, 0.012, 0.86)
+	var channel_mesh := _chamfer_mesh(Vector3(0.036, 0.014, 0.86), 0.006)
 	var traces: Array[Transform3D] = []
 	var pads: Array[Transform3D] = []
-	var pad_mesh := BoxMesh.new()
-	pad_mesh.size = Vector3(0.10, 0.028, 0.075)
+	var pad_mesh := _chamfer_mesh(Vector3(0.10, 0.030, 0.075), 0.010)
 	for i in 12:
 		var ang := TAU * float(i) / 12.0 + 0.12
 		var rot := Basis(Vector3.UP, ang)
@@ -233,8 +310,7 @@ func _build() -> void:
 	_add_multimesh(self, "ContactPads", pad_mesh, pads, _trace_mat, AABB(Vector3(-2.2, 0.10, -2.2), Vector3(4.4, 0.10, 4.4)))
 
 	# --- 24 Deck-Klammern (MultiMesh, Metall) ------------------------------
-	var stud_mesh := BoxMesh.new()
-	stud_mesh.size = Vector3(0.15, 0.045, 0.075)
+	var stud_mesh := _chamfer_mesh(Vector3(0.15, 0.050, 0.075), 0.014)
 	var studs: Array[Transform3D] = []
 	for i in 24:
 		var ang := TAU * float(i) / 24.0
@@ -242,8 +318,7 @@ func _build() -> void:
 	_add_multimesh(self, "DeckStuds", stud_mesh, studs, _metal_light, AABB(Vector3(-2.0, 0.04, -2.0), Vector3(4.0, 0.10, 4.0)))
 
 	# --- 48 Rand-Ticks (MultiMesh, helles Metall) --------------------------
-	var tick_mesh := BoxMesh.new()
-	tick_mesh.size = Vector3(0.022, 0.018, 0.15)
+	var tick_mesh := _chamfer_mesh(Vector3(0.028, 0.020, 0.15), 0.007)
 	var ticks: Array[Transform3D] = []
 	for i in 48:
 		var ang := TAU * float(i) / 48.0
@@ -252,23 +327,37 @@ func _build() -> void:
 		ticks.append(Transform3D(Basis(Vector3.UP, ang).scaled(Vector3(1.0, 1.0, sc)), Vector3(sin(ang) * 2.14, 0.075, cos(ang) * 2.14)))
 	_add_multimesh(self, "RimTicks", tick_mesh, ticks, _metal_light, AABB(Vector3(-2.4, 0.03, -2.4), Vector3(4.8, 0.10, 4.8)))
 
-	# --- 6 Emitter-Pylonen mit Linsenspitzen -------------------------------
+	# --- Gepanzerte Sockelrippen und Nietenkranz (MultiMesh, Metall) --------
+	var rib_mesh := _chamfer_mesh(Vector3(0.26, 0.085, 0.40), 0.035)
+	var ribs: Array[Transform3D] = []
+	for i in 12:
+		var ang := TAU * float(i) / 12.0 + 0.13
+		ribs.append(Transform3D(Basis(Vector3.UP, ang), Vector3(sin(ang) * 2.62, -0.135, cos(ang) * 2.62)))
+	_add_multimesh(self, "DaisArmor", rib_mesh, ribs, _metal_light, AABB(Vector3(-2.95, -0.20, -2.95), Vector3(5.9, 0.16, 5.9)))
+	var bolt_mesh := _chamfer_mesh(Vector3(0.11, 0.05, 0.11), 0.022)
+	var bolts: Array[Transform3D] = []
+	for i in 24:
+		var ang := TAU * float(i) / 24.0 + 0.07
+		bolts.append(Transform3D(Basis(Vector3.UP, ang + PI * 0.25), Vector3(sin(ang) * 2.02, 0.078, cos(ang) * 2.02)))
+	_add_multimesh(self, "DaisBolts", bolt_mesh, bolts, _metal_dark, AABB(Vector3(-2.2, 0.03, -2.2), Vector3(4.4, 0.09, 4.4)))
+
+	# --- 6 Emitter-Pylonen mit Linsenspitzen (verjüngte Facettenprismen) ---
 	_pylon_mat = _metal_mid
 	_pylon_tip_mat = _make_emitter(CYAN.lerp(ICE_WHITE, 0.25))
 	for i in 6:
 		var ang := TAU * float(i) / 6.0 + TAU / 12.0
 		var r := 1.12
-		var pylon := _add_box(self, "EmitterPylon%d" % i, Vector3(0.16, 0.34, 0.22), Vector3(sin(ang) * r, 0.255, cos(ang) * r), _pylon_mat, ang)
+		var pylon := _add_tapered(self, "EmitterPylon%d" % i, Vector3(0.20, 0.34, 0.26), Vector3(sin(ang) * r, 0.255, cos(ang) * r), _pylon_mat, ang, 0.52, -0.035)
 		pylon.rotation.x = deg_to_rad(-16.0)
 		var tip := _add_box(self, "EmitterTip%d" % i, Vector3(0.085, 0.095, 0.115), Vector3(sin(ang) * (r - 0.09), 0.43, cos(ang) * (r - 0.09)), _pylon_tip_mat, ang)
 		tip.rotation.x = deg_to_rad(-28.0)
 
-	# --- 4 Stabilisierungspods an den Diagonalen ---------------------------
+	# --- 4 Stabilisierungspods an den Diagonalen (Facettenkörper) ----------
 	for i in 4:
 		var ang := TAU * (float(i) + 0.5) / 4.0
 		var r := 2.16
-		_add_box(self, "Pod%d" % i, Vector3(0.50, 0.18, 0.66), Vector3(sin(ang) * r, 0.005, cos(ang) * r), _metal_mid, ang)
-		_add_box(self, "Cap%d" % i, Vector3(0.34, 0.07, 0.46), Vector3(sin(ang) * r, 0.125, cos(ang) * r), _metal_dark, ang)
+		_add_tapered(self, "Pod%d" % i, Vector3(0.50, 0.18, 0.66), Vector3(sin(ang) * r, 0.005, cos(ang) * r), _metal_mid, ang, 0.80, 0.0)
+		_add_tapered(self, "Cap%d" % i, Vector3(0.34, 0.07, 0.46), Vector3(sin(ang) * r, 0.125, cos(ang) * r), _metal_dark, ang, 0.66, 0.0)
 		_add_box(self, "Strip%d" % i, Vector3(0.05, 0.035, 0.50), Vector3(sin(ang) * (r - 0.10), 0.166, cos(ang) * (r - 0.10)), _trace_mat if i % 2 == 0 else _make_emitter(WARM), ang)
 
 	# --- Status-LEDs (nacheinander aktiviert) ------------------------------
@@ -292,16 +381,16 @@ func _build() -> void:
 		mi.material_override = mat
 		match i:
 			0:
-				mi.mesh = HothGeometry.build_ring_mesh(1.54, 1.60, 96, 0.0, 3)
+				mi.mesh = HothGeometry.build_ring_mesh(1.54, 1.60, 36, 0.0, 3)
 				mi.position = Vector3(0.0, 0.34, 0.0)
 			1:
-				mi.mesh = HothGeometry.build_ring_mesh(1.90, 1.95, 112, 0.0, 5)
+				mi.mesh = HothGeometry.build_ring_mesh(1.90, 1.95, 40, 0.0, 5)
 				mi.position = Vector3(0.0, 0.055, 0.0)
 			2:
-				mi.mesh = HothGeometry.build_ring_mesh(0.94, 0.985, 64, 0.0, 4)
+				mi.mesh = HothGeometry.build_ring_mesh(0.94, 0.985, 28, 0.0, 4)
 				mi.position = Vector3(0.0, 0.285, 0.0)
 			_:
-				mi.mesh = HothGeometry.build_ring_mesh(2.48, 2.535, 128, 0.0, 4)
+				mi.mesh = HothGeometry.build_ring_mesh(2.48, 2.535, 44, 0.0, 4)
 				mi.position = Vector3(0.0, -0.065, 0.0)
 		add_child(mi)
 		_gantry_nodes.append(mi)
@@ -335,12 +424,7 @@ func _build() -> void:
 	_mote_mesh = MultiMesh.new()
 	_mote_mesh.transform_format = MultiMesh.TRANSFORM_3D
 	_mote_mesh.instance_count = MOTE_COUNT
-	var mote_sphere := SphereMesh.new()
-	mote_sphere.radius = 0.028
-	mote_sphere.height = 0.056
-	mote_sphere.radial_segments = 6
-	mote_sphere.rings = 3
-	_mote_mesh.mesh = mote_sphere
+	_mote_mesh.mesh = HothGeometry.build_icosphere_mesh(0.028, 0)
 	var mmat := _make_emitter(Color(0.60, 0.92, 1.0), true)
 	mmat.albedo_color = Color(0.55, 0.90, 1.0, 0.75)
 	var mmi := MultiMeshInstance3D.new()
@@ -375,14 +459,7 @@ func _build() -> void:
 
 
 func _build_beam(node_name: String, base_radius: float, top_radius: float, mat: ShaderMaterial) -> MeshInstance3D:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = top_radius
-	mesh.bottom_radius = base_radius
-	mesh.height = BEAM_HEIGHT
-	mesh.radial_segments = 40
-	mesh.rings = 16
-	mesh.cap_top = false
-	mesh.cap_bottom = false
+	var mesh := HothGeometry.build_cyl_mesh(top_radius, base_radius, BEAM_HEIGHT, 16, false, false)
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
 	mi.mesh = mesh

@@ -13,7 +13,8 @@
     "test_dynamic_events",
     "test_prep_window",
     "test_routes_system",
-    "test_hoth_campaign"
+    "test_hoth_campaign",
+    "test_headquarters"
   ],
   "full": "ALL",
   "modules": {
@@ -21,7 +22,7 @@
       "suites": ["test_game_data", "test_economy", "test_wave_manager", "test_campaign_architecture", "test_hoth_campaign", "test_node_pool", "test_projectile_pool", "test_targeting"]
     },
     "campaign": {
-      "suites": ["test_hoth_campaign", "test_campaign_architecture", "test_campaign_screen", "test_galaxy_selection", "test_phase2_integration"]
+      "suites": ["test_hoth_campaign", "test_campaign_architecture", "test_campaign_screen", "test_galaxy_selection", "test_phase2_integration", "test_headquarters"]
     },
     "enemy": {
       "suites": ["test_enemy", "test_new_enemies", "test_enemy_models", "test_enemy_factions", "test_enemy_gait_and_atat_neck", "test_boss_phases", "test_combat_system", "test_phase4_4_qa", "test_game_scene"]
@@ -51,13 +52,13 @@
       "suites": ["test_hoth_world", "test_hoth_campaign", "test_snow_overlay", "test_visual_design", "test_orbit_camera", "test_game_scene"]
     },
     "audio": {
-      "suites": ["test_audio_system", "test_game_settings", "test_phase4_4_qa"]
+      "suites": ["test_audio_system", "test_game_settings", "test_phase4_4_qa", "test_headquarters"]
     },
     "settings": {
       "suites": ["test_game_settings", "test_graphics_and_settings_overhaul", "test_settings_panel", "test_audio_system", "test_main_menu"]
     },
     "ui": {
-      "suites": ["test_hud", "test_ui_overhaul", "test_ui_style", "test_ui_ux_overhaul", "test_placement_preview", "test_prep_window", "test_campaign_screen", "test_galaxy_selection", "test_hoth_campaign", "test_main_menu", "test_space_menu", "test_settings_panel"]
+      "suites": ["test_hud", "test_ui_overhaul", "test_ui_style", "test_ui_ux_overhaul", "test_placement_preview", "test_prep_window", "test_campaign_screen", "test_galaxy_selection", "test_hoth_campaign", "test_main_menu", "test_space_menu", "test_settings_panel", "test_headquarters"]
     },
     "placement": {
       "suites": ["test_placement_rules", "test_placement_preview", "test_hud", "test_game_scene", "test_economy"]
@@ -118,6 +119,8 @@
     {"pattern": "scripts/ui/main_menu.gd", "suites": ["test_main_menu", "test_space_menu", "test_ui_overhaul", "test_ui_ux_overhaul", "test_game_settings", "test_campaign_screen", "test_audio_system"]},
     {"pattern": "scripts/ui/snow_overlay.gd", "suites": ["test_snow_overlay", "test_graphics_and_settings_overhaul", "test_visual_design"]},
     {"pattern": "scripts/ui/ui_style.gd", "suites": "ALL"},
+    {"pattern": "scripts/ui/headquarters.gd", "suites": ["test_headquarters", "test_campaign_screen", "test_game_scene", "test_phase4_4_qa", "test_save_system"]},
+    {"pattern": "scripts/ui/republic_design.gd", "suites": ["test_main_menu", "test_headquarters", "test_ui_style", "test_game_scene"]},
     {"pattern": "scripts/ui/*.gd", "suites": ["test_hud", "test_ui_overhaul", "test_ui_style", "test_ui_ux_overhaul", "test_game_scene", "test_phase4_4_qa", "test_campaign_screen", "test_galaxy_selection"], "fallback": true},
     {"pattern": "scripts/world/hoth_world.gd", "suites": ["test_hoth_campaign", "test_hoth_world", "test_snow_overlay", "test_visual_design", "test_routes_system", "test_orbit_camera", "test_game_scene", "test_phase4_4_qa", "test_graphics_and_settings_overhaul"]},
     {"pattern": "scripts/world/route_visuals.gd", "suites": ["test_routes_system", "test_hoth_campaign", "test_hoth_world", "test_visual_design", "test_phase2_integration"]},
@@ -125,6 +128,9 @@
     {"pattern": "scripts/world/event_visuals.gd", "suites": ["test_dynamic_events", "test_hoth_world", "test_visual_design", "test_phase2_integration"]},
     {"pattern": "scripts/world/hoth_weather.gd", "suites": ["test_snow_overlay", "test_graphics_and_settings_overhaul", "test_hoth_world", "test_visual_design"]},
     {"pattern": "scripts/world/hoth_environment.gd", "suites": ["test_hoth_world", "test_visual_design", "test_graphics_and_settings_overhaul"]},
+    {"pattern": "scripts/world/hq_*.gd", "suites": ["test_headquarters"]},
+    {"pattern": "scripts/world/venator_window.gd", "suites": ["test_main_menu", "test_headquarters", "test_game_scene", "test_space_menu"]},
+    {"pattern": "scripts/world/surface_texture_library.gd", "suites": ["test_main_menu", "test_headquarters", "test_space_menu"]},
     {"pattern": "scripts/world/*.gd", "suites": ["test_hoth_campaign", "test_hoth_world", "test_visual_design", "test_game_scene", "test_character_overhaul", "test_orbit_camera", "test_graphics_and_settings_overhaul", "test_snow_overlay"], "fallback": true},
     {"pattern": "scripts/*.gd", "suites": "ALL", "fallback": true},
     {"pattern": "tools/**/*.gd", "suites": ["test_workflow_tools"]},

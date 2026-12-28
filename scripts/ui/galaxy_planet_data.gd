@@ -24,7 +24,7 @@ const BODIES: Array[Dictionary] = [
 		"playable": true,
 		"placeholder": false,
 		"seed": 11,
-		"subdivisions": 4,
+		"subdivisions": 3,
 		"overview_scale": 0.90,
 		"zoom_scale": 1.42,
 		"yaw_offset": 0.0,
@@ -32,12 +32,12 @@ const BODIES: Array[Dictionary] = [
 		"roll_offset": -0.12,
 		"description": "Eiswelt am äußeren Rand. Sechs Einsatzorte sind direkt auf der Planetenoberfläche verankert.",
 		"markers": {
-			"echo_base": {"lon": -22.0, "lat": 20.0},
-			"whiteout_canyon": {"lon": 8.0, "lat": 38.0},
-			"frozen_lake": {"lon": -44.0, "lat": -6.0},
-			"abandoned_iceworks": {"lon": 40.0, "lat": 2.0},
-			"shattered_ridge": {"lon": -8.0, "lat": -34.0},
-			"glacier_fortress": {"lon": 56.0, "lat": 24.0},
+			"echo_base": {"lon": -32.0, "lat": 20.0},
+			"whiteout_canyon": {"lon": 16.0, "lat": 38.0},
+			"frozen_lake": {"lon": 26.0, "lat": -14.0},
+			"abandoned_iceworks": {"lon": 146.0, "lat": 16.0},
+			"shattered_ridge": {"lon": 176.0, "lat": -16.0},
+			"glacier_fortress": {"lon": -140.0, "lat": 12.0},
 		},
 	},
 	{
@@ -187,7 +187,7 @@ static func planet_profile(planet_id: String) -> Dictionary:
 		"playable": bool(body.get("playable", false)),
 		"placeholder": bool(body.get("placeholder", false)),
 		"seed": int(body.get("seed", campaign_planet.get("seed", 11))),
-		"subdivisions": int(body.get("subdivisions", 4)),
+		"subdivisions": int(body.get("subdivisions", 3)),
 		"overview_scale": float(body.get("overview_scale", 0.84)),
 		"zoom_scale": float(body.get("zoom_scale", 1.42)),
 		"yaw_offset": float(body.get("yaw_offset", 0.0)),
@@ -259,6 +259,65 @@ static func surface_direction(planet_id: String, level_id: String) -> Vector3:
 	if def.is_empty():
 		return Vector3.ZERO
 	return def["surface_dir"] as Vector3
+
+
+## Grosskreisbogen (Slerp) zwischen zwei Oberflaechenrichtungen auf der Einheitskugel.
+static func route_arc_points(dir_a: Vector3, dir_b: Vector3, samples: int = 32) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var a := dir_a.normalized()
+	var b := dir_b.normalized()
+	var steps := maxi(2, samples)
+	for i in steps:
+		var t := float(i) / float(steps - 1)
+		out.append(a.slerp(b, t).normalized())
+	return out
+
+
+## Prueft, ob sich zwei Grosskreisbogen (kuerzere Bogen, ohne gemeinsame Enden)
+## auf der Einheitskugel schneiden. Liefert den Schnittpunkt oder Vector3.ZERO.
+static func arc_intersection(a1: Vector3, a2: Vector3, b1: Vector3, b2: Vector3) -> Vector3:
+	var n1 := a1.cross(a2)
+	var n2 := b1.cross(b2)
+	if n1.length_squared() < 0.0000001 or n2.length_squared() < 0.0000001:
+		return Vector3.ZERO
+	n1 = n1.normalized()
+	n2 = n2.normalized()
+	var line := n1.cross(n2)
+	if line.length_squared() < 0.0000001:
+		return Vector3.ZERO
+	line = line.normalized()
+	for sign_v in [1.0, -1.0]:
+		var p: Vector3 = line * float(sign_v)
+		if _point_on_arc(p, a1, a2) and _point_on_arc(p, b1, b2):
+			return p
+	return Vector3.ZERO
+
+
+static func _point_on_arc(p: Vector3, a: Vector3, b: Vector3) -> bool:
+	# p liegt auf dem kuerzeren Bogen a->b, wenn der Winkel a-p-b dem Bogen entspricht.
+	var total := a.angle_to(b)
+	if total < 0.00001:
+		return false
+	var d1 := a.angle_to(p)
+	var d2 := p.angle_to(b)
+	return absf((d1 + d2) - total) < 0.002
+
+
+## Prueft alle nicht benachbarten Segmente der Kampagnenroute auf Kreuzungen.
+## Rueckgabe: Liste der kollidierenden Segmentpaare (leer = kreuzungsfrei).
+static func route_crossings(planet_id: String) -> Array[Dictionary]:
+	var dirs: Array[Vector3] = []
+	for def in markers_for(planet_id):
+		dirs.append((def["surface_dir"] as Vector3).normalized())
+	var hits: Array[Dictionary] = []
+	for i in range(dirs.size() - 1):
+		for j in range(i + 2, dirs.size() - 1):
+			if i == 0 and j == dirs.size() - 2:
+				continue
+			var p := arc_intersection(dirs[i], dirs[i + 1], dirs[j], dirs[j + 1])
+			if p != Vector3.ZERO:
+				hits.append({"segment_a": i, "segment_b": j, "point": p})
+	return hits
 
 
 ## Die zwei Platzhalter-Koerper (Kompatibilitaetsname; reine Darstellung, keine Daten).
@@ -362,6 +421,10 @@ static func mission_details(planet_id: String, level_id: String, progress: Campa
 	var rating := tracker.best_rating(planet_id, level_id) if completed else ""
 	var medals := tracker.best_medals(planet_id, level_id) if completed else 0
 	var objectives_done := tracker.completed_objectives(planet_id, level_id).size() if completed else 0
+	var medal_tier := tracker.best_medal_tier(planet_id, level_id) if completed else ""
+	var best_lives := tracker.best_lives(planet_id, level_id) if completed else 0
+	var best_time := tracker.best_time_seconds(planet_id, level_id) if completed else 0.0
+	var attempts := tracker.attempt_count(planet_id, level_id) if tracker != null else 0
 	var record_text := ""
 	if status == STATUS_COMPLETED:
 		record_text = "Abgeschlossen · Wertung %s · %d %s · %d %s" % [
@@ -369,6 +432,13 @@ static func mission_details(planet_id: String, level_id: String, progress: Campa
 			medals, "Medaille" if medals == 1 else "Medaillen",
 			objectives_done, "Ziel" if objectives_done == 1 else "Ziele",
 		]
+		if not medal_tier.is_empty():
+			record_text += " · Stufe %s" % CampaignProgress.medal_display_name(medal_tier)
+		if best_lives > 0:
+			record_text += " · Bestwert %d Leben" % best_lives
+		if best_time > 0.0:
+			var total_seconds := int(roundf(best_time))
+			record_text += " · Bestzeit %02d:%02d" % [total_seconds / 60, total_seconds % 60]
 	elif status == STATUS_AVAILABLE:
 		record_text = "Noch nicht abgeschlossen · bereit für den Einsatz"
 	else:
@@ -394,6 +464,10 @@ static func mission_details(planet_id: String, level_id: String, progress: Campa
 		"completed": completed,
 		"best_rating": rating,
 		"best_medals": medals,
+		"best_medal_tier": medal_tier,
+		"best_lives": best_lives,
+		"best_time_seconds": best_time,
+		"attempts": attempts,
 		"objectives_done": objectives_done,
 		"record_text": record_text,
 		"unlock_hint": unlock_hint,

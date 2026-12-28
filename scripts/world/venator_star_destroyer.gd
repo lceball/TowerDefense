@@ -20,6 +20,7 @@ var _hull_mat: ShaderMaterial
 var _glow_mat: StandardMaterial3D
 var _engine_mat: StandardMaterial3D
 var _engine_halo_mat: StandardMaterial3D
+var _engine_plume_mat: StandardMaterial3D
 var _stripe_mat: ShaderMaterial
 
 
@@ -41,10 +42,29 @@ func _keel_at(x: float) -> float:
 	return -KEEL_DEPTH * clampf((LENGTH * 0.5 - x) / LENGTH, 0.0, 1.0)
 
 
+## Keilförmiger Körper entlang X (Wurzel bei x0, Spitze bei x1) mit rechteckigem
+## Querschnitt, der sich zur Spitze verjüngt – für Bug-Gabeln und Klingen statt Quadern.
+static func _add_wedge_x(st: SurfaceTool, x0: float, x1: float, y0: float, z0: float, hw0: float, hh0: float, y1: float, z1: float, hw1: float, hh1: float, col_top: Color, col_side: Color, col_bot: Color) -> void:
+	var r_lo_l := Vector3(x0, y0 - hh0, z0 - hw0)
+	var r_lo_r := Vector3(x0, y0 - hh0, z0 + hw0)
+	var r_hi_l := Vector3(x0, y0 + hh0, z0 - hw0)
+	var r_hi_r := Vector3(x0, y0 + hh0, z0 + hw0)
+	var t_lo_l := Vector3(x1, y1 - hh1, z1 - hw1)
+	var t_lo_r := Vector3(x1, y1 - hh1, z1 + hw1)
+	var t_hi_l := Vector3(x1, y1 + hh1, z1 - hw1)
+	var t_hi_r := Vector3(x1, y1 + hh1, z1 + hw1)
+	HothGeometry.add_quad(st, r_hi_l, r_hi_r, t_hi_r, t_hi_l, col_top, Vector3(0.0, 1.0, 0.0))
+	HothGeometry.add_quad(st, r_lo_l, t_lo_l, t_lo_r, r_lo_r, col_bot, Vector3(0.0, -1.0, 0.0))
+	HothGeometry.add_quad(st, r_lo_l, r_hi_l, t_hi_l, t_lo_l, col_side, Vector3(0.0, 0.0, -1.0))
+	HothGeometry.add_quad(st, r_lo_r, t_lo_r, t_hi_r, r_hi_r, col_side, Vector3(0.0, 0.0, 1.0))
+	HothGeometry.add_quad(st, t_lo_l, t_hi_l, t_hi_r, t_lo_r, col_side, Vector3(1.0, 0.0, 0.0))
+	HothGeometry.add_quad(st, r_lo_l, r_lo_r, r_hi_r, r_hi_l, col_side, Vector3(-1.0, 0.0, 0.0))
+
+
 func _build() -> void:
 	# Rumpf und Markierungen mit Panzerplatten-Raster; ohne Dunst.
-	_hull_mat = SurfaceLibrary.create("hull_venator", {}, true)
-	_stripe_mat = SurfaceLibrary.create("hull_stripe", {}, true)
+	_hull_mat = SurfaceLibrary.create("hull_venator_lp", {}, true)
+	_stripe_mat = SurfaceLibrary.create("hull_stripe_lp", {}, true)
 
 	_glow_mat = StandardMaterial3D.new()
 	_glow_mat.albedo_color = Color(1.0, 0.86, 0.66)
@@ -73,6 +93,18 @@ func _build() -> void:
 	_engine_halo_mat.emission_energy_multiplier = 1.4
 	_engine_halo_mat.disable_fog = true
 
+	# Längere, weiche Triebwerksfahne hinter den Düsen (additiv).
+	_engine_plume_mat = StandardMaterial3D.new()
+	_engine_plume_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_engine_plume_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_engine_plume_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_engine_plume_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_engine_plume_mat.albedo_color = Color(0.40, 0.66, 1.0, 0.40)
+	_engine_plume_mat.emission_enabled = true
+	_engine_plume_mat.emission = Color(0.34, 0.58, 1.0)
+	_engine_plume_mat.emission_energy_multiplier = 1.7
+	_engine_plume_mat.disable_fog = true
+
 	_build_hull()
 	_build_superstructure()
 	_build_deck_detail()
@@ -83,15 +115,15 @@ func _build() -> void:
 
 func _build_hull() -> void:
 	var st := HothGeometry.begin()
-	var top_light := Color(0.62, 0.65, 0.70)
-	var top_mid := Color(0.53, 0.56, 0.62)
-	var top_dark := Color(0.45, 0.48, 0.55)
-	var side_col := Color(0.36, 0.40, 0.48)
-	var belt_col := Color(0.29, 0.33, 0.41)
-	var bottom_col := Color(0.21, 0.25, 0.33)
-	var bottom_dark := Color(0.15, 0.19, 0.26)
+	var top_light := Color(0.74, 0.77, 0.82)
+	var top_mid := Color(0.64, 0.67, 0.73)
+	var top_dark := Color(0.54, 0.58, 0.65)
+	var side_col := Color(0.44, 0.48, 0.56)
+	var belt_col := Color(0.34, 0.38, 0.47)
+	var bottom_col := Color(0.25, 0.29, 0.38)
+	var bottom_dark := Color(0.18, 0.22, 0.30)
 	var deck_col := Color(0.12, 0.15, 0.22)
-	var wall_col := Color(0.32, 0.36, 0.44)
+	var wall_col := Color(0.38, 0.42, 0.50)
 
 	var sections: Array[float] = [-110.0, -84.0, -58.0, -32.0, -4.0, 28.0, 52.0, 76.0, 96.0, 110.0]
 	for i in sections.size() - 1:
@@ -170,12 +202,11 @@ func _build_hull() -> void:
 			HothGeometry.add_quad(st, a_i, a_o, a_o - drop, a_i - drop, top_dark, Vector3(-1.0, 0.15, 0.0))
 			HothGeometry.add_quad(st, b_i, b_o, b_o - drop, b_i - drop, top_dark, Vector3(1.0, 0.15, 0.0))
 
-	# --- Bug-Gabel: zwei schlanke, leicht nach außen geneigte Klingen ---------------
+	# --- Bug-Gabel: zwei schlanke, zur Spitze verjüngte Klingen (Facettenkeile) ------
 	for side in [-1.0, 1.0]:
 		var s2: float = float(side)
-		var yaw := Basis(Vector3(0.0, 1.0, 0.0), -s2 * 0.035)
-		HothGeometry.add_box_basis(st, Vector3(113.5, 0.0, s2 * 4.6), Vector3(15.0, 0.7, 1.9), top_mid, yaw)
-		HothGeometry.add_box_basis(st, Vector3(113.5, -0.35, s2 * 4.6), Vector3(12.0, 0.5, 1.2), side_col, yaw)
+		_add_wedge_x(st, 106.0, 122.2, 0.0, s2 * 4.42, 1.0, 0.36, -0.02, s2 * 4.92, 0.30, 0.12, top_light, top_mid, side_col)
+		_add_wedge_x(st, 107.5, 119.8, -0.38, s2 * 4.46, 0.66, 0.24, -0.30, s2 * 4.80, 0.20, 0.09, side_col, belt_col, bottom_col)
 
 	# --- Facettierte Flanken-Pods am Gürtel ----------------------------------------
 	var pod_axis := Basis(Vector3(0.0, 0.0, 1.0), -PI * 0.5)
@@ -217,10 +248,10 @@ func _build_hull() -> void:
 
 func _build_superstructure() -> void:
 	var st := HothGeometry.begin()
-	var c1 := Color(0.64, 0.67, 0.72)
-	var c2 := Color(0.52, 0.55, 0.61)
-	var c3 := Color(0.70, 0.73, 0.77)
-	var c4 := Color(0.42, 0.46, 0.54)
+	var c1 := Color(0.74, 0.77, 0.81)
+	var c2 := Color(0.62, 0.65, 0.71)
+	var c3 := Color(0.80, 0.82, 0.86)
+	var c4 := Color(0.50, 0.54, 0.62)
 	var dark := Color(0.18, 0.22, 0.29)
 	# Gestufter Aufbau hinter der Schiffsmitte (abgeschrägte Facettenstümpfe).
 	StarDestroyer._add_frustum(st, -62.0, -0.2, 0.0, 66.0, 38.0, 60.0, 31.0, 6.2, c2, c1)
@@ -231,12 +262,12 @@ func _build_superstructure() -> void:
 	# Seitliche Terrassenflügel und Strebepfeiler.
 	for side in [-1.0, 1.0]:
 		var s: float = float(side)
-		HothGeometry.add_box(st, Vector3(-56.0, 4.4, s * 16.6), Vector3(30.0, 2.0, 4.0), c3)
-		HothGeometry.add_box(st, Vector3(-40.0, 2.6, s * 15.4), Vector3(20.0, 1.6, 3.2), c1)
+		StarDestroyer._add_beveled_box(st, Vector3(-56.0, 4.4, s * 16.6), Vector3(30.0, 2.0, 4.0), c3)
+		StarDestroyer._add_beveled_box(st, Vector3(-40.0, 2.6, s * 15.4), Vector3(20.0, 1.6, 3.2), c1)
 		for k in 3:
 			var bx := -84.0 + float(k) * 12.0
-			HothGeometry.add_box_basis(st, Vector3(bx, 4.6, s * 15.4), Vector3(2.2, 6.0, 4.0), c2, Basis(Vector3(1.0, 0.0, 0.0), -s * 0.42))
-		HothGeometry.add_sphere(st, Vector3(-52.0, 6.9, s * 13.0), 1.6, c3, 8, 4)
+			StarDestroyer._add_beveled_box(st, Vector3(bx, 4.6, s * 15.4), Vector3(2.2, 6.0, 4.0), c2, Basis(Vector3(1.0, 0.0, 0.0), -s * 0.42))
+		HothGeometry.add_icosphere(st, Vector3(-52.0, 6.9, s * 13.0), 1.6, c3, 1)
 	# Zwei facettierte Brückentürme mit Dachplatte und Antennenmast.
 	for side in [-1.0, 1.0]:
 		var s2: float = float(side)
@@ -285,8 +316,8 @@ func _build_superstructure() -> void:
 func _build_deck_detail() -> void:
 	var st := HothGeometry.begin()
 	var hull_dark := Color(0.28, 0.31, 0.38)
-	var hull_light := Color(0.64, 0.67, 0.72)
-	var red := Color(0.82, 0.24, 0.10)
+	var hull_light := Color(0.76, 0.78, 0.82)
+	var red := Color(0.86, 0.26, 0.10)
 	var glass := Color(0.12, 0.20, 0.34)
 	var axis_x := Basis(Vector3(0.0, 0.0, 1.0), -PI * 0.5)
 	var wing_axis := Basis(Vector3(1.0, 0.0, 0.0), PI * 0.5)
@@ -300,14 +331,14 @@ func _build_deck_detail() -> void:
 				# Kleiner X-Flügler: Rumpf, Nase, Kanzel, vier Flügel mit roten Streifen.
 				HothGeometry.add_box(st, Vector3(x, y, z), Vector3(2.4, 0.46, 0.7), hull_light)
 				HothGeometry.add_cyl(st, Vector3(x + 1.5, y, z), 0.09, 0.32, 0.8, 6, hull_dark, axis_x)
-				HothGeometry.add_sphere(st, Vector3(x - 0.05, y + 0.30, z), 0.28, glass, 8, 4)
+				HothGeometry.add_icosphere(st, Vector3(x - 0.05, y + 0.30, z), 0.28, glass, 1, Basis.from_scale(Vector3(1.0, 0.82, 1.0)))
 				for w in [-1.0, 1.0]:
 					var wb := Basis(Vector3(1.0, 0.0, 0.0), float(w) * 0.34)
 					HothGeometry.add_box_basis(st, Vector3(x - 0.35, y, z + float(w) * 1.0), Vector3(1.3, 0.10, 1.4), hull_light, wb)
 					HothGeometry.add_box_basis(st, Vector3(x - 0.35, y + float(w) * 0.16, z + float(w) * 1.12), Vector3(0.5, 0.06, 1.1), red, wb)
 			else:
-				# Kleiner TIE-Jäger: Kugelkabine mit zwei hexagonalen Solarflügeln.
-				HothGeometry.add_sphere(st, Vector3(x, y + 0.2, z), 0.48, hull_dark, 8, 4)
+				# Kleiner TIE-Jäger: geodätische Facettenkabine mit zwei hexagonalen Solarflügeln.
+				HothGeometry.add_icosphere(st, Vector3(x, y + 0.2, z), 0.48, hull_dark, 1)
 				HothGeometry.add_box(st, Vector3(x, y + 0.2, z), Vector3(0.5, 0.3, 0.5), glass)
 				for w in [-1.0, 1.0]:
 					var wz: float = z + float(w) * 0.74
@@ -323,6 +354,18 @@ func _build_deck_detail() -> void:
 	for side in [-1.0, 1.0]:
 		HothGeometry.add_box(st, Vector3(31.0, DECK_FLOOR + 0.9, float(side) * 2.6), Vector3(3.4, 1.8, 2.2), hull_light)
 		HothGeometry.add_box(st, Vector3(29.6, DECK_FLOOR + 1.2, float(side) * 2.6), Vector3(0.3, 0.7, 1.6), glass)
+	# Flankentürme auf den Flügeln (achteckiger Sockel, Kopf, Zwillingrohre).
+	var turret_xs: Array[float] = [-88.0, -70.0, -52.0, -24.0, 2.0, 20.0, 42.0, 60.0]
+	for i in turret_xs.size():
+		var tx: float = turret_xs[i]
+		var tw := _half_width_at(tx)
+		for side in [-1.0, 1.0]:
+			var ts: float = float(side)
+			var tz: float = ts * tw * (0.84 if i % 2 == 0 else 0.90)
+			HothGeometry.add_cyl(st, Vector3(tx, 0.45, tz), 1.2, 1.6, 1.0, 8, hull_dark)
+			HothGeometry.add_cyl(st, Vector3(tx, 1.15, tz), 0.7, 0.95, 0.7, 8, hull_light)
+			for b in [-1.0, 1.0]:
+				HothGeometry.add_cyl(st, Vector3(tx + 1.5, 1.15, tz + float(b) * 0.42), 0.13, 0.2, 2.4, 6, hull_dark, axis_x)
 	var mesh := HothGeometry.commit(st, _hull_mat)
 	var mi := MeshInstance3D.new()
 	mi.name = "DeckCraft"
@@ -404,6 +447,14 @@ func _build_windows() -> void:
 		var g := _notch_half_at(x)
 		for side in [-1.0, 1.0]:
 			HothGeometry.add_box(st, Vector3(x, -0.30, float(side) * g * 0.94), Vector3(1.2, 0.22, 0.25), Color.WHITE)
+	# Hangarbucht-Leuchtstreifen an der Unterseite (im Menü von unten sichtbar).
+	HothGeometry.add_box(st, Vector3(-36.0, -12.52, 0.0), Vector3(56.0, 0.18, 1.5), Color.WHITE)
+	HothGeometry.add_box(st, Vector3(-38.0, -12.52, -2.2), Vector3(38.0, 0.18, 0.5), Color.WHITE)
+	HothGeometry.add_box(st, Vector3(-38.0, -12.52, 2.2), Vector3(38.0, 0.18, 0.5), Color.WHITE)
+	# Lichterkette entlang der Kielkante.
+	for k in 7:
+		var kx := 4.0 + float(k) * 14.0
+		HothGeometry.add_box(st, Vector3(kx, _keel_at(kx) - 0.28, 0.0), Vector3(2.6, 0.5, 0.9), Color.WHITE)
 	var mesh := HothGeometry.commit(st, _glow_mat)
 	var mi := MeshInstance3D.new()
 	mi.name = "Windows"
@@ -416,11 +467,7 @@ func _build_engines() -> void:
 	var engine_root := Node3D.new()
 	engine_root.name = "Engines"
 	add_child(engine_root)
-	var glow_mesh := SphereMesh.new()
-	glow_mesh.radius = 1.0
-	glow_mesh.height = 2.0
-	glow_mesh.radial_segments = 18
-	glow_mesh.rings = 9
+	var glow_mesh := HothGeometry.build_icosphere_mesh(1.0, 2)
 	var defs: Array = [[-2.5, -37.0, 5.6], [-2.5, -14.0, 6.8], [-2.5, 14.0, 6.8], [-2.5, 37.0, 5.6], [2.5, -26.0, 3.4], [2.5, 26.0, 3.4]]
 	for i in defs.size():
 		var y: float = defs[i][0]
@@ -442,6 +489,14 @@ func _build_engines() -> void:
 		halo.scale = Vector3(1.0, r * 1.55, r * 1.55)
 		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		engine_root.add_child(halo)
+		var plume := MeshInstance3D.new()
+		plume.name = "EnginePlume%d" % i
+		plume.mesh = glow_mesh
+		plume.material_override = _engine_plume_mat
+		plume.position = Vector3(-124.6, y, z)
+		plume.scale = Vector3(5.2, r * 0.74, r * 0.74)
+		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		engine_root.add_child(plume)
 
 
 func get_engine_count() -> int:

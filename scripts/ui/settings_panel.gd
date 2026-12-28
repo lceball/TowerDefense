@@ -45,6 +45,9 @@ const OPTION_SETS := {
 	"snow": {"labels": ["Aus", "Wenig", "Normal", "Viel"], "values": ["off", "low", "normal", "high"]},
 	"env_detail": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
 	"decor": {"labels": ["Niedrig", "Mittel", "Hoch", "Ultra"], "values": ["low", "medium", "high", "ultra"]},
+	"tonemap": {"labels": ["ACES (Standard)", "AgX (weiche Lichter)", "Filmic (flacher)"], "values": ["aces", "agx", "filmic"]},
+	"height_fog": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch"], "values": ["off", "low", "medium", "high"]},
+	"ssr": {"labels": ["Aus", "Niedrig", "Mittel", "Hoch"], "values": ["off", "low", "medium", "high"]},
 	"fps_limit": {"labels": ["Unbegrenzt", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps"], "values": [0, 30, 60, 90, 120, 144, 165, 240]},
 	"default_speed": {"labels": ["1× (Normal)", "2×", "3×", "4×"], "values": [1, 2, 3, 4]},
 	"prep_time": {"labels": ["5 s", "10 s", "15 s", "20 s"], "values": [5, 10, 15, 20]},
@@ -53,6 +56,7 @@ const OPTION_SETS := {
 const SWITCH_SECTION := {
 	"vsync": "graphics",
 	"glow": "graphics",
+	"debanding": "graphics",
 	"mute": "sound",
 	"mute_music": "sound",
 	"mute_ambience": "sound",
@@ -80,11 +84,11 @@ const SELECT_SECTION := {
 }
 
 const QUALITY_HINTS := {
-	"very_low": "Sehr niedrig: 50 % 3D-Auflösung, keine Kantenglättung, keine Schatten, kein SSAO, kein Glow, bilineare Texturen, minimale Partikel/Schnee/Umgebungsdetails, geringe Dekorationssichtweite. Für sehr schwache Hardware.",
-	"low": "Niedrig: 67 % 3D-Auflösung, kein AA, niedrige Schatten, kein SSAO, weniger Partikel/Schnee, geringe Dekorationssichtweite. Deutlich schneller, weicheres Bild.",
-	"medium": "Mittel: 85 % 3D-Auflösung, FXAA, mittlere Schatten (2 Stufen), leichtes SSAO, normale Partikel und mittlere Umgebungsdetails. Ausgewogener Kompromiss.",
-	"high": "Hoch (Standard): volle 3D-Auflösung, FXAA, weiche Schatten in 4 Stufen bis 95 m, voller Schnee und volle Partikel, SSAO aus. Entspricht dem bisherigen Bild.",
-	"ultra": "Ultra: 125 % Supersampling, MSAA 4×, Ultra-Schatten (4 Stufen, 120 m, 8192er-Atlas), SSAO hoch, anisotrope Texturen, mehr Partikel und Schnee. Höchste Qualität, deutlich mehr GPU-Last.",
+	"very_low": "Sehr niedrig: 50 % 3D-Auflösung, keine Kantenglättung, keine Schatten, kein SSAO, kein Glow, bilineare Texturen, minimale Partikel/Schnee/Umgebungsdetails, geringe Dekorationssichtweite, kein Bodendunst, keine Spiegelungen. Für sehr schwache Hardware.",
+	"low": "Niedrig: 67 % 3D-Auflösung, kein AA, niedrige Schatten, kein SSAO, weniger Partikel/Schnee, geringe Dekorationssichtweite, kein Bodendunst, keine Spiegelungen. Deutlich schneller, weicheres Bild.",
+	"medium": "Mittel: 85 % 3D-Auflösung, FXAA, mittlere Schatten (2 Stufen), leichtes SSAO, normale Partikel, Banding-Glättung an, mittlere Umgebungsdetails. Ausgewogener Kompromiss.",
+	"high": "Hoch (Standard): volle 3D-Auflösung, FXAA, weiche Schatten in 4 Stufen bis 95 m, voller Schnee und volle Partikel, SSAO aus, Banding-Glättung an, leichter Bodendunst und leichte Spiegelungen (SSR) auf dem Eis.",
+	"ultra": "Ultra: 125 % Supersampling, MSAA 4×, Ultra-Schatten (4 Stufen, 120 m, 8192er-Atlas), SSAO hoch, anisotrope Texturen, mehr Partikel und Schnee, Bodendunst und Spiegelungen hoch. Höchste Qualität, deutlich mehr GPU-Last.",
 	"custom": "Benutzerdefiniert: eigene Mischung aus Kantenglättung, 3D-Auflösung, Schatten, Nachbearbeitung und Effekten. Eine Voreinstellung oben setzt alles zurück.",
 }
 
@@ -515,9 +519,11 @@ func _build_quality_pane(parent: VBoxContainer) -> void:
 	_add_option_row(pane, "scaling", "3D-Renderauflösung", "Interne Auflösung der 3D-Welt (die Oberfläche bleibt immer in voller Auflösung). Unter 100 % wird das Bild weicher, über 100 % (Supersampling) schärfer und teurer.")
 	_add_option_row(pane, "scaling_mode", "Skalierungsmodus", "Bilinear (einfach), FSR 1.0 oder FSR 2.2 (hochwertige Kantenrekonstruktion bei niedriger Renderauflösung).")
 	_add_option_row(pane, "aa", "Kantenglättung", "Glättet Kanten. FXAA kostet fast nichts, MSAA 2×/4×/8× belastet die GPU deutlich stärker, TAA nutzt zeitliche Glättung. Verfahren schließen sich gegenseitig aus.")
+	_add_switch_row(pane, "debanding", "Banding glätten (Debanding)", "Dithering gegen sichtbare Farbstufen in Himmels- und Nebelverläufen. Kostet praktisch keine Leistung.")
 	_add_section(pane, "Schatten und Umgebung")
 	_add_option_row(pane, "shadows", "Schattenqualität", "Auflösung des Schattenatlas, Reichweite, Filterung und Anzahl der Schattenstufen (Cascades). „Aus“ spart am meisten.")
 	_add_option_row(pane, "ssao", "Umgebungsverdeckung (SSAO)", "Weiche Kontaktschatten in Ecken und Ritzen mit eigener Qualitätsstufe. Kostet spürbar Leistung.")
+	_add_option_row(pane, "ssr", "Spiegelungen (SSR)", "Bildschirmraumreflexionen auf blankem Eis und in den Fahrspuren der Straße. Höhere Stufen spiegeln weiter und feiner; kostet GPU-Zeit.")
 
 
 func _build_advanced_pane(parent: VBoxContainer) -> void:
@@ -526,7 +532,9 @@ func _build_advanced_pane(parent: VBoxContainer) -> void:
 	pane.add_child(_make_intro("Nachbearbeitung, Texturen, Effekte und Umgebung. Alle Optionen wirken sofort zur Vorschau; nur die Anisotropie-Stärke benötigt einen Neustart."))
 	_add_section(pane, "Nachbearbeitung")
 	_add_option_row(pane, "glow", "Leuchteffekte (Glow)", "Weicher Schein um helle Lichter, Triebwerke und Funken.")
+	_add_option_row(pane, "tonemap", "Farbwiedergabe (Tonemapping)", "ACES (Standard, kräftig), AgX (weichere Lichter, weniger Übersättigung) oder Filmic (flacherer Kontrast). Rein Nachbearbeitung.")
 	_add_option_row(pane, "fog", "Nebel / Dunst", "Dichte des exponentiellen Hoth-Dunsts. Weniger Nebel = klarere Sicht, aber weniger Tiefe.")
+	_add_option_row(pane, "height_fog", "Bodendunst (Höhennebel)", "Zusätzlicher Dunst, der in Bodennähe dichter ist – Senken, Straßen und Hügel bekommen mehr Tiefe. Wirkt nur auf Hoth, nicht im Weltraum-Menü.")
 	_add_section(pane, "Texturen")
 	_add_option_row(pane, "texture_filter", "Texturfilterqualität", "Filter der Standard-Materialien: Bilinear (ohne Mipmaps), Trilinear (mit Mipmaps) oder Anisotrop (schärfste Texturen in flachen Winkeln).")
 	_add_option_row(pane, "aniso", "Anisotrope Filterung", "Stärke der anisotropen Filterung (2×/4×/8×/16×). Godot übernimmt die Stärke nur beim Start – Änderung wirkt nach Neustart. Die An/Aus-Wahl steckt in der Texturfilterqualität.")
@@ -534,9 +542,9 @@ func _build_advanced_pane(parent: VBoxContainer) -> void:
 	_add_option_row(pane, "particles", "Partikelqualität (Kampf)", "Menge der Funken, Glut, Rauch- und Trümmerpartikel bei Explosionen und Treffern. Rein optisch – Schaden und Treffererkennung bleiben unverändert.")
 	_add_option_row(pane, "snow", "Schneefall", "Menge der Schneeflocken vor der Szene und des treibenden 3D-Schnees.")
 	_add_option_row(pane, "env_detail", "Umgebungsdetailqualität", "Dichte von Eiskristallstaub und treibendem 3D-Schnee sowie Faktor für die Schneemenge des Overlays.")
-	_add_option_row(pane, "decor", "Dekorationssichtweite", "Wie weit ferne Dekoration (Sternenzerstörer, Snowspeeder) gezeichnet wird. Im Hauptmenü bleibt die Raumkulisse immer vollständig sichtbar.")
+	_add_option_row(pane, "decor", "Dekorationssichtweite", "Wie weit die ferne Dekoration (Sternenzerstörer) gezeichnet wird. Im Hauptmenü bleibt die Raumkulisse immer vollständig sichtbar.")
 	_add_section(pane, "Nicht verwendet")
-	pane.add_child(_make_note("Die Szenen nutzen weder SSIL, noch Bildschirmraumreflexionen (SSR), volumetrischen Nebel oder Tiefenunschärfe – dafür gibt es bewusst keine Optionen. Ein LOD-System ist nicht implementiert; die Dekorationssichtweite übernimmt diese Aufgabe."))
+	pane.add_child(_make_note("Die Szenen nutzen weder SSIL, noch volumetrischen Nebel, Tiefenunschärfe oder Bewegungsunschärfe – dafür gibt es bewusst keine Optionen. Ein LOD-System ist nicht implementiert; die Dekorationssichtweite übernimmt diese Aufgabe."))
 
 
 func _build_sound_pane(parent: VBoxContainer) -> void:

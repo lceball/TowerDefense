@@ -9,14 +9,22 @@ extends RefCounted
 ##
 ## Einheiten-Fortschritt (Erfahrung, Stufe, Skillpunkte, freigeschaltete Fähigkeiten)
 ## liegt seit dem Skill-Tree-Overhaul individuell pro platzierter Einheit in
-## `TowerProgress` und ist Teil der laufenden Schlacht, nicht des Kampagnenspeichers.
-## Es gibt kein Speichersystem für laufende Schlachten; alte Felder ("skills",
-## "skill_points") werden beim Laden ignoriert.
+## `TowerProgress`. Seit dem Kampagnen-Speichersystem (Phase 2) speichert der `SaveManager`
+## diese Einheiten zusätzlich in sicheren Checkpoints zwischen zwei Wellen; alte Felder
+## ("skills", "skill_points") werden beim Laden weiterhin ignoriert.
+##
+## Erweitert um dauerhafte Missionsrekorde (Siege, Niederlagen, Bestzeit, Medaillenstufe
+## Bronze/Silber/Gold). Das äußere Format bleibt Version 3 mit den drei Schlüsseln
+## "version", "levels" und "unlocked"; neue Felder liegen innerhalb der Level-Einträge.
 ##
 ## Speicherort: `EB_PROGRESS_PATH` (Tests/QA) oder `user://campaign_progress.json`.
 ## In Headless-Tests wird nur mit gesetztem `EB_PROGRESS_PATH` geschrieben.
+## Im Normalbetrieb ist `user://saves/slot_1..3.json` (SaveManager) die Hauptquelle;
+## diese Datei dient dort nur noch als Migrationsquelle und Kompatibilitätsspiegel.
 
 const SAVE_VERSION := 3
+const RATINGS: Array[String] = ["S", "A", "B", "C"]
+const MEDAL_TIERS: Array[String] = ["bronze", "silver", "gold"]
 const DEFAULT_STORAGE_PATH := "user://campaign_progress.json"
 
 var _levels: Dictionary = {}
@@ -97,10 +105,178 @@ func complete(planet_id: String, level_id: String, stats: Dictionary = {}) -> bo
 		if not entry.has("rating") or new_score > int(entry.get("rating_score", -1)):
 			entry["rating"] = new_rating
 			entry["rating_score"] = new_score
+	# Dauerhafte Rekorde: Bestzeit (nur schneller), Medaillenstufe (nur höher), Siegzähler.
+	if stats.has("best_time_seconds"):
+		var clear_time := float(stats["best_time_seconds"])
+		if clear_time > 0.0 and (not entry.has("best_time_seconds") or clear_time < float(entry.get("best_time_seconds", INF))):
+			entry["best_time_seconds"] = clear_time
+	if stats.has("medal_tier"):
+		var tier := str(stats["medal_tier"])
+		if medal_rank(tier) > medal_rank(str(entry.get("medal_tier", ""))):
+			entry["medal_tier"] = tier
+	entry["successes"] = int(entry.get("successes", 0)) + 1
+	entry["last_played_at"] = Time.get_datetime_string_from_system(false, true)
 	_levels[key] = entry
 	_unlocked[key] = true
 	_unlock_next_after(planet_id, level_id)
 	return true
+
+
+## Vermerkt eine gescheiterte Mission (Niederlage). Ein laufender oder früherer
+## Abschluss bleibt unberührt; Freischaltungen ändern sich nicht.
+func record_failure(planet_id: String, level_id: String) -> bool:
+	if not is_known_level(planet_id, level_id):
+		return false
+	var key := _stats_key(planet_id, level_id)
+	var entry: Dictionary = _levels.get(key, {})
+	entry["failures"] = int(entry.get("failures", 0)) + 1
+	entry["last_played_at"] = Time.get_datetime_string_from_system(false, true)
+	_levels[key] = entry
+	return true
+
+
+## Speichert die Note eines Versuchs als Bestwert (nur höhere Stufe gewinnt).
+func record_medal_tier(planet_id: String, level_id: String, tier: String) -> bool:
+	if not is_known_level(planet_id, level_id) or medal_rank(tier) <= 0:
+		return false
+	var key := _stats_key(planet_id, level_id)
+	var entry: Dictionary = _levels.get(key, {})
+	if medal_rank(tier) > medal_rank(str(entry.get("medal_tier", ""))):
+		entry["medal_tier"] = tier
+	_levels[key] = entry
+	return true
+
+
+## Stufe einer Levelbewertung: 0 = keine, 1 = Bronze, 2 = Silber, 3 = Gold.
+static func medal_rank(tier: String) -> int:
+	match tier:
+		"gold": return 3
+		"silver": return 2
+		"bronze": return 1
+	return 0
+
+
+static func medal_display_name(tier: String) -> String:
+	match tier:
+		"gold": return "Gold"
+		"silver": return "Silber"
+		"bronze": return "Bronze"
+	return "–"
+
+
+## Klare, nachvollziehbare Bewertung nach einem Sieg:
+##   Bronze: Mission erfolgreich abgeschlossen.
+##   Silber: Sieg mit mindestens 60 % Basisleben und mindestens 30 % der optionalen Ziele.
+##   Gold:   Sieg mit Boss besiegt, mindestens 85 % Basisleben und mindestens 60 % der
+##           optionalen Ziele (mindestens 2, sofern Ziele vorhanden).
+## Ohne optionale Ziele gelten nur Basisleben und Boss; eine Niederlage ergibt "".
+static func medal_tier_for(victory: bool, lives: int, max_lives: int, objectives_done: int, objectives_total: int, boss_defeated: bool = true) -> String:
+	if not victory:
+		return ""
+	var ratio := clampf(float(maxi(0, lives)) / float(maxi(1, max_lives)), 0.0, 1.0)
+	var total := maxi(0, objectives_total)
+	var done := clampi(objectives_done, 0, total)
+	var silver_goals := 0 if total == 0 else maxi(1, int(ceil(float(total) * 0.3)))
+	var gold_goals := 0 if total == 0 else maxi(2, int(ceil(float(total) * 0.6)))
+	if boss_defeated and ratio >= 0.85 and done >= gold_goals:
+		return "gold"
+	if ratio >= 0.6 and done >= silver_goals:
+		return "silver"
+	return "bronze"
+
+
+func best_lives(planet_id: String, level_id: String) -> int:
+	var key := _stats_key(planet_id, level_id)
+	return int(_levels.get(key, {}).get("lives_left", 0)) if _levels.has(key) else 0
+
+
+## Beste Abschlusszeit in Sekunden (0.0 = noch kein Sieg).
+func best_time_seconds(planet_id: String, level_id: String) -> float:
+	var key := _stats_key(planet_id, level_id)
+	return float(_levels.get(key, {}).get("best_time_seconds", 0.0)) if _levels.has(key) else 0.0
+
+
+func success_count(planet_id: String, level_id: String) -> int:
+	var key := _stats_key(planet_id, level_id)
+	return int(_levels.get(key, {}).get("successes", 0)) if _levels.has(key) else 0
+
+
+func failure_count(planet_id: String, level_id: String) -> int:
+	var key := _stats_key(planet_id, level_id)
+	return int(_levels.get(key, {}).get("failures", 0)) if _levels.has(key) else 0
+
+
+func attempt_count(planet_id: String, level_id: String) -> int:
+	return success_count(planet_id, level_id) + failure_count(planet_id, level_id)
+
+
+## Beste Medaillenstufe eines Levels ("gold", "silver", "bronze" oder "").
+func best_medal_tier(planet_id: String, level_id: String) -> String:
+	var key := _stats_key(planet_id, level_id)
+	return str(_levels.get(key, {}).get("medal_tier", "")) if _levels.has(key) else ""
+
+
+func best_medal_rank(planet_id: String, level_id: String) -> int:
+	return medal_rank(best_medal_tier(planet_id, level_id))
+
+
+## Höchste Medaillenstufe über alle Level eines Planeten (für die Speicherplatz-Übersicht).
+func highest_medal_tier(planet_id: String) -> String:
+	var best := ""
+	for level_id in CampaignData.level_ids_for(planet_id):
+		var tier := best_medal_tier(planet_id, level_id)
+		if medal_rank(tier) > medal_rank(best):
+			best = tier
+	return best
+
+
+## Alle Missionsrekorde je Level als reine Daten (für das Feld "mission_records" im Spielstand).
+func mission_records() -> Dictionary:
+	var out := {}
+	for key in _levels:
+		var lid := str(key).get_slice("/", 1)
+		var pid := str(key).get_slice("/", 0)
+		if not is_known_level(pid, lid):
+			continue
+		var entry: Dictionary = _levels[key]
+		out[str(key)] = {
+			"completed": bool(entry.get("completed", false)),
+			"lives_left": int(entry.get("lives_left", 0)),
+			"best_wave": int(entry.get("best_wave", 0)),
+			"medals": int(entry.get("medals", 0)),
+			"rating": str(entry.get("rating", "")),
+			"rating_score": int(entry.get("rating_score", 0)),
+			"objectives": (entry.get("objectives", {}) as Dictionary).duplicate(true) if entry.get("objectives") is Dictionary else {},
+			"successes": int(entry.get("successes", 0)),
+			"failures": int(entry.get("failures", 0)),
+			"best_time_seconds": float(entry.get("best_time_seconds", 0.0)),
+			"medal_tier": str(entry.get("medal_tier", "")),
+			"last_played_at": str(entry.get("last_played_at", "")),
+		}
+	return out
+
+
+## Übernimmt Rekordfelder aus einem Spielstand-Records-Block, ohne Bestwerte zu senken.
+func apply_mission_records(records: Dictionary) -> void:
+	for key in records:
+		var pid := str(key).get_slice("/", 0)
+		var lid := str(key).get_slice("/", 1)
+		if not is_known_level(pid, lid) or not (records[key] is Dictionary):
+			continue
+		var rec: Dictionary = records[key]
+		var entry: Dictionary = _levels.get(str(key), {})
+		if int(rec.get("successes", 0)) > int(entry.get("successes", 0)):
+			entry["successes"] = maxi(0, int(rec["successes"]))
+		if int(rec.get("failures", 0)) > int(entry.get("failures", 0)):
+			entry["failures"] = maxi(0, int(rec["failures"]))
+		var t := float(rec.get("best_time_seconds", 0.0))
+		if t > 0.0 and (not entry.has("best_time_seconds") or t < float(entry.get("best_time_seconds", INF))):
+			entry["best_time_seconds"] = t
+		var tier := str(rec.get("medal_tier", ""))
+		if medal_rank(tier) > medal_rank(str(entry.get("medal_tier", ""))):
+			entry["medal_tier"] = tier
+		if not entry.is_empty():
+			_levels[str(key)] = entry
 
 
 ## Erreichte optionale Missionsziele eines Levels (IDs mit true).
@@ -185,6 +361,20 @@ func from_dict(data: Dictionary) -> void:
 						clean["objectives"] = objectives
 					else:
 						clean.erase("objectives")
+					# Neue Rekordfelder tolerieren und in sichere Wertebereiche bringen.
+					if clean.has("medal_tier") and medal_rank(str(clean["medal_tier"])) <= 0:
+						clean.erase("medal_tier")
+					for int_field in ["successes", "failures"]:
+						if clean.has(int_field):
+							clean[int_field] = maxi(0, int(clean[int_field]))
+					if clean.has("best_time_seconds"):
+						var bt := float(clean["best_time_seconds"])
+						if bt > 0.0 and is_finite(bt):
+							clean["best_time_seconds"] = bt
+						else:
+							clean.erase("best_time_seconds")
+					if clean.has("lives_left"):
+						clean["lives_left"] = clampi(int(clean["lives_left"]), 0, 10000)
 					_levels[str(key)] = clean
 				else:
 					_levels[str(key)] = {}

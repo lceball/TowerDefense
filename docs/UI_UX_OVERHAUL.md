@@ -776,3 +776,45 @@ Bedienfunktionen bleiben erhalten.
   - `gameplay.default_speed` erlaubt zusätzlich **4×** (passend zur HUD-Tempozeile 1×–4×).
 - **Tests:** `test_game_settings.gd`, `test_settings_panel.gd`, `test_graphics_and_settings_overhaul.gd`, `test_orbit_camera.gd`, `test_game_scene.gd` erweitert/angepasst; fokussierte Läufe 130/130 und 49/49 grün, vollständige Regression **487/487 grün** (49 Suiten, Exit 0, 0 `SCRIPT ERROR`, 1 vorbestehende ObjectDB-Leakwarnung).
 - **Visuelle QA 1920×1080:** 6 Screenshots (Anzeige-, Gameplay-, Kamera-, Barrierefreiheit-Reiter sowie HUD mit/ohne FPS-Modul), alle gesichtet; GUI-Größe und FPS-Schalter passen ohne Scrollen in den Reiter Anzeige, das FPS-Modul fügt sich ohne Überlappung in die Statusleiste ein.
+
+---
+
+## 17. Runde 5 – Hauptbildschirm und Flugstaffeln (27.12.2026)
+
+- **Hauptmenü (`scripts/ui/main_menu.gd`, `scripts/ui/ui_style.gd`, neuer Shader
+  `shaders/main_menu_overlay.gdshader`):** neuer Rahmen mit Eckmarken und Lichtkanten, Kopfzeile
+  („REBELLEN-FLOTTE · RAND DER GALAXIS“, Sektor-Badge, Versionslabel), linke Titelseite mit
+  Overline, großen Titelzeilen, Untertitel, drei Kurz-Badges und Beschreibungstext, rechte
+  „Kommandozentrale“ als Panel mit vier Menüpunkten (Spiel starten, Fortsetzen, Einstellungen,
+  Hilfe & Anleitung, Spiel beenden) samt Symbolen, Untertiteln, Pfeilen und Tipp-Zeile.
+- **Weltraum-Kulisse (`scripts/world/space_backdrop.gd`, `hoth_world.gd`):** Jäger fliegen in
+  festen Staffeln; Schiffe und Jäger halten Abstand über Hüllen-Funktionen
+  (`compute_ship_hull_bounds`, `get_ship_hulls`, `distance_to_ship_hull`, `SHIP_CLEARANCE`,
+  `FIGHTER_SEPARATION`). Kleinster gemessener Jäger–Hülle-Abstand 28,54 m, Jäger–Jäger 17,12 m,
+  Sky-Speeder 8,96 m (`hoth_world.gd`: `s2.altitude` 21 → 25,5).
+- **Tests:** `test_main_menu.gd` und `test_space_menu.gd` erweitert (65/65 grün in der
+  fokussierten Gruppe); vollständige Regression siehe `PROJECT_STATUS.md` Abschnitt 0n.
+- **Sichtprüfung:** `smoke`-Screenshot 1920×1080 (`01_hauptmenue.png`): Rahmen, Panel, Schriftzug,
+  Schiffe und Jäger-Staffeln getrennt und lesbar.
+
+## 18. Runde 6 – Lebendigerer Weltraum-Hauptbildschirm (27.12.2026)
+
+- **Mehr Schiffe:** drei neue Begleitschiffe (`scripts/world/escort_ship.gd`): Consular-Fregatte
+  der Republik über dem Venator-Bug (rechts des Titels), Gozanti-Kreuzer zwischen
+  Sternenzerstörer-Bug und Panel sowie ein zweiter Gozanti oben links über dem Titel (links
+  neben dem Heck des Sternenzerstörers). Vier Jäger-Staffeln: TIE oben rechts, X-Flügler unten
+  rechts, TIE vor der Planetenscheibe (Mitte links), X-Flügler als Geleitschutz der Consular.
+- **Gefecht:** Turbolaser-Salven zwischen Sternenzerstörer und Venator (grün/rot) mit
+  Einschlagsblitzen auf Schilden und Hüllen, schnellere Jäger-Laser auch auf gegnerische Jäger,
+  Explosionsblitze. Das abstürzende Schiff (verrußte Consular, `MenuCrashShip`) stürzt in
+  Schleife taumelnd mit Feuer- und Rauchfahne hinter dem Venator vor die Planetenscheibe und
+  explodiert dort (Feuerball-Traube, Rauchwolke).
+- **Schiffe überarbeitet:** Sternenzerstörer und Venator heller mit Triebwerksfahnen,
+  Hangarbucht-Leuchtstreifen und Kiel-Lichtern sowie zusätzlichen Türmen; Jäger und Speeder im
+  Low-Poly-Malstil (Facettentöne, matte Oberflächen gegen Glanzlichter).
+- **Sichtprüfung (1920×1080, echtes Fenster):** `smoke` 0 Fehler (4 Screenshots), mehrere
+  Zeitpunkte der Kulisse geprüft (Start, Absturz früh/mittig/tief, Explosion, danach); alle
+  Texte und das Panel bleiben frei lesbar.
+- **Tests:** `test_space_menu.gd` an die neue Kulisse angepasst und erweitert (14 Jäger in vier
+  Staffeln, 5 Hüllen, Begleitschiffe, Absturz, Turbolaser, Blitze); Details in
+  `docs/GRAPHICS_AND_SETTINGS.md` §21.

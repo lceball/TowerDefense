@@ -135,6 +135,142 @@ static func add_box_basis(st: SurfaceTool, center: Vector3, size: Vector3, color
 	add_quad(st, p100, p101, p111, p110, color, bx)
 
 
+## Abgeschrägter Quader (Low-Poly-Bevel): 6 Hauptflächen, 12 Kantenkehlen und
+## 8 Eckendreiecke (44 Dreiecke) mit flachen Normalen. Die Abschrägung bricht die
+## harte Quader-Silhouette und fängt Licht auf eigenen Facetten. bevel < 0 wählt
+## automatisch 16 % der kleinsten Kante (maximal 0,11 m).
+static func add_chamfer_box_basis(st: SurfaceTool, center: Vector3, size: Vector3, color: Color, basis: Basis = Basis.IDENTITY, bevel: float = -1.0) -> void:
+	var hx := size.x * 0.5
+	var hy := size.y * 0.5
+	var hz := size.z * 0.5
+	var min_dim := minf(size.x, minf(size.y, size.z))
+	if min_dim < 0.03:
+		add_box_basis(st, center, size, color, basis)
+		return
+	var c := bevel if bevel >= 0.0 else clampf(min_dim * 0.16, 0.0, minf(min_dim * 0.30, 0.11))
+	c = minf(c, min_dim * 0.30)
+	if c <= 0.0001:
+		add_box_basis(st, center, size, color, basis)
+		return
+	var ix := hx - c
+	var iy := hy - c
+	var iz := hz - c
+	var p := func(x: float, y: float, z: float) -> Vector3:
+		return center + basis * Vector3(x, y, z)
+	var n := func(x: float, y: float, z: float) -> Vector3:
+		return (basis * Vector3(x, y, z)).normalized()
+	# 8 Eckendreiecke
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				add_tri(st, p.call(sx * hx, sy * iy, sz * iz), p.call(sx * ix, sy * hy, sz * iz), p.call(sx * ix, sy * iy, sz * hz), color, n.call(sx, sy, sz))
+	# 6 Hauptflächen
+	for sx: float in [-1.0, 1.0]:
+		var x := sx * hx
+		add_quad(st, p.call(x, -iy, -iz), p.call(x, -iy, iz), p.call(x, iy, iz), p.call(x, iy, -iz), color, n.call(sx, 0.0, 0.0))
+	for sy: float in [-1.0, 1.0]:
+		var y := sy * hy
+		add_quad(st, p.call(-ix, y, -iz), p.call(ix, y, -iz), p.call(ix, y, iz), p.call(-ix, y, iz), color, n.call(0.0, sy, 0.0))
+	for sz: float in [-1.0, 1.0]:
+		var z := sz * hz
+		add_quad(st, p.call(-ix, -iy, z), p.call(ix, -iy, z), p.call(ix, iy, z), p.call(-ix, iy, z), color, n.call(0.0, 0.0, sz))
+	# 12 Kantenkehlen
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			add_quad(st, p.call(sx * hx, sy * iy, -iz), p.call(sx * hx, sy * iy, iz), p.call(sx * ix, sy * hy, iz), p.call(sx * ix, sy * hy, -iz), color, n.call(sx, sy, 0.0))
+	for sy: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			add_quad(st, p.call(-ix, sy * hy, sz * iz), p.call(ix, sy * hy, sz * iz), p.call(ix, sy * iy, sz * hz), p.call(-ix, sy * iy, sz * hz), color, n.call(0.0, sy, sz))
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			add_quad(st, p.call(sx * hx, -iy, sz * iz), p.call(sx * hx, iy, sz * iz), p.call(sx * ix, iy, sz * hz), p.call(sx * ix, -iy, sz * hz), color, n.call(sx, 0.0, sz))
+
+
+## Unregelmäßiger Low-Poly-Felsblock: acht versetzte Ecken, verjüngte Oberseite,
+## je Fläche ein eigener Farbton und flache Normale (12 Dreiecke). Ersetzt reine
+## Quader als Klippen, Felsriegel und Trümmer und erzeugt so organische Silhouetten.
+static func add_rock_chunk_basis(st: SurfaceTool, center: Vector3, size: Vector3, color: Color, basis: Basis = Basis.IDENTITY, seed_value: float = 0.0, jitter: float = 0.20, top_taper: float = 0.16) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(absf(seed_value) * 9973.0) + 31
+	var hx := size.x * 0.5
+	var hy := size.y * 0.5
+	var hz := size.z * 0.5
+	var top_shift := Vector3(rng.randf_range(-0.18, 0.18) * hx, rng.randf_range(-0.06, 0.06) * hy, rng.randf_range(-0.18, 0.18) * hz)
+	var pts: Array[Vector3] = []
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				var taper := 1.0 - (top_taper if sy > 0.0 else 0.0)
+				var jx := 1.0 - rng.randf_range(0.0, jitter)
+				var jy := 1.0 - rng.randf_range(0.0, jitter * 0.65)
+				var jz := 1.0 - rng.randf_range(0.0, jitter)
+				var local := Vector3(sx * hx * taper * jx, sy * hy * jy, sz * hz * taper * jz)
+				if sy > 0.0:
+					local += top_shift
+				pts.append(center + basis * local)
+	# Index: (sx+1)/2 * 4 + (sy+1)/2 * 2 + (sz+1)/2
+	var face_tone := func() -> Color:
+		var t := rng.randf_range(0.86, 1.10)
+		return Color(clampf(color.r * t, 0.0, 1.0), clampf(color.g * t, 0.0, 1.0), clampf(color.b * t, 0.0, 1.0), color.a)
+	# Oben / Unten
+	add_quad(st, pts[2], pts[3], pts[7], pts[6], face_tone.call(), basis * Vector3.UP)
+	add_quad(st, pts[0], pts[1], pts[5], pts[4], face_tone.call(), basis * Vector3.DOWN)
+	# Vorne / Hinten
+	add_quad(st, pts[0], pts[2], pts[6], pts[4], face_tone.call(), basis * Vector3.BACK)
+	add_quad(st, pts[1], pts[3], pts[7], pts[5], face_tone.call(), basis * Vector3.FORWARD)
+	# Links / Rechts
+	add_quad(st, pts[0], pts[1], pts[3], pts[2], face_tone.call(), basis * Vector3.LEFT)
+	add_quad(st, pts[4], pts[5], pts[7], pts[6], face_tone.call(), basis * Vector3.RIGHT)
+
+
+## Facettierte Felsspitze / Eiszacken: drei versetzte, unregelmäßige Ringe laufen
+## in einer schrägen Spitze zusammen. Jede Mantelfläche hat eine eigene flache
+## Normale und einen eigenen Farbton (Low-Poly-Zacken statt glatter Kegel).
+static func add_crag(st: SurfaceTool, base: Vector3, radius: float, height: float, color: Color, sides: int = 6, seed_value: float = 0.0, lean: Vector2 = Vector2.ZERO, twist: float = 0.35) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(absf(seed_value) * 7331.0) + 17
+	var count := clampi(sides, 4, 8)
+	var ring_frac: Array[float] = [0.0, 0.40, 0.74]
+	var ring_rad: Array[float] = [1.0, 0.78, 0.46]
+	var rings: Array = []
+	for k in 3:
+		var ring: Array[Vector3] = []
+		var off := Vector3(lean.x * height * float(ring_frac[k]), height * float(ring_frac[k]), lean.y * height * float(ring_frac[k]))
+		var twist_angle := float(k) * twist
+		for s in count:
+			var a := TAU * float(s) / float(count) + twist_angle
+			var rr := radius * float(ring_rad[k]) * rng.randf_range(0.82, 1.14)
+			ring.append(base + off + Vector3(cos(a) * rr, rng.randf_range(-0.03, 0.03) * height, sin(a) * rr))
+		rings.append(ring)
+	var tip := base + Vector3(lean.x * height, height, lean.y * height) + Vector3(rng.randf_range(-0.10, 0.10) * radius, 0.0, rng.randf_range(-0.10, 0.10) * radius)
+	var axis := base + Vector3(0.0, height * 0.4, 0.0)
+	var tone := func(center_face: Vector3) -> Color:
+		var t := rng.randf_range(0.84, 1.12)
+		return Color(clampf(color.r * t, 0.0, 1.0), clampf(color.g * t, 0.0, 1.0), clampf(color.b * t, 0.0, 1.0), color.a)
+	for k in 2:
+		var lower: Array = rings[k]
+		var upper: Array = rings[k + 1]
+		for s in count:
+			var s2 := (s + 1) % count
+			var a0: Vector3 = lower[s]
+			var a1: Vector3 = lower[s2]
+			var b0: Vector3 = upper[s]
+			var b1: Vector3 = upper[s2]
+			var mid := (a0 + a1 + b0 + b1) * 0.25
+			var out := Vector3(mid.x - axis.x, 0.0, mid.z - axis.z)
+			var c1: Color = tone.call(mid)
+			add_tri(st, a0, a1, b1, c1, out)
+			add_tri(st, a0, b1, b0, tone.call(mid), out)
+	var top_ring: Array = rings[2]
+	for s in count:
+		var s2 := (s + 1) % count
+		var p0: Vector3 = top_ring[s]
+		var p1: Vector3 = top_ring[s2]
+		var mid := (p0 + p1 + tip) / 3.0
+		var out := Vector3(mid.x - axis.x, radius * 0.5, mid.z - axis.z)
+		add_tri(st, p0, p1, tip, tone.call(mid), out)
+
+
 ## Zylinder oder Kegelstumpf entlang der lokalen Y-Achse (Basis darf drehen).
 ## Facettierter Mantel (jede Seite eine eigene Fläche, Low-Poly), Deckel als Fächer.
 ## r_top = 0 ergibt eine Spitze.
@@ -271,6 +407,57 @@ static func add_icosphere(st: SurfaceTool, center: Vector3, radius: float, color
 		add_tri(st, center + basis * (a * radius), center + basis * (b * radius), center + basis * (c * radius), color, basis * outward)
 
 
+## Kantige Schneeverwehung (Windwehe) als eigene Low-Poly-Geometrie: langgestreckter
+## Dünenrücken aus vier Querschnitten (Fuß Süd, Grat, Fuß Nord), 18 flache Dreiecke
+## mit Vertexfarben (helle Krone, blaue Flanken). Die Enden laufen spitz und flach
+## aus, damit keine schwebende Scheibe oder Pilzform entsteht. Ersetzt das
+## Standard-PrismMesh.
+static func build_snow_drift_mesh() -> ArrayMesh:
+	var st := begin()
+	# Querschnitte entlang der Längsachse X: [x, Grat-Höhe, Grat-Z-Versatz, halbe Breite].
+	var stations := [
+		[-1.0, 0.10, 0.04, 0.26],
+		[-0.55, 0.62, 0.14, 0.58],
+		[0.02, 0.95, -0.08, 0.74],
+		[0.58, 0.66, 0.10, 0.54],
+		[1.0, 0.10, -0.04, 0.24],
+	]
+	var crest_col := Color(0.88, 0.93, 1.0)
+	var flank_col := Color(0.68, 0.80, 0.95)
+	var south_col := Color(0.56, 0.71, 0.92)
+	var sections: Array = []
+	for s in stations:
+		var sx: float = s[0]
+		var cy: float = s[1]
+		var cz: float = s[2]
+		var hw: float = s[3]
+		sections.append({
+			"south": Vector3(sx, 0.0, cz - hw),
+			"crest": Vector3(sx, cy, cz),
+			"north": Vector3(sx, 0.0, cz + hw),
+		})
+	for i in sections.size() - 1:
+		var a: Dictionary = sections[i]
+		var b: Dictionary = sections[i + 1]
+		var sa: Vector3 = a["south"]
+		var ca: Vector3 = a["crest"]
+		var na: Vector3 = a["north"]
+		var sb: Vector3 = b["south"]
+		var cb: Vector3 = b["crest"]
+		var nb: Vector3 = b["north"]
+		# Sonnenabgewandte Südflanke (z-) und sonnige Nordflanke (z+).
+		add_tri(st, sa, sb, cb, south_col, Vector3(0.0, 0.7, -1.0))
+		add_tri(st, sa, cb, ca, south_col, Vector3(0.0, 0.8, -1.0))
+		add_tri(st, na, ca, cb, flank_col, Vector3(0.0, 0.8, 1.0))
+		add_tri(st, na, cb, nb, flank_col, Vector3(0.0, 0.7, 1.0))
+	# Spitze Endkappen an beiden Längsenden.
+	var first: Dictionary = sections[0]
+	var last: Dictionary = sections[sections.size() - 1]
+	add_tri(st, first["south"], first["crest"], first["north"], flank_col, Vector3(-1.0, 0.4, 0.0))
+	add_tri(st, last["south"], last["north"], last["crest"], flank_col, Vector3(1.0, 0.4, 0.0))
+	return commit(st)
+
+
 ## Flacher Ring in der XZ-Ebene (weiße Vertexfarbe, Material färbt ihn). skip_every > 0 lässt
 ## jeden n-ten Abschnitt aus (gestrichelter Ring).
 static func build_ring_mesh(r_inner: float, r_outer: float, segments: int = 96, y: float = 0.0, skip_every: int = 0) -> ArrayMesh:
@@ -317,6 +504,61 @@ static func build_disc_mesh(segments: int = 64, y: float = 0.0) -> ArrayMesh:
 		var a1 := TAU * float(s + 1) / float(segments)
 		add_tri(st, center, Vector3(cos(a0), y, sin(a0)), Vector3(cos(a1), y, sin(a1)), Color.WHITE, UP)
 	return commit(st)
+
+
+## Facettierter Zylinder/Kegel um den Ursprung (Y von -height/2 bis +height/2, flache
+## Normalen je Seite, Deckel als Fächer). Low-Poly-Ersatz für CylinderMesh.
+static func build_cyl_mesh(r_top: float, r_bot: float, height: float, sides: int = 12, cap_top: bool = true, cap_bottom: bool = true, material: Material = null) -> ArrayMesh:
+	var st := begin()
+	add_cyl(st, Vector3.ZERO, r_top, r_bot, height, sides, Color.WHITE, Basis.IDENTITY, cap_top, cap_bottom)
+	return commit(st, material)
+
+
+## Facettierter Torus in der XZ-Ebene (flache Normalen je Fläche). segments = Abschnitte
+## um den Ring, sides = Ecken des Querschnitts (4 = kantiges Band mit flacher Ober-/Unterseite).
+static func build_torus_mesh(r_inner: float, r_outer: float, segments: int = 20, sides: int = 4, material: Material = null) -> ArrayMesh:
+	var st := begin()
+	add_torus(st, Vector3.ZERO, r_inner, r_outer, segments, sides, Color.WHITE)
+	return commit(st, material)
+
+
+## Torus-Körper in der XZ-Ebene um center (Low-Poly: flache Normalen je Fläche).
+static func add_torus(st: SurfaceTool, center: Vector3, r_inner: float, r_outer: float, segments: int, sides: int, color: Color, basis: Basis = Basis.IDENTITY) -> void:
+	var rc := (r_inner + r_outer) * 0.5
+	var rt := maxf((r_outer - r_inner) * 0.5, 0.0001)
+	for s in segments:
+		var a0 := TAU * float(s) / float(segments)
+		var a1 := TAU * float(s + 1) / float(segments)
+		var am := (a0 + a1) * 0.5
+		for q in sides:
+			var b0 := TAU * (float(q) + 0.5) / float(sides)
+			var b1 := TAU * (float(q) + 1.5) / float(sides)
+			var bm := (b0 + b1) * 0.5
+			var p00 := center + basis * _torus_point(a0, b0, rc, rt)
+			var p10 := center + basis * _torus_point(a1, b0, rc, rt)
+			var p11 := center + basis * _torus_point(a1, b1, rc, rt)
+			var p01 := center + basis * _torus_point(a0, b1, rc, rt)
+			var outward := (basis * (Vector3(cos(am), 0.0, sin(am)) * cos(bm) + Vector3(0.0, sin(bm), 0.0))).normalized()
+			add_quad(st, p00, p10, p11, p01, color, outward)
+
+
+static func _torus_point(angle: float, tube_angle: float, rc: float, rt: float) -> Vector3:
+	var rr := rc + rt * cos(tube_angle)
+	return Vector3(cos(angle) * rr, rt * sin(tube_angle), sin(angle) * rr)
+
+
+## Kugel aus Ikosaeder-Facetten als fertiges Mesh (Low-Poly für Leuchtkörper, Kuppeln,
+## Partikel, Schalen). subdivisions 0 = 20, 1 = 80, 2 = 320, 3 = 1280 Dreiecke.
+static func build_icosphere_mesh(radius: float = 1.0, subdivisions: int = 1, material: Material = null, squash: Vector3 = Vector3.ONE) -> ArrayMesh:
+	var st := begin()
+	var tris := icosphere_triangles(subdivisions)
+	for i in range(0, tris.size(), 3):
+		var a: Vector3 = tris[i]
+		var b: Vector3 = tris[i + 1]
+		var c: Vector3 = tris[i + 2]
+		var outward := ((a + b + c) * squash).normalized()
+		add_tri(st, a * radius * squash, b * radius * squash, c * radius * squash, Color.WHITE, outward)
+	return commit(st, material)
 
 
 ## Höhenfeld-Mesh. height_fn(x, z) -> float, color_fn(x, z, height, slope) -> Color.

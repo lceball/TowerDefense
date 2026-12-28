@@ -10,8 +10,10 @@ const MAIN_SCENE := preload("res://scenes/main.tscn")
 const TOWER_SCENE := preload("res://scenes/towers/tower_basic.tscn")
 const TEST_SETTINGS_PATH := "user://test_skill_trees_settings.cfg"
 const UNIT_TYPES: Array[String] = ["ahsoka", "anakin", "clone_trooper", "clone_heavy"]
-const TOWER_POINT := Vector2(-11.0, -1.9)
-const PATH_Z := -3.5
+# Neue L1-Geometrie (27.12.2026): gerades Weststück bei z = −8,2 (x −17,2 … −12,4),
+# Turm 2,6 m nördlich davon; alle Kampf-Testgegner liegen auf diesem Abschnitt.
+const TOWER_POINT := Vector2(-14.2, -5.6)
+const PATH_Z := -8.2
 const TOL := 0.02
 
 var _game: Game = null
@@ -523,7 +525,7 @@ func test_ahsoka_paths_throw_cleave_and_nova() -> void:
 	check_almost_eq(b.get_mod("vs_slowed_pct", 0.0), 0.30, 0.0001)
 	var p1 := _spawn("stormtrooper", -8.0, 40.0)
 	var p2 := _spawn("stormtrooper", -7.0, 40.0)
-	var far := _spawn("stormtrooper", -4.0, 40.0)
+	var far := _spawn_far("stormtrooper", 40.0)
 	b._attack_counter = 0
 	b._begin_attack()
 	var h1 := p1.health

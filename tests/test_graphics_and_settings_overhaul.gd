@@ -110,6 +110,14 @@ func _changed_value(section: String, key: String) -> Variant:
 			return "medium"
 		"graphics.decor":
 			return "low"
+		"graphics.debanding":
+			return false
+		"graphics.tonemap":
+			return "agx"
+		"graphics.height_fog":
+			return "high"
+		"graphics.ssr":
+			return "medium"
 		"sound.master":
 			return 55
 		"sound.music":
@@ -245,7 +253,7 @@ func test_every_option_applies_after_restart() -> void:
 	# Alle Optionen auf einmal ändern, speichern und ein neues Spiel (Neustart) starten.
 	var next := GameSettings.defaults()
 	next["graphics"]["quality"] = "custom"
-	for key in ["resolution", "display_mode", "vsync", "fps_limit", "scaling", "scaling_mode", "aa", "shadows", "ssao", "glow", "fog", "texture_filter", "aniso", "particles", "snow", "env_detail", "decor"]:
+	for key in ["resolution", "display_mode", "vsync", "fps_limit", "scaling", "scaling_mode", "aa", "shadows", "ssao", "glow", "fog", "texture_filter", "aniso", "particles", "snow", "env_detail", "decor", "debanding", "tonemap", "height_fog", "ssr"]:
 		next["graphics"][key] = _changed_value("graphics", key)
 	for key in ["master", "music", "ambience", "weapons", "explosions", "units", "enemies", "ui", "mute", "mute_music", "mute_ambience"]:
 		next["sound"][key] = _changed_value("sound", key)
@@ -282,6 +290,10 @@ func test_every_option_applies_after_restart() -> void:
 	check_eq(g["snow"], "high")
 	check_eq(g["env_detail"], "medium")
 	check_eq(g["decor"], "low")
+	check_eq(g["debanding"], false)
+	check_eq(g["tonemap"], "agx")
+	check_eq(g["height_fog"], "high")
+	check_eq(g["ssr"], "medium")
 	_begin_battle()
 	# Anzeige/Fenster (im Headless-Lauf ohne echten Bildschirm: Bildratenlimit und Daten).
 	check_eq(Engine.max_fps, 60, "FPS-Limit wird beim Start angewendet")
@@ -294,6 +306,7 @@ func test_every_option_applies_after_restart() -> void:
 	check(not vp.use_taa)
 	check_almost_eq(vp.scaling_3d_scale, 0.77, 0.001)
 	check_eq(vp.scaling_3d_mode, Viewport.SCALING_3D_MODE_FSR2)
+	check(not vp.use_debanding, "Debanding nach Neustart aus")
 	# Schatten, SSAO, Glow, Nebel, Kontrast.
 	check(_game.sun.shadow_enabled)
 	check_eq(_game.sun.directional_shadow_mode, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
@@ -307,6 +320,11 @@ func test_every_option_applies_after_restart() -> void:
 	check_almost_eq(env.fog_density, 0.0007, 0.00001)
 	check_almost_eq(env.adjustment_contrast, 1.24, 0.001, "Erhöhter Kontrast nach Neustart")
 	check_almost_eq(env.adjustment_saturation, 1.20, 0.001)
+	check_eq(env.tonemap_mode, Environment.TONE_MAPPER_AGX, "Tonemapping nach Neustart")
+	check_almost_eq(env.fog_height, 2.8, 0.01, "Bodendunst-Höhe nach Neustart")
+	check_almost_eq(env.fog_height_density, 0.085, 0.001, "Bodendunst-Dichte nach Neustart")
+	check(env.ssr_enabled, "Spiegelungen nach Neustart an")
+	check_eq(env.ssr_max_steps, 40, "Spiegelungen Mittel: 40 Schritte")
 	# Texturfilter: echte BaseMaterial3D in der Szene.
 	var mat := _find_basematerial(_game.map)
 	check_not_null(mat, "Die Karte nutzt StandardMaterialien")
@@ -387,11 +405,11 @@ func test_graphics_profiles_apply_engine_settings() -> void:
 	var vp := _game.get_viewport()
 	var env := _env()
 	var expectations := {
-		"very_low": {"msaa": Viewport.MSAA_DISABLED, "fxaa": Viewport.SCREEN_SPACE_AA_DISABLED, "taa": false, "scale": 0.5, "shadow_on": false, "ssao": false, "glow": false, "fog": 0.0007, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR, "snow": 30, "weather": 83, "decor": 340.0, "particles": 0.4},
-		"low": {"msaa": Viewport.MSAA_DISABLED, "fxaa": Viewport.SCREEN_SPACE_AA_DISABLED, "taa": false, "scale": 0.67, "shadow_on": true, "ssao": false, "glow": true, "fog": 0.0009, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "snow": 30, "weather": 83, "decor": 340.0, "particles": 0.4},
-		"medium": {"msaa": Viewport.MSAA_DISABLED, "fxaa": Viewport.SCREEN_SPACE_AA_FXAA, "taa": false, "scale": 0.85, "shadow_on": true, "ssao": true, "glow": true, "fog": 0.0011, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "snow": 104, "weather": 320, "decor": 560.0, "particles": 0.7},
-		"high": {"msaa": Viewport.MSAA_DISABLED, "fxaa": Viewport.SCREEN_SPACE_AA_FXAA, "taa": false, "scale": 1.0, "shadow_on": true, "ssao": false, "glow": true, "fog": 0.0011, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "snow": 130, "weather": 400, "decor": 0.0, "particles": 1.0},
-		"ultra": {"msaa": Viewport.MSAA_4X, "fxaa": Viewport.SCREEN_SPACE_AA_DISABLED, "taa": false, "scale": 1.25, "shadow_on": true, "ssao": true, "glow": true, "fog": 0.0011, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, "snow": 220, "weather": 680, "decor": 0.0, "particles": 1.25},
+		"very_low": {"msaa": Viewport.MSAA_DISABLED, "fxaa": Viewport.SCREEN_SPACE_AA_DISABLED, "taa": false, "scale": 0.5, "shadow_on": false, "ssao": false, "glow": false, "fog": 0.0007, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR, "snow": 30, "weather": 83, "decor": 340.0, "particles": 0.4, "deband": false, "hfog": 0.0, "ssr": 0},
+		"low": {"msaa": Viewport.MSAA_DISABLED, "fxaa": Viewport.SCREEN_SPACE_AA_DISABLED, "taa": false, "scale": 0.67, "shadow_on": true, "ssao": false, "glow": true, "fog": 0.0009, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "snow": 30, "weather": 83, "decor": 340.0, "particles": 0.4, "deband": false, "hfog": 0.0, "ssr": 0},
+		"medium": {"msaa": Viewport.MSAA_DISABLED, "fxaa": Viewport.SCREEN_SPACE_AA_FXAA, "taa": false, "scale": 0.85, "shadow_on": true, "ssao": true, "glow": true, "fog": 0.0011, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "snow": 104, "weather": 320, "decor": 560.0, "particles": 0.7, "deband": true, "hfog": 0.0, "ssr": 0},
+		"high": {"msaa": Viewport.MSAA_DISABLED, "fxaa": Viewport.SCREEN_SPACE_AA_FXAA, "taa": false, "scale": 1.0, "shadow_on": true, "ssao": false, "glow": true, "fog": 0.0011, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "snow": 130, "weather": 400, "decor": 0.0, "particles": 1.0, "deband": true, "hfog": 0.030, "ssr": 24},
+		"ultra": {"msaa": Viewport.MSAA_4X, "fxaa": Viewport.SCREEN_SPACE_AA_DISABLED, "taa": false, "scale": 1.25, "shadow_on": true, "ssao": true, "glow": true, "fog": 0.0011, "filter": BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, "snow": 220, "weather": 680, "decor": 0.0, "particles": 1.25, "deband": true, "hfog": 0.085, "ssr": 64},
 	}
 	for quality in GameSettings.QUALITY_LEVELS:
 		var want: Dictionary = expectations[quality]
@@ -440,6 +458,14 @@ func test_graphics_profiles_apply_engine_settings() -> void:
 		check_almost_eq(_decor_range_of_star_destroyer(), want["decor"], 0.1, "%s: Dekorationssichtweite" % quality)
 		check_almost_eq(_game.get_combat_fx().get_particle_factor(), want["particles"], 0.001, "%s: Partikelfaktor" % quality)
 		check_almost_eq(env.adjustment_contrast, 1.10, 0.001, "Profile ändern den Kontrast nicht")
+		check_eq(vp.use_debanding, want["deband"], "%s: Banding-Glättung" % quality)
+		check_eq(env.tonemap_mode, Environment.TONE_MAPPER_ACES, "%s: Tonemapping ACES" % quality)
+		check_almost_eq(env.fog_height_density, want["hfog"], 0.001, "%s: Bodendunst" % quality)
+		if float(want["hfog"]) > 0.0:
+			check(env.fog_height > 1.0, "%s: Bodendunst hat eine Höhe" % quality)
+		check_eq(env.ssr_enabled, int(want["ssr"]) > 0, "%s: Spiegelungen an/aus" % quality)
+		if int(want["ssr"]) > 0:
+			check_eq(env.ssr_max_steps, int(want["ssr"]), "%s: Spiegelungsschritte" % quality)
 	# Im Weltraum-Hauptmenü bleibt die Dekoration unabhängig von der Sichtweite sichtbar.
 	_game.open_settings()
 	_pick(_game.settings_panel, "quality", "low")
@@ -477,6 +503,14 @@ func test_live_preview_applies_immediately_and_cancel_restores() -> void:
 	check_eq(_game.snow.get_flake_count(), 0, "Schneefall wirkt sofort zur Vorschau")
 	_pick(panel, "decor", "low")
 	check_almost_eq(_decor_range_of_star_destroyer(), 340.0, 0.1, "Dekorationssichtweite wirkt sofort zur Vorschau")
+	_pick(panel, "ssr", "high")
+	check(env.ssr_enabled and env.ssr_max_steps == 64, "Spiegelungen wirken sofort zur Vorschau")
+	_pick(panel, "height_fog", "medium")
+	check_almost_eq(env.fog_height_density, 0.055, 0.001, "Bodendunst wirkt sofort zur Vorschau")
+	_pick(panel, "tonemap", "agx")
+	check_eq(env.tonemap_mode, Environment.TONE_MAPPER_AGX, "Tonemapping wirkt sofort zur Vorschau")
+	panel.get_switch("debanding").toggle()
+	check(not vp.use_debanding, "Banding-Glättung wirkt sofort zur Vorschau")
 	panel.press_cancel()
 	check(not panel.is_open())
 	check_almost_eq(_game.sun.shadow_blur, baseline_blur, 0.001, "Abbrechen stellt Schatten wieder her")
@@ -489,6 +523,10 @@ func test_live_preview_applies_immediately_and_cancel_restores() -> void:
 	check_eq(_game.get_combat_fx().get_particle_level(), "high")
 	check_eq(_game.snow.get_flake_count(), 130)
 	check_almost_eq(_decor_range_of_star_destroyer(), 0.0, 0.001)
+	check(env.ssr_enabled and env.ssr_max_steps == 24, "Abbrechen stellt die Spiegelungen wieder her")
+	check_almost_eq(env.fog_height_density, 0.030, 0.001, "Abbrechen stellt den Bodendunst wieder her")
+	check_eq(env.tonemap_mode, Environment.TONE_MAPPER_ACES, "Abbrechen stellt das Tonemapping wieder her")
+	check(vp.use_debanding, "Abbrechen schaltet die Banding-Glättung wieder an")
 	check_eq(_game.settings.data["graphics"]["quality"], "high")
 	check(not FileAccess.file_exists(TEST_SETTINGS_PATH), "Abbrechen speichert nichts")
 
@@ -833,7 +871,7 @@ func test_damage_numbers_toggle_is_display_only() -> void:
 	check(_game.settings.data["gameplay"]["show_damage_numbers"] == true)
 	check_eq(fx.damage_texts_played, 0)
 	_game.hud.get_card("clone_trooper").pressed.emit()
-	check(_game.place_tower_at(Vector2(-15.5, -1.75), "clone_trooper"), "Turm in Spawnnähe baubar")
+	check(_game.place_tower_at(Vector2(-15.0, -4.6), "clone_trooper"), "Turm in Spawnnähe baubar")
 	var damage_before := fx.damage_texts_played
 	var reward_before := fx.reward_texts_played
 	_game.start_wave()
@@ -864,7 +902,7 @@ func test_damage_numbers_toggle_is_display_only() -> void:
 	damage_before = fx.damage_texts_played
 	reward_before = fx.reward_texts_played
 	_game.hud.get_card("clone_trooper").pressed.emit()
-	check(_game.place_tower_at(Vector2(-15.5, -1.75), "clone_trooper"))
+	check(_game.place_tower_at(Vector2(-15.0, -4.6), "clone_trooper"))
 	_game.start_wave()
 	start_resources = _game.economy.resources
 	guard = 0
@@ -1130,13 +1168,15 @@ func test_unused_effects_are_not_offered_as_options() -> void:
 		all_keys.append(str(key))
 	for key in panel._sliders.keys():
 		all_keys.append(str(key))
-	for forbidden in ["ssil", "ssr", "volumetric_fog", "volumetric", "dof", "dof_blur", "lod", "motion_blur"]:
+	for forbidden in ["ssil", "volumetric_fog", "volumetric", "dof", "dof_blur", "lod", "motion_blur"]:
 		check(not all_keys.has(forbidden), "Nicht verwendeter Effekt %s ist keine Option" % forbidden)
+	check(all_keys.has("ssr"), "Spiegelungen (SSR) sind als echte Option vorhanden")
+	check(panel.get_select("ssr") != null, "Auswahlfeld für Spiegelungen vorhanden")
 	panel.select_tab("advanced")
 	check(has_text(panel, "SSIL"), "Hinweis erklärt, dass SSIL nicht verwendet wird")
-	check(has_text(panel, "SSR") or has_text(panel, "Bildschirmraumreflexionen"), "Hinweis erklärt SSR")
 	check(has_text(panel, "volumetrischen Nebel"), "Hinweis erklärt volumetrischen Nebel")
 	check(has_text(panel, "Tiefenunschärfe"), "Hinweis erklärt Tiefenunschärfe")
+	check(has_text(panel, "Bewegungsunschärfe"), "Hinweis erklärt Bewegungsunschärfe")
 	check(has_text(panel, "LOD"), "Hinweis erklärt fehlendes LOD-System")
 	# Jede sichtbare Option ist an ein echtes Steuerelement gebunden.
 	check(panel._selects.size() >= 18, "Auswahlfelder vorhanden")

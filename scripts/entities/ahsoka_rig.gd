@@ -17,6 +17,7 @@ extends RefCounted
 ##   nur bei schneller Bewegung sichtbar) und dezente Funken am Einschlag bei Treffern.
 
 const Geo := preload("res://scripts/world/hoth_geometry.gd")
+const Facets := preload("res://scripts/entities/char_models.gd")
 
 # --- Farben (wie im bisherigen Ahsoka-Modell) -----------------------------------
 const OUTFIT := Color(0.14, 0.17, 0.24)
@@ -200,6 +201,79 @@ func trigger_whirl() -> void:
 	_trigger_tip = _pose_tip_local(contact, 0)
 	_emit_sparks(0, _trigger_tip)
 	_emit_sparks(1, _pose_tip_local(contact, 1))
+
+
+## Erzeugt aus dieser Vorlage ein eigenständiges Rig für ein dupliziertes Turmmodell:
+## Knoten werden im neuen Baum wiedergefunden, Klingenspuren bekommen eigene Meshes.
+## Die Klingen-Materialien setzt TowerVisual.clone_from() auf die eigenen der Kopie um.
+func duplicate_rebound(new_head: Node3D, new_trail_parent: Node3D) -> AhsokaRig:
+	var copy: AhsokaRig = get_script().new()
+	copy._head = new_head
+	copy._trail_parent = new_trail_parent
+	copy._level = _level
+	copy._sabre_color = _sabre_color
+	copy._attack_period = _attack_period
+	copy._engaged = false
+	copy._clips = _clips
+	copy._sabres = _sabres
+	copy._blade_lengths = _blade_lengths.duplicate()
+	copy._nodes.clear()
+	for node_name in _nodes:
+		copy._nodes[node_name] = new_head.get_node_or_null(NodePath(str(node_name)))
+	copy._barrels.clear()
+	copy._muzzles.clear()
+	for holder in _barrels:
+		var h := new_head.get_node_or_null(NodePath(holder.name)) as Node3D
+		copy._barrels.append(h)
+		copy._muzzles.append(h.get_node_or_null("Muzzle") as Marker3D if h != null else null)
+	copy._trail_nodes.clear()
+	copy._trail_meshes.clear()
+	for i in _trail_nodes.size():
+		var tn := new_trail_parent.get_node_or_null(NodePath(_trail_nodes[i].name)) as MeshInstance3D
+		copy._trail_nodes.append(tn)
+		var tm := ArrayMesh.new()
+		copy._trail_meshes.append(tm)
+		if tn != null:
+			tn.mesh = tm
+			tn.visible = false
+	copy._sparks.clear()
+	for i in _sparks.size():
+		copy._sparks.append(new_head.get_node_or_null(NodePath(_sparks[i].name)) as CPUParticles3D)
+	copy._samples = [[], []]
+	copy._last_tip = [Vector3.ZERO, Vector3.ZERO]
+	copy._has_last = [false, false]
+	copy._pose = STANCE.duplicate()
+	copy._from_pose = STANCE.duplicate()
+	copy._clip = copy._clips["idle_calm"] if copy._clips.has("idle_calm") else {}
+	copy._clip_t = 0.0
+	copy._blend_t = 0.0
+	copy._blend_dur = 0.0
+	copy._looping = true
+	copy._speed = 1.0
+	copy._combo_index = 0
+	copy._trigger_tip = Vector3.ZERO
+	copy._whirl_time = 0.0
+	return copy
+
+
+## Bricht laufende Angriffe und den Wirbel ab und blendet sofort in die ruhige Haltung.
+## Wird bei der Wiederverwendung eines gepoolten Turmmodells aufgerufen, damit ein
+## verkaufter Turm keine Pose an den nächsten Besitzer vererbt.
+func cancel_actions() -> void:
+	if _clips.is_empty() or _head == null:
+		return
+	_whirl_time = 0.0
+	_combo_index = 0
+	_engaged = false
+	_pose = STANCE.duplicate()
+	_from_pose = STANCE.duplicate()
+	_clip = _clips["idle_calm"]
+	_clip_t = 0.0
+	_blend_t = 0.0
+	_blend_dur = 0.0
+	_looping = true
+	_speed = 1.0
+	update(0.0)
 
 
 ## True, solange der Doppelklingenwirbel läuft (für Tests und FX).
@@ -520,193 +594,320 @@ func _add_mesh_to(parent: Node3D, node_name: String, st: SurfaceTool, material: 
 	return mi
 
 
-func _add_limb(st: SurfaceTool, origin: Vector3, sc: float, a: Vector3, b: Vector3, thickness: float, color: Color) -> void:
+## Facettiertes, verjüngtes Glied zwischen a und b (Sechseck-Loft statt Quader).
+func _add_limb(st: SurfaceTool, origin: Vector3, sc: float, a: Vector3, b: Vector3, thickness: float, color: Color, taper: float = 0.86) -> void:
 	var pa := origin + a * sc
 	var pb := origin + b * sc
-	var mid := (pa + pb) * 0.5
-	var dir := pb - pa
-	var length := dir.length()
-	if length < 0.0001:
+	if pa.distance_squared_to(pb) < 0.0000001:
 		return
-	Geo.add_box_basis(st, mid, Vector3(thickness * sc, length * 1.06, thickness * 0.94 * sc), color, _basis_y(dir.normalized()))
+	var half := thickness * 0.5 * sc
+	Facets.facet_limb(st, pa, pb, Vector2(half, half * 0.94), Vector2(half * taper, half * taper * 0.94), 6, color, 0.44)
 
 
 func _build_parts(cloth_mat: Material, metal_mat: Material, skin_mat: Material, glow_mat: Material) -> void:
+	var cloth_dk := OUTFIT.darkened(0.14)
+	var wrap_dk := WRAP.darkened(0.10)
+	var boot_hi := BOOTS.lightened(0.10)
+	var skin_sh := SKIN_COL.darkened(0.08)
+	var steel := Color(0.62, 0.64, 0.70)
+
+	# --- Becken (Knoten "PelvisSolid", Drehpunkt Hüfte) ------------------------------
 	var st := Geo.begin()
-	# --- Becken (Knoten "PelvisSolid", Drehpunkt Hüfte) ---
-	Geo.add_box(st, Vector3(0.0, -0.01, 0.0), Vector3(0.28, 0.13, 0.19), OUTFIT)
-	Geo.add_box(st, Vector3(0.0, 0.025, 0.0), Vector3(0.305, 0.04, 0.205), WRAP)
-	Geo.add_box_basis(st, Vector3(0.0, -0.21, -0.115), Vector3(0.17, 0.40, 0.032), TABARD, Basis(Vector3.RIGHT, -0.06))
-	Geo.add_box_basis(st, Vector3(0.0, -0.415, -0.132), Vector3(0.175, 0.035, 0.034), WRAP, Basis(Vector3.RIGHT, -0.06))
-	Geo.add_box_basis(st, Vector3(0.0, -0.18, 0.115), Vector3(0.20, 0.34, 0.032), TABARD, Basis(Vector3.RIGHT, 0.08))
-	Geo.add_box_basis(st, Vector3(0.0, -0.355, 0.132), Vector3(0.205, 0.035, 0.034), WRAP, Basis(Vector3.RIGHT, 0.08))
+	# Facettiertes Becken mit Hüftschwung
+	Facets.facet_up(st, [
+		[Vector3(0.0, -0.055, 0.0), 0.122, 0.086],
+		[Vector3(0.0, 0.000, 0.0), 0.152, 0.102],
+		[Vector3(0.0, 0.036, 0.0), 0.148, 0.100],
+	], 8, OUTFIT, 0.42)
+	# Oberer Bund der Wickelung
+	Facets.facet_up(st, [
+		[Vector3(0.0, 0.014, 0.0), 0.157, 0.106],
+		[Vector3(0.0, 0.040, 0.0), 0.160, 0.108],
+		[Vector3(0.0, 0.066, 0.0), 0.150, 0.102],
+	], 8, WRAP, 0.42, false)
+	# Tabarde: vorn (lang, gebaucht, heller Saum), hinten und seitliche Schöße
+	Facets.facet_panel(st, Vector3(0.0, 0.008, -0.106), Vector3(0.0, -0.430, -0.132), Vector2(0.085, 0.020), Vector2(0.090, 0.018), Vector3.RIGHT, Vector3.BACK, TABARD, 0.30, 0.14)
+	Facets.facet_plate(st, Vector3(0.0, -0.424, -0.134), Vector3(0.182, 0.036, 0.042), WRAP, Facets.rb(-0.06), 8, 0.30, 0.32)
+	Facets.facet_panel(st, Vector3(0.0, 0.008, 0.106), Vector3(0.0, -0.360, 0.134), Vector2(0.098, 0.020), Vector2(0.102, 0.018), Vector3.RIGHT, Vector3.BACK, TABARD, 0.30, 0.14)
+	Facets.facet_plate(st, Vector3(0.0, -0.354, 0.136), Vector3(0.210, 0.034, 0.042), WRAP, Facets.rb(0.08), 8, 0.30, 0.32)
 	for side in [-1.0, 1.0]:
-		Geo.add_box_basis(st, Vector3(side * 0.155, -0.16, 0.0), Vector3(0.032, 0.30, 0.16), OUTFIT, Basis(Vector3.BACK, side * 0.10))
-		Geo.add_box_basis(st, Vector3(side * 0.172, -0.315, 0.0), Vector3(0.036, 0.035, 0.162), WRAP, Basis(Vector3.BACK, side * 0.10))
+		Facets.facet_panel(st, Vector3(side * 0.150, 0.014, 0.0), Vector3(side * 0.176, -0.325, 0.0), Vector2(0.090, 0.020), Vector2(0.088, 0.018), Vector3.BACK, Vector3.RIGHT, OUTFIT, 0.30, 0.10)
+		Facets.facet_plate(st, Vector3(side * 0.176, -0.318, 0.0), Vector3(0.186, 0.034, 0.040), WRAP, Facets.side_basis(side) * Facets.rb(0.0, 0.0, side * 0.10), 8, 0.30, 0.32)
 	_add_rig_mesh("PelvisSolid", st, cloth_mat)
 	st = Geo.begin()
-	Geo.add_box(st, Vector3(0.0, 0.025, 0.0), Vector3(0.315, 0.058, 0.22), Color(0.30, 0.22, 0.14))
-	Geo.add_box(st, Vector3(0.0, 0.025, -0.115), Vector3(0.078, 0.072, 0.028), Color(0.62, 0.64, 0.70))
-	Geo.add_box(st, Vector3(0.0, 0.025, -0.132), Vector3(0.036, 0.036, 0.014), Color(0.30, 0.52, 0.72))
+	# Gürtel als facettiertes Band mit Sechseck-Schnalle und blauem Stein
+	Facets.facet_up(st, [
+		[Vector3(0.0, 0.010, 0.0), 0.160, 0.110],
+		[Vector3(0.0, 0.033, 0.0), 0.164, 0.113],
+		[Vector3(0.0, 0.056, 0.0), 0.157, 0.107],
+	], 8, Color(0.30, 0.22, 0.14), 0.42, false)
+	Facets.facet_plate(st, Vector3(0.0, 0.033, -0.110), Vector3(0.078, 0.066, 0.030), steel, Basis.IDENTITY, 6, 0.34, 0.32)
+	Facets.facet_plate(st, Vector3(0.0, 0.033, -0.128), Vector3(0.038, 0.038, 0.016), Color(0.30, 0.52, 0.72), Facets.rb(0.0, 0.0, PI * 0.25), 4, 0.3, 0.4)
 	for side in [-1.0, 1.0]:
-		Geo.add_box(st, Vector3(side * 0.128, 0.005, -0.095), Vector3(0.058, 0.088, 0.048), Color(0.38, 0.30, 0.20))
-		Geo.add_box(st, Vector3(side * 0.128, 0.042, -0.098), Vector3(0.062, 0.024, 0.052), Color(0.48, 0.39, 0.26))
-		Geo.add_cyl(st, Vector3(side * 0.085, 0.025, -0.113), 0.016, 0.016, 0.014, 6, Color(0.70, 0.72, 0.78), Basis(Vector3.RIGHT, PI * 0.5))
+		# Gürteltaschen vorn/seitlich mit Klappe und Niete
+		Facets.facet_plate(st, Vector3(side * 0.132, 0.004, -0.094), Vector3(0.058, 0.088, 0.054), Color(0.38, 0.30, 0.20), Facets.rb(0.0, side * -0.30, 0.0), 8, 0.34, 0.34)
+		Facets.facet_plate(st, Vector3(side * 0.135, 0.044, -0.100), Vector3(0.062, 0.026, 0.058), Color(0.48, 0.39, 0.26), Facets.rb(0.0, side * -0.30, 0.0), 8, 0.30, 0.30)
+		Facets.facet_limb(st, Vector3(side * 0.086, 0.030, -0.112), Vector3(side * 0.086, 0.030, -0.128), Vector2(0.017, 0.017), Vector2(0.014, 0.014), 6, Color(0.70, 0.72, 0.78), 0.42)
 		# Energiemagazine hinten am Gürtel und Werkzeugzylinder an der Hüfte
-		Geo.add_box(st, Vector3(side * 0.105, -0.005, 0.108), Vector3(0.045, 0.072, 0.03), Color(0.28, 0.30, 0.36))
-		Geo.add_box(st, Vector3(side * 0.105, 0.02, 0.124), Vector3(0.048, 0.02, 0.022), Color(0.62, 0.64, 0.70))
-		Geo.add_cyl(st, Vector3(side * 0.158, 0.068, 0.035), 0.021, 0.021, 0.078, 6, Color(0.56, 0.58, 0.64))
-		Geo.add_cyl(st, Vector3(side * 0.158, 0.108, 0.035), 0.025, 0.025, 0.018, 6, Color(0.20, 0.22, 0.28))
-	Geo.add_box_basis(st, Vector3(-0.158, -0.06, -0.01), Vector3(0.048, 0.10, 0.11), Color(0.36, 0.28, 0.18), Basis(Vector3.BACK, 0.10))
+		Facets.facet_plate(st, Vector3(side * 0.105, -0.004, 0.110), Vector3(0.046, 0.074, 0.036), Color(0.28, 0.30, 0.36), Facets.rb(0.06), 6, 0.32, 0.30)
+		Facets.facet_plate(st, Vector3(side * 0.105, 0.024, 0.124), Vector3(0.050, 0.020, 0.026), steel, Facets.rb(0.06), 6, 0.30, 0.30)
+		Facets.facet_limb(st, Vector3(side * 0.158, 0.030, 0.035), Vector3(side * 0.158, 0.086, 0.035), Vector2(0.022, 0.022), Vector2(0.022, 0.022), 6, Color(0.56, 0.58, 0.64), 0.42)
+		Facets.facet_limb(st, Vector3(side * 0.158, 0.086, 0.035), Vector3(side * 0.158, 0.110, 0.035), Vector2(0.026, 0.026), Vector2(0.022, 0.022), 6, Color(0.20, 0.22, 0.28), 0.42)
+	# Werkzeugtasche an der linken Hüfte (facettierter Lederbeutel)
+	Facets.facet_plate(st, Vector3(-0.160, -0.066, -0.012), Vector3(0.108, 0.096, 0.052), Color(0.36, 0.28, 0.18), Facets.side_basis(-1.0) * Facets.rb(0.0, 0.0, -0.10), 8, 0.34, 0.34)
 	_add_rig_mesh("PelvisDetail", st, metal_mat)
 
-	# --- Brustkorb (Knoten "HeadSolid", Drehpunkt Taille) ---
+	# --- Brustkorb (Knoten "HeadSolid", Drehpunkt Taille) ----------------------------
 	st = Geo.begin()
-	Geo.add_box(st, Vector3(0.0, 0.16, 0.0), Vector3(0.30, 0.34, 0.185), OUTFIT)
-	Geo.add_box_basis(st, Vector3(0.0, 0.055, 0.0), Vector3(0.315, 0.075, 0.20), WRAP, Basis(Vector3.RIGHT, 0.04))
-	Geo.add_box_basis(st, Vector3(0.0, 0.13, 0.0), Vector3(0.295, 0.045, 0.198), WRAP.darkened(0.06), Basis(Vector3.BACK, 0.05))
-	Geo.add_box_basis(st, Vector3(0.0, 0.205, 0.0), Vector3(0.288, 0.036, 0.193), WRAP, Basis(Vector3.BACK, -0.05))
-	Geo.add_box_basis(st, Vector3(0.0, 0.305, 0.01), Vector3(0.25, 0.06, 0.17), TABARD, Basis(Vector3.RIGHT, 0.10))
-	Geo.add_box(st, Vector3(0.0, 0.08, -0.096), Vector3(0.10, 0.21, 0.032), TABARD)
-	Geo.add_box(st, Vector3(0.0, 0.145, -0.114), Vector3(0.055, 0.045, 0.018), STRIPE)
-	for side in [-1.0, 1.0]:
-		# Gekreuzte Rückenträger
-		Geo.add_box_basis(st, Vector3(side * 0.058, 0.17, 0.098), Vector3(0.046, 0.31, 0.026), TABARD, Basis(Vector3.BACK, side * 0.34))
-		Geo.add_box_basis(st, Vector3(side * 0.10, 0.075, -0.095), Vector3(0.05, 0.19, 0.024), WRAP, Basis(Vector3.BACK, side * 0.16))
+	# Facettierter Tunikakörper: Taille → Rippen → Brust → Schulterabsatz
+	Facets.facet_up(st, [
+		[Vector3(0.0, 0.018, 0.0), 0.142, 0.094],
+		[Vector3(0.0, 0.100, 0.0), 0.128, 0.086],
+		[Vector3(0.0, 0.200, 0.0), 0.152, 0.098],
+		[Vector3(0.0, 0.300, 0.0), 0.170, 0.102],
+		[Vector3(0.0, 0.362, 0.0), 0.146, 0.090],
+	], 8, OUTFIT, 0.42)
+	# Drei schräg gewickelte Stoffbahnen um Taille und Rippen
+	Facets.facet_loft(st, Vector3(-0.150, 0.068, 0.0), Vector3(0.150, 0.048, 0.0), [[0.0, Vector2(0.028, 0.098)], [0.5, Vector2(0.033, 0.103)], [1.0, Vector2(0.028, 0.098)]], 8, WRAP, 0.42)
+	Facets.facet_loft(st, Vector3(-0.150, 0.114, 0.0), Vector3(0.150, 0.098, 0.0), [[0.0, Vector2(0.026, 0.095)], [0.5, Vector2(0.031, 0.100)], [1.0, Vector2(0.026, 0.095)]], 8, WRAP.darkened(0.06), 0.42)
+	Facets.facet_loft(st, Vector3(-0.146, 0.158, 0.0), Vector3(0.146, 0.150, 0.0), [[0.0, Vector2(0.022, 0.095)], [0.5, Vector2(0.027, 0.100)], [1.0, Vector2(0.022, 0.095)]], 8, WRAP, 0.42)
+	# Gekreuzte Brustbänder (diagonale Stoffbahnen)
+	Facets.facet_panel(st, Vector3(-0.112, 0.338, -0.088), Vector3(0.102, 0.092, -0.094), Vector2(0.040, 0.020), Vector2(0.036, 0.018), Vector3.RIGHT, Vector3.BACK, WRAP.darkened(0.08), 0.30, 0.12)
+	Facets.facet_panel(st, Vector3(0.112, 0.338, -0.088), Vector3(-0.094, 0.128, -0.094), Vector2(0.036, 0.018), Vector2(0.032, 0.016), Vector3.RIGHT, Vector3.BACK, WRAP, 0.30, 0.12)
+	# Vordere Tabarde mit blauem Wappen
+	Facets.facet_panel(st, Vector3(0.0, 0.338, -0.094), Vector3(0.0, 0.018, -0.100), Vector2(0.048, 0.016), Vector2(0.054, 0.015), Vector3.RIGHT, Vector3.BACK, TABARD, 0.30, 0.10)
+	Facets.facet_plate(st, Vector3(0.0, 0.238, -0.118), Vector3(0.058, 0.054, 0.022), STRIPE, Facets.rb(0.0, 0.0, PI * 0.25), 4, 0.3, 0.45)
+	# Stehkragen (facettiert)
+	Facets.facet_up(st, [
+		[Vector3(0.0, 0.322, 0.004), 0.100, 0.070],
+		[Vector3(0.0, 0.358, 0.006), 0.086, 0.062],
+		[Vector3(0.0, 0.386, 0.008), 0.068, 0.054],
+	], 8, TABARD, 0.40)
 	if _level >= 2:
 		for side in [-1.0, 1.0]:
-			# Zweiteilige Schulterstücke: facettierte Kappe mit Randplatte.
-			Geo.add_sphere(st, Vector3(side * 0.258, 0.35, 0.0), 0.102, TABARD, 7, 4, Basis.IDENTITY, Vector3(1.0, 0.80, 1.08))
-			Geo.add_box_basis(st, Vector3(side * 0.272, 0.292, 0.0), Vector3(0.145, 0.036, 0.175), WRAP, Basis(Vector3.BACK, -side * 0.30))
-			Geo.add_box_basis(st, Vector3(side * 0.25, 0.392, 0.0), Vector3(0.05, 0.022, 0.12), TABARD.darkened(0.15), Basis(Vector3.BACK, -side * 0.12))
+			# Zweiteilige, facettierte Schulterstücke mit Randband
+			Facets.facet_up(st, [
+				[Vector3(side * 0.200, 0.318, 0.0), 0.048, 0.078],
+				[Vector3(side * 0.250, 0.344, 0.0), 0.072, 0.098],
+				[Vector3(side * 0.272, 0.376, 0.0), 0.058, 0.086],
+				[Vector3(side * 0.262, 0.398, 0.0), 0.026, 0.056],
+			], 8, TABARD, 0.42)
+			Facets.facet_up(st, [
+				[Vector3(side * 0.252, 0.322, 0.0), 0.066, 0.092],
+				[Vector3(side * 0.258, 0.336, 0.0), 0.073, 0.099],
+			], 8, WRAP, 0.42, false)
+			Facets.facet_plate(st, Vector3(side * 0.252, 0.390, 0.0), Vector3(0.050, 0.024, 0.112), TABARD.darkened(0.15), Facets.rb(0.0, 0.0, -side * 0.14), 6, 0.32, 0.34)
 	if _level >= 3:
 		for side in [-1.0, 1.0]:
-			Geo.add_box_basis(st, Vector3(side * 0.10, -0.06, 0.13), Vector3(0.10, 0.32, 0.03), TABARD, Basis(Vector3.RIGHT, 0.10))
-			Geo.add_box_basis(st, Vector3(side * 0.10, -0.225, 0.147), Vector3(0.105, 0.035, 0.032), WRAP, Basis(Vector3.RIGHT, 0.10))
+			# Schwalbenschwanz-Rockbahnen am Rücken (Meister-Stufe)
+			Facets.facet_panel(st, Vector3(side * 0.100, 0.004, 0.104), Vector3(side * 0.106, -0.300, 0.144), Vector2(0.050, 0.018), Vector2(0.056, 0.016), Vector3.RIGHT, Vector3.BACK, TABARD, 0.30, 0.12)
+			Facets.facet_plate(st, Vector3(side * 0.106, -0.292, 0.146), Vector3(0.112, 0.036, 0.040), WRAP, Facets.rb(0.10), 8, 0.30, 0.32)
 	_add_rig_mesh("HeadSolid", st, cloth_mat)
 	st = Geo.begin()
-	Geo.add_cyl(st, Vector3(0.0, 0.305, 0.0), 0.086, 0.092, 0.04, 8, Color(0.15, 0.15, 0.18))
-	Geo.add_cyl(st, Vector3(0.0, 0.335, 0.0), 0.074, 0.080, 0.022, 8, Color(0.24, 0.26, 0.32))
-	Geo.add_box(st, Vector3(0.0, 0.30, -0.086), Vector3(0.05, 0.036, 0.022), Color(0.72, 0.60, 0.30))
+	# Halsring-Kragen (zwei facettierte Bänder)
+	Facets.facet_up(st, [
+		[Vector3(0.0, 0.312, 0.004), 0.094, 0.072],
+		[Vector3(0.0, 0.338, 0.006), 0.082, 0.064],
+	], 8, Color(0.15, 0.15, 0.18), 0.42, false)
+	Facets.facet_up(st, [
+		[Vector3(0.0, 0.338, 0.006), 0.080, 0.063],
+		[Vector3(0.0, 0.360, 0.007), 0.070, 0.056],
+	], 8, Color(0.24, 0.26, 0.32), 0.42, false)
+	Facets.facet_plate(st, Vector3(0.0, 0.300, -0.080), Vector3(0.050, 0.036, 0.026), Color(0.72, 0.60, 0.30), Basis.IDENTITY, 6, 0.34, 0.32)
 	if _level >= 2:
-		# Umhangverschluss mit blauem Stein (Stufe 2).
-		Geo.add_box(st, Vector3(0.0, 0.255, -0.098), Vector3(0.085, 0.03, 0.024), Color(0.64, 0.66, 0.72))
-		Geo.add_sphere(st, Vector3(0.0, 0.255, -0.112), 0.022, Color(0.28, 0.52, 0.86), 6, 3, Basis.IDENTITY, Vector3(1.0, 1.0, 0.5))
+		# Umhangverschluss mit blauem Stein (Stufe 2)
+		Facets.facet_plate(st, Vector3(0.0, 0.262, -0.094), Vector3(0.088, 0.032, 0.026), steel, Basis.IDENTITY, 6, 0.34, 0.32)
+		Facets.facet_plate(st, Vector3(0.0, 0.262, -0.112), Vector3(0.036, 0.036, 0.016), Color(0.28, 0.52, 0.86), Facets.rb(0.0, 0.0, PI * 0.25), 4, 0.3, 0.45)
 	if _level >= 3:
-		# Ahsokas Akul-Zahn-Kette: helle und blaue Zähne an einer Schnur (Stufe 3).
+		# Ahsokas Akul-Zahn-Kette: helle und blaue Zähne an einer Schnur (Stufe 3)
 		for k in 5:
 			var tx := (float(k) - 2.0) * 0.048
 			var ty := 0.298 - absf(float(k) - 2.0) * 0.012
 			var tooth_col := Color(0.93, 0.93, 0.90) if (k % 2) == 0 else Color(0.22, 0.46, 0.80)
-			Geo.add_cyl(st, Vector3(tx, ty, -0.104), 0.0, 0.016, 0.058, 5, tooth_col, Basis(Vector3.RIGHT, PI))
+			Facets.facet_limb(st, Vector3(tx, ty, -0.102), Vector3(tx, ty - 0.060, -0.106), Vector2(0.015, 0.015), Vector2(0.003, 0.003), 5, tooth_col, 0.42)
 	_add_rig_mesh("DetailSolid", st, metal_mat)
 
-	# --- Kopf, Montrals, Lekku (Knoten "SkinSolid", Drehpunkt Hals) ---
+	# --- Kopf, Montrals, Lekku (Knoten "SkinSolid", Drehpunkt Hals) ------------------
 	st = Geo.begin()
-	_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.07, 0.0), Vector3(0.0, 0.04, 0.0), 0.076, SKIN_COL)
-	Geo.add_sphere(st, Vector3(0.0, 0.14, 0.0), 0.114, SKIN_COL, 12, 7, Basis.IDENTITY, Vector3(0.95, 1.08, 1.0))
-	# Schmaleres Kinn, Wangenknochen und Mundpartie
-	Geo.add_box_basis(st, Vector3(0.0, 0.082, -0.042), Vector3(0.100, 0.075, 0.112), SKIN_COL, Basis(Vector3.RIGHT, 0.12))
-	Geo.add_box_basis(st, Vector3(0.0, 0.052, -0.072), Vector3(0.070, 0.040, 0.065), SKIN_COL, Basis(Vector3.RIGHT, 0.22))
-	Geo.add_box(st, Vector3(0.0, 0.128, -0.119), Vector3(0.024, 0.044, 0.034), SKIN_COL)
-	Geo.add_sphere(st, Vector3(0.0, 0.112, -0.130), 0.016, SKIN_COL, 6, 4)
+	Facets.facet_limb(st, Vector3(0.0, -0.075, 0.0), Vector3(0.0, 0.048, 0.0), Vector2(0.068, 0.062), Vector2(0.060, 0.056), 8, skin_sh, 0.44)
+	# Schädelkalotte (facettiert)
+	Facets.facet_ball(st, Vector3(0.0, 0.140, 0.0), 0.113, SKIN_COL, Vector3(0.95, 1.08, 1.0), 10, 7)
+	# Kieferpartie als facettierter Körper (Kinn → Kiefer → Wangen)
+	Facets.facet_up(st, [
+		[Vector3(0.0, 0.040, -0.062), 0.036, 0.038],
+		[Vector3(0.0, 0.068, -0.046), 0.060, 0.064],
+		[Vector3(0.0, 0.100, -0.020), 0.080, 0.086],
+		[Vector3(0.0, 0.136, 0.0), 0.088, 0.092],
+	], 8, SKIN_COL, 0.48)
+	# Wangenknochen und Nase
 	for side in [-1.0, 1.0]:
-		# Wangenknochen & Schläfen (gibt dem Gesicht Kontur)
-		Geo.add_box_basis(st, Vector3(side * 0.066, 0.118, -0.082), Vector3(0.040, 0.036, 0.040), SKIN_COL.darkened(0.04), Basis(Vector3.BACK, side * 0.35))
+		Facets.facet_limb(st, Vector3(side * 0.078, 0.136, -0.046), Vector3(side * 0.050, 0.112, -0.092), Vector2(0.020, 0.026), Vector2(0.018, 0.022), 6, SKIN_COL.darkened(0.04), 0.46)
+		# Ohren
+		Facets.facet_plate(st, Vector3(side * 0.108, 0.140, 0.010), Vector3(0.052, 0.044, 0.026), SKIN_COL.darkened(0.05), Facets.side_basis(side), 6, 0.38, 0.42)
 		# Mandelaugen: schmalere Lider, Iris mit Pupille und Lidstrich
-		Geo.add_sphere(st, Vector3(side * 0.045, 0.155, -0.099), 0.018, Color(0.95, 0.96, 0.98), 8, 4, Basis.IDENTITY, Vector3(1.05, 0.70, 0.42))
-		Geo.add_sphere(st, Vector3(side * 0.045, 0.154, -0.108), 0.0105, Color(0.20, 0.40, 0.66), 6, 4, Basis.IDENTITY, Vector3(1.0, 1.0, 0.45))
-		Geo.add_sphere(st, Vector3(side * 0.045, 0.154, -0.113), 0.0052, Color(0.05, 0.06, 0.10), 5, 3, Basis.IDENTITY, Vector3(1.0, 1.0, 0.45))
-		Geo.add_box_basis(st, Vector3(side * 0.045, 0.165, -0.104), Vector3(0.040, 0.007, 0.022), Color(0.10, 0.09, 0.11), Basis(Vector3.BACK, -side * 0.10))
+		Geo.add_sphere(st, Vector3(side * 0.045, 0.155, -0.098), 0.018, Color(0.95, 0.96, 0.98), 8, 4, Basis.IDENTITY, Vector3(1.05, 0.70, 0.42))
+		Geo.add_sphere(st, Vector3(side * 0.045, 0.154, -0.107), 0.0105, Color(0.20, 0.40, 0.66), 6, 4, Basis.IDENTITY, Vector3(1.0, 1.0, 0.45))
+		Geo.add_sphere(st, Vector3(side * 0.045, 0.154, -0.112), 0.0052, Color(0.05, 0.06, 0.10), 5, 3, Basis.IDENTITY, Vector3(1.0, 1.0, 0.45))
+		Facets.facet_plate(st, Vector3(side * 0.045, 0.166, -0.101), Vector3(0.040, 0.008, 0.022), Color(0.10, 0.09, 0.11), Facets.rb(0.0, 0.0, -side * 0.10), 4, 0.3, 0.4)
 		# Brauen: dünner, leicht zusammengezogen
-		Geo.add_box_basis(st, Vector3(side * 0.047, 0.183, -0.101), Vector3(0.050, 0.011, 0.02), Color(0.13, 0.15, 0.24), Basis(Vector3.BACK, -side * 0.16))
-		Geo.add_box(st, Vector3(side * 0.112, 0.14, 0.015), Vector3(0.024, 0.052, 0.040), SKIN_COL.darkened(0.05))
+		Facets.facet_plate(st, Vector3(side * 0.047, 0.184, -0.098), Vector3(0.050, 0.012, 0.022), Color(0.13, 0.15, 0.24), Facets.rb(0.0, 0.0, -side * 0.16), 4, 0.3, 0.4)
 		# Weiße Togruta-Gesichtsmarkierungen auf den Wangen
-		Geo.add_box_basis(st, Vector3(side * 0.082, 0.148, -0.076), Vector3(0.020, 0.030, 0.022), Color(0.95, 0.96, 0.98), Basis(Vector3.BACK, side * 0.42))
+		Facets.facet_plate(st, Vector3(side * 0.078, 0.140, -0.068), Vector3(0.022, 0.032, 0.022), Color(0.95, 0.96, 0.98), Facets.rb(0.0, side * 0.42, side * 0.42), 4, 0.3, 0.4)
+	Facets.facet_limb(st, Vector3(0.0, 0.150, -0.096), Vector3(0.0, 0.118, -0.120), Vector2(0.014, 0.014), Vector2(0.021, 0.022), 6, SKIN_COL, 0.42)
+	Facets.facet_ball(st, Vector3(0.0, 0.111, -0.116), 0.017, SKIN_COL, Vector3(1.05, 0.8, 0.9), 6, 4)
 	# Lippen: schmaler, natürlicher Ton
-	Geo.add_box(st, Vector3(0.0, 0.074, -0.109), Vector3(0.046, 0.012, 0.020), Color(0.56, 0.24, 0.24))
-	Geo.add_box(st, Vector3(0.0, 0.063, -0.106), Vector3(0.038, 0.012, 0.019), SKIN_COL.darkened(0.12))
+	Facets.facet_plate(st, Vector3(0.0, 0.074, -0.102), Vector3(0.046, 0.013, 0.022), Color(0.56, 0.24, 0.24), Basis.IDENTITY, 6, 0.32, 0.34)
+	Facets.facet_plate(st, Vector3(0.0, 0.061, -0.100), Vector3(0.038, 0.013, 0.021), SKIN_COL.darkened(0.12), Basis.IDENTITY, 6, 0.32, 0.34)
 	# Halsband mit Perle
-	Geo.add_box(st, Vector3(0.0, 0.012, -0.078), Vector3(0.062, 0.010, 0.016), Color(0.22, 0.24, 0.30))
-	Geo.add_sphere(st, Vector3(0.0, -0.004, -0.086), 0.013, Color(0.86, 0.88, 0.92), 6, 4)
-	# Stirnband mit Mittelplatte
-	Geo.add_cyl(st, Vector3(0.0, 0.225, 0.0), 0.118, 0.122, 0.058, 8, Color(0.20, 0.22, 0.28))
-	Geo.add_box(st, Vector3(0.0, 0.225, -0.116), Vector3(0.062, 0.05, 0.022), WRAP)
+	Facets.facet_plate(st, Vector3(0.0, 0.012, -0.074), Vector3(0.064, 0.012, 0.018), Color(0.22, 0.24, 0.30), Basis.IDENTITY, 8, 0.3, 0.35)
+	Geo.add_sphere(st, Vector3(0.0, -0.006, -0.084), 0.013, Color(0.86, 0.88, 0.92), 6, 4)
+	# Stirnband (facettiertes Band) mit Mittelplatte
+	Facets.facet_up(st, [
+		[Vector3(0.0, 0.210, 0.0), 0.118, 0.118],
+		[Vector3(0.0, 0.225, 0.0), 0.120, 0.120],
+		[Vector3(0.0, 0.240, 0.0), 0.115, 0.115],
+	], 10, Color(0.20, 0.22, 0.28), 0.38, false)
+	Facets.facet_plate(st, Vector3(0.0, 0.225, -0.112), Vector3(0.064, 0.050, 0.026), WRAP, Basis.IDENTITY, 6, 0.34, 0.34)
 	for side in [-1.0, 1.0]:
-		# Montrals: facettierte Hörner mit Ringen und Spitzenkegel
-		var m_base := Vector3(side * 0.072, 0.25, 0.02)
-		var m_mid := Vector3(side * 0.108, 0.43 + 0.012 * float(_level - 1), 0.026)
-		var m_tip := Vector3(side * 0.138, 0.57 + 0.03 * float(_level - 1), 0.032)
-		var d_lo := (m_mid - m_base).normalized()
+		# Montrals: kürzere, nach außen und leicht nach hinten geneigte Facettenhörner
+		# mit Farbringen und Spitze (Togruta-Silhouette statt steiler Hörner).
+		var m_base := Vector3(side * 0.070, 0.246, 0.020)
+		var m_mid := Vector3(side * 0.118, 0.368 + 0.010 * float(_level - 1), 0.038)
+		var m_tip := Vector3(side * 0.164, 0.462 + 0.022 * float(_level - 1), 0.058)
 		var d_hi := (m_tip - m_mid).normalized()
-		_add_limb(st, Vector3.ZERO, 1.0, m_base, m_mid, 0.088, WHITE)
-		_add_limb(st, Vector3.ZERO, 1.0, m_mid, m_tip, 0.060, WHITE)
-		Geo.add_cyl(st, m_tip + d_hi * 0.025, 0.0, 0.028, 0.085, 5, WHITE, _basis_y(d_hi))
-		var m_rings: Array = [[0.22, 0.076, d_lo], [0.46, 0.072, d_lo], [0.80, 0.052, d_hi]]
-		for rg in m_rings:
+		var d_lo := (m_mid - m_base).normalized()
+		Facets.facet_limb(st, m_base, m_mid, Vector2(0.050, 0.048), Vector2(0.042, 0.040), 6, WHITE, 0.42)
+		Facets.facet_limb(st, m_mid, m_tip, Vector2(0.042, 0.040), Vector2(0.024, 0.023), 6, WHITE, 0.42)
+		Facets.facet_limb(st, m_tip, m_tip + d_hi * 0.058, Vector2(0.024, 0.023), Vector2(0.004, 0.004), 5, WHITE, 0.42)
+		for rg in [[0.22, 0.050, 0.047, d_lo], [0.46, 0.047, 0.044, d_lo], [0.80, 0.034, 0.032, d_hi]]:
 			var rp: Vector3 = m_base.lerp(m_tip, float(rg[0]))
-			Geo.add_cyl(st, rp, float(rg[1]), float(rg[1]), 0.032, 8, STRIPE, _basis_y(rg[2]))
-		# Lekku: drei facettierte Segmente mit Ringen und Spitzenkegel
-		var l0 := Vector3(side * 0.095, 0.17, 0.02)
-		var l1 := Vector3(side * 0.15, -0.02, -0.055)
-		var l2 := Vector3(side * 0.145, -0.23, -0.10)
+			var rd: Vector3 = rg[3]
+			Facets.facet_limb(st, rp - rd * 0.016, rp + rd * 0.016, Vector2(float(rg[1]), float(rg[2])), Vector2(float(rg[1]), float(rg[2])), 6, STRIPE, 0.42)
+		# Lekku: drei facettierte Segmente mit Farbringen und Spitzenkegel
+		var l0 := Vector3(side * 0.095, 0.170, 0.020)
+		var l1 := Vector3(side * 0.150, -0.020, -0.055)
+		var l2 := Vector3(side * 0.145, -0.230, -0.100)
 		var l3 := Vector3(side * 0.136, -0.305, -0.105)
 		var dl1 := (l1 - l0).normalized()
 		var dl2 := (l2 - l1).normalized()
 		var dl3 := (l3 - l2).normalized()
-		_add_limb(st, Vector3.ZERO, 1.0, l0, l1, 0.108, WHITE)
-		_add_limb(st, Vector3.ZERO, 1.0, l1, l2, 0.088, WHITE)
-		_add_limb(st, Vector3.ZERO, 1.0, l2, l3, 0.062, WHITE)
-		Geo.add_cyl(st, l3 + dl3 * 0.025, 0.0, 0.03, 0.075, 5, WHITE, _basis_y(dl3))
-		Geo.add_cyl(st, l0.lerp(l1, 0.55), 0.074, 0.074, 0.036, 8, STRIPE, _basis_y(dl1))
-		Geo.add_cyl(st, l1.lerp(l2, 0.30), 0.064, 0.064, 0.032, 8, STRIPE, _basis_y(dl2))
-		Geo.add_cyl(st, l1.lerp(l2, 0.74), 0.062, 0.062, 0.03, 8, STRIPE, _basis_y(dl2))
-		Geo.add_cyl(st, l2.lerp(l3, 0.45), 0.042, 0.042, 0.028, 8, STRIPE, _basis_y(dl3))
+		Facets.facet_limb(st, l0, l1, Vector2(0.054, 0.050), Vector2(0.046, 0.044), 6, WHITE, 0.42)
+		Facets.facet_limb(st, l1, l2, Vector2(0.046, 0.044), Vector2(0.036, 0.034), 6, WHITE, 0.42)
+		Facets.facet_limb(st, l2, l3, Vector2(0.036, 0.034), Vector2(0.022, 0.021), 6, WHITE, 0.42)
+		Facets.facet_limb(st, l3, l3 + dl3 * 0.072, Vector2(0.022, 0.021), Vector2(0.004, 0.004), 5, WHITE, 0.42)
+		for rg2 in [[l0, l1, 0.55, 0.053, 0.049, dl1], [l1, l2, 0.30, 0.044, 0.042, dl2], [l1, l2, 0.74, 0.041, 0.039, dl2], [l2, l3, 0.45, 0.031, 0.030, dl3]]:
+			var rp2: Vector3 = (rg2[0] as Vector3).lerp(rg2[1] as Vector3, float(rg2[2]))
+			var rd2: Vector3 = rg2[5]
+			Facets.facet_limb(st, rp2 - rd2 * 0.016, rp2 + rd2 * 0.016, Vector2(float(rg2[3]), float(rg2[4])), Vector2(float(rg2[3]), float(rg2[4])), 6, STRIPE, 0.42)
 	_add_rig_mesh("SkinSolid", st, skin_mat)
 	st = Geo.begin()
-	Geo.add_box(st, Vector3(0.0, 0.225, -0.128), Vector3(0.036, 0.024, 0.018), Color.WHITE)
+	Facets.facet_plate(st, Vector3(0.0, 0.225, -0.128), Vector3(0.034, 0.024, 0.016), Color.WHITE, Basis.IDENTITY, 4, 0.3, 0.4)
 	_add_rig_mesh("HeadGlow", st, glow_mat, false)
 
-	# --- Beine und Arme (Knoten je Gliedmaße, Drehpunkte an Gelenken) ---
+	# --- Beine und Arme (Knoten je Gliedmaße, Drehpunkte an Gelenken) ----------------
 	for side in [-1.0, 1.0]:
 		var suf := "R" if side > 0.0 else "L"
+		# Oberschenkel
 		st = Geo.begin()
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.02, 0.0), Vector3(0.0, -0.33, 0.0), 0.145, OUTFIT)
-		Geo.add_box(st, Vector3(0.0, -0.10, 0.0), Vector3(0.150, 0.035, 0.140), WRAP.darkened(0.10))
-		Geo.add_box_basis(st, Vector3(0.0, -0.17, -0.068), Vector3(0.10, 0.19, 0.03), TABARD, Basis(Vector3.RIGHT, -0.03))
+		Facets.facet_up(st, [
+			[Vector3(0.0, 0.020, 0.0), 0.064, 0.070],
+			[Vector3(0.0, -0.060, 0.0), 0.076, 0.082],
+			[Vector3(0.0, -0.180, 0.0), 0.068, 0.074],
+			[Vector3(0.0, -0.330, 0.0), 0.056, 0.062],
+		], 8, OUTFIT, 0.42)
+		Facets.facet_up(st, [
+			[Vector3(0.0, -0.084, 0.0), 0.080, 0.086],
+			[Vector3(0.0, -0.116, 0.0), 0.079, 0.085],
+		], 8, WRAP.darkened(0.10), 0.42, false)
+		Facets.facet_panel(st, Vector3(0.0, -0.070, -0.070), Vector3(0.0, -0.315, -0.062), Vector2(0.048, 0.014), Vector2(0.044, 0.012), Vector3.RIGHT, Vector3.BACK, TABARD, 0.30, 0.12)
 		_add_rig_mesh("LegUpper" + suf, st, cloth_mat)
+		# Unterschenkel mit Kniescheibe, Schienbeinschutz und Stiefel
 		st = Geo.begin()
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.0, 0.0), Vector3(0.0, -0.30, 0.0), 0.12, OUTFIT)
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.15, 0.0), Vector3(0.0, -0.275, 0.0), 0.14, WRAP)
-		Geo.add_sphere(st, Vector3(0.0, -0.015, -0.058), 0.074, Color(0.24, 0.27, 0.34), 7, 4, Basis.IDENTITY, Vector3(1.0, 0.95, 0.70))
-		Geo.add_box_basis(st, Vector3(0.0, -0.012, -0.106), Vector3(0.082, 0.075, 0.034), Color(0.31, 0.37, 0.50), Basis(Vector3.RIGHT, 0.10))
-		Geo.add_box_basis(st, Vector3(0.0, -0.135, -0.068), Vector3(0.085, 0.20, 0.032), Color(0.24, 0.27, 0.34), Basis(Vector3.RIGHT, -0.02))
-		Geo.add_box(st, Vector3(0.0, -0.30, -0.088), Vector3(0.070, 0.022, 0.02), Color(0.56, 0.59, 0.66))
-		Geo.add_box(st, Vector3(0.0, -0.235, 0.0), Vector3(0.152, 0.05, 0.176), WRAP.darkened(0.08))
-		Geo.add_box(st, Vector3(0.0, -0.37, -0.01), Vector3(0.138, 0.25, 0.192), BOOTS)
-		Geo.add_box(st, Vector3(0.0, -0.30, -0.070), Vector3(0.10, 0.032, 0.022), Color(0.55, 0.58, 0.66))
-		Geo.add_box(st, Vector3(0.0, -0.37, -0.108), Vector3(0.09, 0.045, 0.02), Color(0.24, 0.27, 0.34))
+		Facets.facet_up(st, [
+			[Vector3(0.0, 0.020, 0.0), 0.056, 0.060],
+			[Vector3(0.0, -0.030, 0.0), 0.064, 0.070],
+			[Vector3(0.0, -0.140, 0.0), 0.058, 0.064],
+			[Vector3(0.0, -0.300, 0.0), 0.050, 0.055],
+		], 8, OUTFIT, 0.42)
+		Facets.facet_up(st, [
+			[Vector3(0.0, -0.040, 0.0), 0.066, 0.072],
+			[Vector3(0.0, -0.075, 0.0), 0.068, 0.074],
+		], 8, WRAP, 0.42, false)
+		Facets.facet_up(st, [
+			[Vector3(0.0, -0.118, 0.0), 0.064, 0.070],
+			[Vector3(0.0, -0.150, 0.0), 0.067, 0.073],
+			[Vector3(0.0, -0.270, 0.0), 0.058, 0.064],
+			[Vector3(0.0, -0.300, 0.0), 0.056, 0.062],
+		], 8, WRAP, 0.42, false)
+		# Facettierte Knieschale
+		Geo.add_sphere(st, Vector3(0.0, -0.014, -0.054), 0.072, Color(0.24, 0.27, 0.34), 8, 5, Basis.IDENTITY, Vector3(1.0, 0.95, 0.70))
+		Facets.facet_plate(st, Vector3(0.0, -0.012, -0.096), Vector3(0.084, 0.080, 0.038), TABARD, Facets.rb(0.10), 6, 0.36, 0.42)
+		Facets.facet_plate(st, Vector3(0.0, -0.135, -0.064), Vector3(0.086, 0.200, 0.038), Color(0.24, 0.27, 0.34), Facets.rb(-0.02), 8, 0.34, 0.38)
+		# Stiefelschaft mit Rand- und Spannriemen
+		Facets.facet_up(st, [
+			[Vector3(0.0, -0.238, 0.0), 0.075, 0.081],
+			[Vector3(0.0, -0.292, 0.0), 0.078, 0.084],
+			[Vector3(0.0, -0.390, 0.0), 0.068, 0.074],
+			[Vector3(0.0, -0.446, 0.0), 0.060, 0.066],
+		], 8, BOOTS, 0.42)
+		Facets.facet_up(st, [
+			[Vector3(0.0, -0.238, 0.0), 0.079, 0.085],
+			[Vector3(0.0, -0.266, 0.0), 0.082, 0.088],
+		], 8, wrap_dk, 0.42, false)
+		Facets.facet_up(st, [
+			[Vector3(0.0, -0.292, 0.0), 0.081, 0.087],
+			[Vector3(0.0, -0.314, 0.0), 0.080, 0.086],
+		], 8, Color(0.56, 0.59, 0.66), 0.42, false)
+		Facets.facet_plate(st, Vector3(0.0, -0.362, -0.074), Vector3(0.058, 0.026, 0.022), Color(0.24, 0.27, 0.34), Basis.IDENTITY, 6, 0.32, 0.34)
 		_add_rig_mesh("LegLower" + suf, st, cloth_mat)
+		# Fuß (Facettenstiefel mit Sohle und Zehenkappe)
 		st = Geo.begin()
-		Geo.add_box(st, Vector3(0.0, -0.052, -0.052), Vector3(0.145, 0.085, 0.27), BOOTS)
-		Geo.add_box_basis(st, Vector3(0.0, -0.068, -0.168), Vector3(0.15, 0.07, 0.075), Color(0.24, 0.27, 0.34), Basis(Vector3.RIGHT, -0.14))
-		Geo.add_box(st, Vector3(0.0, -0.092, -0.045), Vector3(0.152, 0.022, 0.285), Color(0.085, 0.09, 0.12))
+		Facets.loft_sections(st, [
+			[Vector3(0.0, -0.050, 0.085), 0.058, 0.048],
+			[Vector3(0.0, -0.055, 0.020), 0.068, 0.062],
+			[Vector3(0.0, -0.062, -0.060), 0.070, 0.054],
+			[Vector3(0.0, -0.070, -0.150), 0.060, 0.040],
+			[Vector3(0.0, -0.078, -0.200), 0.042, 0.026],
+		], Vector3.RIGHT, Vector3.UP, 8, BOOTS, 0.42)
+		Facets.facet_plate(st, Vector3(0.0, -0.094, -0.050), Vector3(0.150, 0.290, 0.026), Color(0.085, 0.09, 0.12), Basis(Vector3.RIGHT, -PI * 0.5), 8, 0.25, 0.28)
+		Facets.facet_plate(st, Vector3(0.0, -0.072, -0.184), Vector3(0.100, 0.060, 0.046), Color(0.24, 0.27, 0.34), Facets.rb(-0.14), 8, 0.32, 0.38)
+		Facets.facet_plate(st, Vector3(0.0, -0.036, -0.092), Vector3(0.084, 0.038, 0.056), boot_hi, Facets.rb(-0.50), 6, 0.32, 0.36)
 		_add_rig_mesh("Foot" + suf, st, cloth_mat)
+		# Oberarm: facettierter Ärmel, Wickelband, nackter Unterarm
 		st = Geo.begin()
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, 0.02, 0.0), Vector3(0.0, -0.17, 0.0), 0.12, OUTFIT)
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.15, 0.0), Vector3(0.0, -0.27, 0.0), 0.084, SKIN_COL)
-		Geo.add_box(st, Vector3(0.0, -0.125, 0.0), Vector3(0.103, 0.03, 0.103), WRAP)
+		Facets.facet_up(st, [
+			[Vector3(0.0, 0.024, 0.0), 0.060, 0.064],
+			[Vector3(0.0, -0.045, 0.0), 0.066, 0.070],
+			[Vector3(0.0, -0.120, 0.0), 0.058, 0.062],
+			[Vector3(0.0, -0.172, 0.0), 0.052, 0.056],
+		], 8, OUTFIT, 0.42)
+		Facets.facet_up(st, [
+			[Vector3(0.0, -0.108, 0.0), 0.064, 0.068],
+			[Vector3(0.0, -0.142, 0.0), 0.060, 0.064],
+		], 8, WRAP, 0.42, false)
+		Facets.facet_limb(st, Vector3(0.0, -0.160, 0.0), Vector3(0.0, -0.276, 0.0), Vector2(0.044, 0.046), Vector2(0.039, 0.041), 6, SKIN_COL, 0.44)
 		_add_rig_mesh("ArmUpper" + suf, st, cloth_mat)
+		# Unterarm: Facettenstulpe, Panzerplatte, Ringe
 		st = Geo.begin()
-		_add_limb(st, Vector3.ZERO, 1.0, Vector3(0.0, -0.01, 0.0), Vector3(0.0, -0.25, 0.0), 0.098, WRAP)
-		Geo.add_box_basis(st, Vector3(0.0, -0.135, 0.0), Vector3(0.106, 0.13, 0.106), Color(0.24, 0.27, 0.34), Basis.IDENTITY)
+		Facets.facet_up(st, [
+			[Vector3(0.0, 0.010, 0.0), 0.045, 0.049],
+			[Vector3(0.0, -0.030, 0.0), 0.052, 0.056],
+			[Vector3(0.0, -0.140, 0.0), 0.048, 0.052],
+			[Vector3(0.0, -0.252, 0.0), 0.037, 0.041],
+		], 8, WRAP, 0.42)
+		Facets.facet_plate(st, Vector3(0.0, -0.135, -0.044), Vector3(0.088, 0.135, 0.040), Color(0.24, 0.27, 0.34), Basis.IDENTITY, 8, 0.34, 0.38)
 		if _level >= 2:
-			Geo.add_cyl(st, Vector3(0.0, -0.185, 0.0), 0.064, 0.064, 0.042, 8, Color(0.68, 0.70, 0.76))
-			Geo.add_cyl(st, Vector3(0.0, -0.092, 0.0), 0.064, 0.064, 0.03, 8, Color(0.68, 0.70, 0.76))
+			Facets.facet_up(st, [
+				[Vector3(0.0, -0.172, 0.0), 0.052, 0.056],
+				[Vector3(0.0, -0.200, 0.0), 0.051, 0.055],
+			], 8, Color(0.68, 0.70, 0.76), 0.42, false)
+			Facets.facet_up(st, [
+				[Vector3(0.0, -0.078, 0.0), 0.057, 0.061],
+				[Vector3(0.0, -0.106, 0.0), 0.055, 0.059],
+			], 8, Color(0.68, 0.70, 0.76), 0.42, false)
 		if _level >= 3:
-			Geo.add_box_basis(st, Vector3(0.0, -0.135, -0.052), Vector3(0.07, 0.11, 0.022), TABARD, Basis.IDENTITY)
+			Facets.facet_plate(st, Vector3(0.0, -0.135, -0.068), Vector3(0.068, 0.110, 0.024), TABARD, Basis.IDENTITY, 6, 0.34, 0.36)
 		_add_rig_mesh("ArmLower" + suf, st, cloth_mat)
-
 
 func _build_sabres(metal_mat: Material, cloth_mat: Material, blade_core_mat: Material, blade_halo_mat: Material) -> void:
 	var defs := [
@@ -719,63 +920,61 @@ func _build_sabres(metal_mat: Material, cloth_mat: Material, blade_core_mat: Mat
 		_head.add_child(holder)
 		var blade_len: float = d[1]
 		var side: float = d[2]
-		# Griff
+		# Griff: achteckige Facettenkörper mit Rillen, facettiertem Schalter und Klingenwächtern
 		var st := Geo.begin()
 		Geo.add_cyl(st, Vector3(0.0, 0.02, 0.0), 0.025, 0.031, 0.22, 8, Color(0.66, 0.68, 0.73))
 		for i in 3:
 			Geo.add_cyl(st, Vector3(0.0, -0.06 + 0.045 * float(i), 0.0), 0.033, 0.033, 0.016, 8, Color(0.12, 0.13, 0.15))
 		Geo.add_cyl(st, Vector3(0.0, -0.10, 0.0), 0.030, 0.036, 0.035, 8, Color(0.12, 0.13, 0.15))
 		Geo.add_cyl(st, Vector3(0.0, -0.13, 0.0), 0.022, 0.028, 0.022, 8, Color(0.74, 0.76, 0.80))
-		Geo.add_box(st, Vector3(0.032, 0.055, 0.0), Vector3(0.022, 0.05, 0.03), Color(0.16, 0.17, 0.20))
-		Geo.add_box(st, Vector3(0.045, 0.068, 0.0), Vector3(0.012, 0.022, 0.014), Color(0.74, 0.30, 0.16))
-		Geo.add_box(st, Vector3(0.036, 0.118, 0.0), Vector3(0.016, 0.05, 0.036), Color(0.72, 0.74, 0.78))
-		Geo.add_box(st, Vector3(-0.036, 0.118, 0.0), Vector3(0.016, 0.05, 0.036), Color(0.72, 0.74, 0.78))
+		# Schaltergehäuse (Sechseck-Platte) mit rotem Aktivierknopf
+		Facets.facet_plate(st, Vector3(0.033, 0.055, 0.0), Vector3(0.052, 0.032, 0.026), Color(0.16, 0.17, 0.20), Facets.side_basis(1.0), 6, 0.34, 0.32)
+		Facets.facet_plate(st, Vector3(0.048, 0.068, 0.0), Vector3(0.022, 0.014, 0.016), Color(0.74, 0.30, 0.16), Facets.side_basis(1.0), 4, 0.3, 0.4)
+		Facets.facet_plate(st, Vector3(-0.035, 0.058, 0.0), Vector3(0.050, 0.028, 0.022), Color(0.72, 0.74, 0.78), Facets.side_basis(-1.0), 6, 0.34, 0.32)
+		Facets.facet_plate(st, Vector3(0.0, 0.118, 0.0), Vector3(0.080, 0.050, 0.040), Color(0.72, 0.74, 0.78), Facets.side_basis(1.0), 6, 0.34, 0.34)
 		Geo.add_cyl(st, Vector3(0.0, 0.135, 0.0), 0.040, 0.028, 0.055, 8, Color(0.74, 0.76, 0.80))
 		Geo.add_cyl(st, Vector3(0.0, 0.172, 0.0), 0.024, 0.030, 0.03, 8, Color(0.14, 0.15, 0.18))
 		# Gebogene Klingenwächter (Togruta-Griffe), zweiter Schalter und Abschlussring
 		for side_w in [-1.0, 1.0]:
-			Geo.add_box_basis(st, Vector3(side_w * 0.052, 0.118, 0.0), Vector3(0.018, 0.085, 0.032), Color(0.70, 0.72, 0.78), Basis(Vector3.BACK, side_w * 0.42))
-			Geo.add_box(st, Vector3(side_w * 0.068, 0.160, 0.0), Vector3(0.022, 0.026, 0.034), Color(0.16, 0.17, 0.20))
-			Geo.add_box_basis(st, Vector3(side_w * 0.052, 0.082, 0.0), Vector3(0.014, 0.036, 0.026), Color(0.74, 0.76, 0.80), Basis(Vector3.BACK, side_w * 0.42))
-		Geo.add_box(st, Vector3(-0.036, 0.040, 0.0), Vector3(0.016, 0.036, 0.028), Color(0.20, 0.21, 0.25))
-		Geo.add_box(st, Vector3(-0.045, 0.050, 0.0), Vector3(0.010, 0.014, 0.016), Color(0.28, 0.56, 0.92))
+			Facets.facet_plate(st, Vector3(side_w * 0.052, 0.118, 0.0), Vector3(0.088, 0.032, 0.020), Color(0.70, 0.72, 0.78), Basis(Vector3.BACK, side_w * 0.42), 8, 0.34, 0.36)
+			Facets.facet_plate(st, Vector3(side_w * 0.068, 0.160, 0.0), Vector3(0.026, 0.022, 0.036), Color(0.16, 0.17, 0.20), Basis.IDENTITY, 6, 0.34, 0.32)
+			Facets.facet_plate(st, Vector3(side_w * 0.052, 0.082, 0.0), Vector3(0.040, 0.018, 0.028), Color(0.74, 0.76, 0.80), Basis(Vector3.BACK, side_w * 0.42), 6, 0.34, 0.34)
+		Facets.facet_plate(st, Vector3(-0.036, 0.040, 0.0), Vector3(0.040, 0.018, 0.030), Color(0.20, 0.21, 0.25), Facets.side_basis(-1.0), 6, 0.34, 0.32)
+		Facets.facet_plate(st, Vector3(-0.047, 0.050, 0.0), Vector3(0.016, 0.012, 0.016), Color(0.28, 0.56, 0.92), Facets.side_basis(-1.0), 4, 0.3, 0.4)
 		Geo.add_cyl(st, Vector3(0.0, -0.152, 0.0), 0.030, 0.030, 0.016, 8, Color(0.16, 0.17, 0.20))
 		_add_mesh_to(holder, "Hilt", st, metal_mat)
-		# Hand mit Handschuh, Fingern um den Griff und Handgelenk
+		# Hand: facettierter Handschuh, Fingerrollen um den Griff, Handgelenk und Stulpe
 		var hs := Geo.begin()
-		Geo.add_box(hs, Vector3(0.0, 0.015, 0.0), Vector3(0.082, 0.10, 0.085), GLOVE)
+		Facets.facet_up(hs, [
+			[Vector3(0.0, 0.050, 0.002), 0.036, 0.038],
+			[Vector3(0.0, 0.018, 0.0), 0.046, 0.046],
+			[Vector3(0.0, -0.022, 0.0), 0.045, 0.045],
+			[Vector3(0.0, -0.058, 0.0), 0.034, 0.036],
+		], 8, GLOVE, 0.42)
 		for k in 4:
-			Geo.add_box(hs, Vector3(0.0, -0.024 + 0.026 * float(k), -0.048), Vector3(0.088, 0.021, 0.034), GLOVE)
-		Geo.add_box(hs, Vector3(side * 0.046, 0.04, -0.022), Vector3(0.028, 0.058, 0.038), GLOVE)
-		for k in 4:
-			Geo.add_box(hs, Vector3(side * 0.020 * (float(k) - 1.5) * 0.4, -0.024 + 0.026 * float(k), -0.068), Vector3(0.020, 0.020, 0.012), SKIN_COL)
-		Geo.add_sphere(hs, Vector3(0.0, -0.055, 0.0), 0.048, SKIN_COL, 8, 5)
-		Geo.add_box(hs, Vector3(0.0, 0.075, 0.0), Vector3(0.09, 0.038, 0.092), WRAP)
-		Geo.add_box(hs, Vector3(0.0, 0.026, 0.046), Vector3(0.07, 0.05, 0.02), Color(0.24, 0.27, 0.34))
+			var fy := -0.024 + 0.026 * float(k)
+			Facets.facet_limb(hs, Vector3(-0.042, fy, -0.050), Vector3(0.042, fy, -0.050), Vector2(0.014, 0.016), Vector2(0.014, 0.016), 6, GLOVE, 0.42)
+			Facets.facet_plate(hs, Vector3(0.0, fy, -0.068), Vector3(0.018, 0.018, 0.012), SKIN_COL, Basis.IDENTITY, 4, 0.3, 0.4)
+		Facets.facet_limb(hs, Vector3(side * 0.036, 0.042, -0.018), Vector3(side * 0.050, 0.006, -0.044), Vector2(0.020, 0.022), Vector2(0.016, 0.018), 6, GLOVE, 0.42)
+		Geo.add_sphere(hs, Vector3(0.0, -0.062, 0.0), 0.046, SKIN_COL, 8, 5)
+		Facets.facet_up(hs, [
+			[Vector3(0.0, 0.060, 0.0), 0.045, 0.045],
+			[Vector3(0.0, 0.082, 0.0), 0.047, 0.047],
+			[Vector3(0.0, 0.098, 0.0), 0.040, 0.040],
+		], 8, WRAP, 0.42)
+		Facets.facet_plate(hs, Vector3(0.0, 0.048, 0.042), Vector3(0.074, 0.058, 0.026), Color(0.24, 0.27, 0.34), Basis.IDENTITY, 6, 0.34, 0.36)
 		_add_mesh_to(holder, "Hand", hs, cloth_mat)
 		# Klinge: heller Kern + weicher Schein
-		var core_mesh := CylinderMesh.new()
-		core_mesh.top_radius = 0.017
-		core_mesh.bottom_radius = 0.022
-		core_mesh.height = blade_len
-		core_mesh.radial_segments = 8
-		core_mesh.rings = 1
 		var core := MeshInstance3D.new()
 		core.name = "Blade"
-		core.mesh = core_mesh
+		core.mesh = HothGeometry.build_cyl_mesh(0.017, 0.022, blade_len, 8)
 		core.material_override = blade_core_mat
 		core.position = Vector3(0.0, BLADE_BASE_Y + blade_len * 0.5, 0.0)
 		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(core)
-		var halo_mesh := CylinderMesh.new()
-		halo_mesh.top_radius = 0.058
-		halo_mesh.bottom_radius = 0.072
-		halo_mesh.height = blade_len + 0.04
-		halo_mesh.radial_segments = 8
-		halo_mesh.rings = 1
 		var halo := MeshInstance3D.new()
 		halo.name = "BladeHalo"
-		halo.mesh = halo_mesh
+		halo.mesh = HothGeometry.build_cyl_mesh(0.058, 0.072, blade_len + 0.04, 8)
 		halo.material_override = blade_halo_mat
 		halo.position = core.position
 		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -182,6 +182,11 @@ var _toast: PanelContainer
 var _toast_label: Label
 var _toast_tween: Tween = null
 var _toast_queue: Array[String] = []
+var _save_indicator: PanelContainer
+var _save_indicator_label: Label
+var _save_indicator_icon: UIIcon
+var _save_indicator_tween: Tween = null
+var _save_indicator_visible: bool = false
 
 # End-Overlay
 var _level_name: String = "Echo Base"
@@ -1555,6 +1560,16 @@ func show_end_overlay(victory: bool, wave: int, lives: int, stats: Dictionary = 
 		items.append({"text": "Wertung %s" % str(stats["rating"]), "color": UIStyle.WARNING, "icon": "star"})
 	if stats.has("medals"):
 		items.append({"text": "Medaillen %d" % int(stats["medals"]), "color": UIStyle.CREDITS, "icon": "star"})
+	if stats.has("medal_tier") and not str(stats["medal_tier"]).is_empty():
+		var tier := str(stats["medal_tier"])
+		var tier_color := Color(0.80, 0.56, 0.32)
+		if tier == "gold":
+			tier_color = Color(1.0, 0.84, 0.36)
+		elif tier == "silver":
+			tier_color = Color(0.80, 0.87, 0.94)
+		items.append({"text": "Medaillenstufe %s" % CampaignProgress.medal_display_name(tier), "color": tier_color, "icon": "star"})
+	if bool(stats.get("new_record", false)):
+		items.append({"text": "Neuer Rekord gespeichert", "color": UIStyle.SUCCESS_BRIGHT, "icon": "save"})
 	_set_end_chips(items)
 	_set_end_objectives(stats.get("objective_lines", []) if stats.get("objective_lines") is Array else [])
 	_end_primary_button.text = "Neue Schlacht"
@@ -1725,6 +1740,12 @@ func hide_immediately() -> void:
 	_toast.modulate.a = 1.0
 	_toast_queue.clear()
 	_toast.visible = false
+	if _save_indicator_tween != null and _save_indicator_tween.is_valid():
+		_save_indicator_tween.kill()
+	if _save_indicator != null:
+		_save_indicator.modulate.a = 1.0
+		_save_indicator.visible = false
+	_save_indicator_visible = false
 
 
 ## Prüft, ob ein Punkt (Viewport-Koordinaten) über einer bedienbaren HUD-Fläche liegt.
@@ -1890,6 +1911,7 @@ func _build_interface() -> void:
 	_build_pause_badge()
 	_build_boss_bar()
 	_build_toast()
+	_build_save_indicator()
 	_build_end_overlay()
 	show_tower_idle()
 	set_speed(1)
@@ -2955,6 +2977,89 @@ func _build_toast() -> void:
 	_toast.add_child(_toast_label)
 
 
+## Kleine, dezente Speicheranzeige oben rechts (Autosave, manuelles Speichern, Fehler).
+## Blendet sich nach kurzer Zeit selbst aus und blockiert keine Eingabe.
+func _build_save_indicator() -> void:
+	_save_indicator = PanelContainer.new()
+	_save_indicator.name = "SaveIndicator"
+	var style := UIStyle.make_box(Color(0.030, 0.056, 0.092, 0.94), Color(0.014, 0.030, 0.052, 0.96), Color(0.62, 0.82, 1.0, 0.36), 0.0, 1.1)
+	style.chamfer = 6.0
+	style.chamfer_mask = 5
+	style.shadow_color = Color(0.0, 0.01, 0.03, 0.42)
+	style.shadow_size = 6.0
+	style.shadow_offset = Vector2(0.0, 2.0)
+	style.accent_left_color = UIStyle.SUCCESS_BRIGHT
+	style.accent_left_width = 2.5
+	_save_indicator.add_theme_stylebox_override("panel", UIStyle.padded(style, 10, 5, 12, 5))
+	_save_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_save_indicator.anchor_left = 1.0
+	_save_indicator.anchor_right = 1.0
+	_save_indicator.anchor_top = 0.0
+	_save_indicator.anchor_bottom = 0.0
+	_save_indicator.offset_left = -24.0
+	_save_indicator.offset_right = -24.0
+	_save_indicator.offset_top = 92.0
+	_save_indicator.offset_bottom = 92.0
+	_save_indicator.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_save_indicator.grow_vertical = Control.GROW_DIRECTION_END
+	_save_indicator.visible = false
+	_root.add_child(_save_indicator)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 7)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_save_indicator.add_child(row)
+	_save_indicator_icon = UIIcon.new("save", UIStyle.SUCCESS_BRIGHT, 13.0)
+	_save_indicator_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_save_indicator_icon)
+	_save_indicator_label = UIStyle.label("", 10, UIStyle.TEXT_BRIGHT, 700, false, true, 1.2)
+	_save_indicator_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_save_indicator_label)
+
+
+## Zeigt "SPEICHERN …", "SPIELSTAND GESPEICHERT", "SPEICHERUNG VORGEMERKT" oder
+## "SPEICHERN FEHLGESCHLAGEN" für kurze Zeit an (Standard 2,2 s bei ok, 3,2 s bei Fehler).
+func show_save_indicator(text: String, ok: bool = true, duration: float = -1.0) -> void:
+	if _save_indicator == null:
+		return
+	var accent := UIStyle.SUCCESS_BRIGHT if ok else UIStyle.DANGER_BRIGHT
+	var style := UIStyle.make_box(Color(0.030, 0.056, 0.092, 0.94), Color(0.014, 0.030, 0.052, 0.96), Color(0.62, 0.82, 1.0, 0.36), 0.0, 1.1)
+	style.chamfer = 6.0
+	style.chamfer_mask = 5
+	style.shadow_color = Color(0.0, 0.01, 0.03, 0.42)
+	style.shadow_size = 6.0
+	style.shadow_offset = Vector2(0.0, 2.0)
+	style.accent_left_color = accent
+	style.accent_left_width = 2.5
+	_save_indicator.add_theme_stylebox_override("panel", UIStyle.padded(style, 10, 5, 12, 5))
+	_save_indicator_label.text = text.to_upper()
+	_save_indicator_label.add_theme_color_override("font_color", UIStyle.TEXT_BRIGHT if ok else UIStyle.DANGER_TEXT)
+	_save_indicator_icon.set_icon("save" if ok else "info", accent)
+	_save_indicator.visible = true
+	_save_indicator.modulate.a = 1.0
+	_save_indicator_visible = true
+	if _save_indicator_tween != null and _save_indicator_tween.is_valid():
+		_save_indicator_tween.kill()
+	var hold := duration if duration > 0.0 else (2.2 if ok else 3.4)
+	if not is_inside_tree():
+		return
+	_save_indicator_tween = create_tween()
+	_save_indicator_tween.set_ignore_time_scale(true)
+	_save_indicator_tween.tween_interval(hold)
+	_save_indicator_tween.tween_property(_save_indicator, "modulate:a", 0.0, 0.35)
+	_save_indicator_tween.tween_callback(func() -> void:
+		if _save_indicator != null:
+			_save_indicator.visible = false
+		_save_indicator_visible = false)
+
+
+func get_save_indicator_text() -> String:
+	return _save_indicator_label.text if _save_indicator_label != null else ""
+
+
+func is_save_indicator_visible() -> bool:
+	return _save_indicator_visible
+
+
 func _build_end_overlay() -> void:
 	_end_overlay = Control.new()
 	_end_overlay.name = "EndOverlay"
@@ -3084,7 +3189,7 @@ func _build_end_overlay() -> void:
 	_end_primary_button.pressed.connect(func() -> void: new_game_pressed.emit())
 	UIStyle.attach_motion(_end_primary_button, 1.012, 0.98)
 	actions.add_child(_end_primary_button)
-	_end_campaign_button = _make_action_button("Kampagnenkarte", "upgrade", 38, 11)
+	_end_campaign_button = _make_action_button("Hauptquartier", "upgrade", 38, 11)
 	_end_campaign_button.name = "EndCampaignButton"
 	_end_campaign_button.custom_minimum_size = Vector2(132, 38)
 	_end_campaign_button.tooltip_text = "Zur holografischen Planetenauswahl"
@@ -3565,13 +3670,21 @@ func show_prep_window(summary: Dictionary, next: Dictionary, countdown: float, a
 	var done_wave := int(summary.get("wave", 1))
 	var done_label := str(summary.get("label", ""))
 	var label_colon := (": " + done_label) if not done_label.is_empty() else ""
-	_prep_title.text = "Welle %d%s abgeschlossen" % [done_wave, label_colon]
+	var checkpoint_loaded := bool(summary.get("checkpoint_loaded", false))
+	if checkpoint_loaded and done_wave <= 0:
+		_prep_title.text = "Vorbereitung auf Welle 1"
+	else:
+		_prep_title.text = "Welle %d%s abgeschlossen" % [done_wave, label_colon]
 	var credits := int(summary.get("credits", 0))
 	var lives := int(summary.get("lives", 0))
 	var max_lives := int(summary.get("max_lives", GameData.START_LIVES))
 	var kills := int(summary.get("kills", 0))
-	_prep_summary_text = "Abschlussbonus +%d Credits · Basis %d / %d Leben · Besiegte Gegner gesamt %d" % [credits, lives, max_lives, kills]
-	_prep_summary.text = "[color=#f5d142][b]Abschlussbonus +%d Credits[/b][/color]  ·  Basis [color=#ff8f9c]%d / %d Leben[/color]  ·  Besiegte Gegner gesamt [color=#8fe8ff]%d[/color]" % [credits, lives, max_lives, kills]
+	if checkpoint_loaded:
+		_prep_summary_text = "Checkpoint geladen · Basis %d / %d Leben · Besiegte Gegner gesamt %d" % [lives, max_lives, kills]
+		_prep_summary.text = "[color=#74e3b2][b]Checkpoint geladen[/b][/color]  ·  Basis [color=#ff8f9c]%d / %d Leben[/color]  ·  Besiegte Gegner gesamt [color=#8fe8ff]%d[/color]" % [lives, max_lives, kills]
+	else:
+		_prep_summary_text = "Abschlussbonus +%d Credits · Basis %d / %d Leben · Besiegte Gegner gesamt %d" % [credits, lives, max_lives, kills]
+		_prep_summary.text = "[color=#f5d142][b]Abschlussbonus +%d Credits[/b][/color]  ·  Basis [color=#ff8f9c]%d / %d Leben[/color]  ·  Besiegte Gegner gesamt [color=#8fe8ff]%d[/color]" % [credits, lives, max_lives, kills]
 	var next_wave := int(next.get("wave", done_wave + 1))
 	var next_label := str(next.get("label", ""))
 	var next_label_colon := (": " + next_label) if not next_label.is_empty() else ""

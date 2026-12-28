@@ -23,13 +23,24 @@ Gegnertypen oder Upgrade-Systeme.
   daraus `Path3D`/`Curve3D`-Pfade. Jede Route besitzt zusätzlich einen Straßenstil
   (`road_style`), einen Starttyp (`start_kind`) und einen Endtyp (`end_kind`).
   `scripts/core/route_style_data.gd` (`RouteStyleData`) definiert 14 eigene Stile
-  (Shader-Palette, Breite, Randlinien, Markierungen, Pfosten, Schneewälle);
+  (Shader-Palette, Breite, Randlinien, Markierungen, Schneewälle; keine Pfosten/Laternen);
   `scripts/world/route_road_builder.gd` (`RouteRoadBuilder`) baut die Fahrbahn samt
   Anschlussstücken bis in die Portale; `scripts/world/route_terminals.gd` (`RouteTerminals`)
-  baut die 14 Start- und 14 Endportale (Fels-/Eishöhlen, Werktstore, Containerportale,
-  Festungstore, Schleusen, Schützengraben). `RouteVisuals` ergänzt Leuchtfeuer und
-  Bedrohungsringe. Level 1 nutzt weiterhin `GlacierGate`/`HangarGate`. `RouteData.reset()`
-  stellt den Standardzustand wieder her.
+  baut 26 eigene Start-/Endbauwerke für Level 2–6 (Felsspalten, Eisspalten, Eisbogen,
+  Uferstation, Sägezahnhalle, Rohrportal, Containerstapel, Felstor, Eishöhle, Stollenmundloch,
+  Turmfestungstor, Gletschervault, Schützengraben; Enden u. a. Canyon-Bunker, Relaisstation,
+  Habitatkapsel, Wetterhütte, Turbinenhalle, Laderampe, Lagerhaus, Bergredoute, Blockhaus,
+  Reaktortor, Schleusen), jede mit eigener `landmark_family`. Starte sind geschlossene
+  Tunnelhüllen (`_tunnel_shell`, Öffnung `half + 0,42` = 2,56 m, AT-AT-tauglich, ohne
+  Leuchtkugeln am Mündungsrand), Enden rückseitig geschlossen (`_build_end_enclosure`).
+  `RouteVisuals` ergänzt Straßenbelag und straßenintegrierte Bedrohungsindikatoren
+  (`ThreatIndicators`: feine `ThreatEdges` + fünf flächige Doppel-`ThreatChevrons`); die
+  früheren `AlertRing*`-Kreise, Laternen und `RouteEntryBeacon`/`RouteGoalBeacon` gibt es nicht
+  mehr. Level 1 nutzt weiterhin die reparierte Gletscherhöhle (`CaveShellInner` +
+  `CaveMountain`) und `HangarGate`. Die klassische Echo Base ist nur in Level 1 sichtbar;
+  Level 2–6 nutzen `scripts/world/level_base_sites.gd` (`LevelBaseSites`) mit eigener
+  Basisanlage an derselben Basisposition. `RouteData.reset()` stellt den Standardzustand
+  wieder her.
 - **Kurvenkorrektur:** `HothGeometry.round_polyline` verwendet den korrekten
   Mittelpunktabstand `r / cos(θ/2)` (vorher `r / sin(θ/2)`, was bei flachen Knicken weite
   Bögen erzeugte). Dadurch bleiben auch nicht-rechtwinklige Straßenkurven kompakt und die
@@ -43,8 +54,10 @@ Gegnertypen oder Upgrade-Systeme.
   Systeme; Level konfigurieren erlaubte Ereignisse, Overrides (Name, Text, Werte), Zonen,
   Verstärkungsroute und Ziel-Overrides/Ausschlüsse.
 - **Fortschritt:** `CampaignProgress` (`SAVE_VERSION = 3`) speichert `unlocked`, `completed`,
-  beste Wertung, Medaillen und erfüllte optionale Ziele pro Level; alte Spielstände werden
-  migriert und behalten `hoth/echo_base`.
+  beste Wertung, Medaillen, erfüllte optionale Ziele, Medaillenstufe, Bestzeit und
+  Erfolgs-/Fehlerzähler pro Level; alte Spielstände werden migriert und behalten
+  `hoth/echo_base`. Das Speichersystem mit drei Slots, Wellen-Checkpoints, Autosave und
+  Backup/Migration ist in `docs/CAMPAIGN_SAVE_SYSTEM.md` dokumentiert.
 - **Kampagnenmenü:** `CampaignScreen` zeigt sechs Hoth-Karten mit eigenem Namen, Kurzbeschreibung,
   Schwierigkeit, individuellem Vorschaubild, Fortschritt, Sperrstatus und Bestwertung.
 
@@ -61,8 +74,10 @@ Gegnertypen oder Upgrade-Systeme.
 
 Alle Level nutzen dieselben vier platzierbaren Einheiten (Ahsoka, Anakin, Clone Trooper 501st,
 Clone Trooper 212th) und dieselben sechs Hoth-Gegnertypen (Sturmtruppler, Späher, Schildträger,
-Techniker, AT-ST, AT-AT). Startpunkt aller Routen ist jeweils bei x ≈ −17,2; gemeinsames Ziel
-ist die Basis bei (13,2–13,4 | 3,0–3,5). Die Basissperre liegt bei `Rect2(13.1, 1.8, 2.8, 3.4)`
+Techniker, AT-ST, AT-AT). Alle Routen starten im westlichen Höhenband bei x ≈ −17,2, jede in
+ihrem eigenen Starttyp (Höhle, Felsspalte, Eisspalte, Halle, Schacht, Pass, Festungstor). Die
+Ziele sind je Route eigene Portale an der Basis bei x = 13,0–13,5; Wellen, Gegnerwerte und
+Basisleben sind unverändert (Routenetails: `docs/PLANET_ROTATION_AND_MISSION_ROUTES.md`). Die Basissperre liegt bei `Rect2(13.1, 1.8, 2.8, 3.4)`
 (Level 4 und 6 leicht verschoben: `Rect2(13.2, 1.4, 2.8, 3.2)` bzw. `Rect2(13.2, 1.6, 2.8, 3.4)`).
 
 Gegnerkürzel in den Wellentabellen: **ST** Sturmtruppler, **SP** Späher, **SB** Schildträger,
@@ -82,10 +97,12 @@ Gegnerkürzel in den Wellentabellen: **ST** Sturmtruppler, **SP** Späher, **SB*
   Eisformationen und Felsgruppen außerhalb des Wegs; südlicher Kamera-Korridor frei.
 - **Gegnerwege (1):**
   - `main` – **Hauptweg** (14 Waypoints, Stil `echo_ice`, Start `glacier_gate`, Ende `hangar_gate`):
-    startet westlich bei (−17,2 | −8,2), läuft über die bekannten S-Kurven bis (2,4 | −3,4), dann
-    über die neue Südschleife (2,4 | 2,4) → (6,0 | 2,4) → (6,0 | 6,0) → (9,6 | 6,0) → (9,6 | 3,5)
-    zur Basis (13,2 | 3,5). Einziger Weg, keine Nebenrouten; bestehende Toranlagen bleiben.
-    Die Eisereignis-Zonen liegen auf dem neuen Verlauf: (−0,1 | −3,4) und (7,6 | 6,0).
+    startet im dunklen Gletschertor bei (−17,2 | −8,2), folgt der Vorfeldschneise über
+    (−12,4 | −8,2), (−9,4 | −5,4), (−5,0 | −4,4), (−2,4 | −7,2), (1,4 | −7,2), zieht sich dann in
+    einer weiten Südschleife über (4,0 | −4,2), (4,4 | −0,2), (2,2 | 2,8), (3,0 | 6,4), (6,4 | 7,0)
+    und dem Basisvorfeld (9,2 | 4,6), (10,4 | 2,2) entlang zur Echo Base (13,2 | 3,5).
+    Kurvenlänge ca. 47,6 m. Einziger Weg, keine Nebenrouten. Eisereignis-Zonen auf dem Verlauf:
+    Vorfeld · Mittelkurve (−0,5 | −7,2) und Vorfeld · Südschleife (7,6 | 6,0).
 - **Bauflächen:** Weite offene Freiflächen beiderseits des Hauptwegs. Zwei kleine Außenanlagen
   sperren Baufläche: `Rect2(-15.6, 5.6, 3.2, 2.4)` und `Rect2(8.2, 8.4, 3.2, 2.4)`.
   Kein Baufeld liegt auf dem Weg; alle vier Einheiten sind überall sinnvoll einsetzbar.
@@ -129,14 +146,16 @@ Gegnerkürzel in den Wellentabellen: **ST** Sturmtruppler, **SP** Späher, **SB*
   niedrige Felsriegel im Süden außerhalb der Kameralinie, Felsplateaus auf den Sperrflächen,
   Radiohütte auf dem Nordplateau, schmale vereiste Übergänge und Schneebrücken.
 - **Gegnerwege (2):**
-  - `main` – **Canyon-Hauptroute** (14 Waypoints, Stil `canyon_pack`, Start `canyon_tunnel`,
-    Ende `canyon_bunker`): startet bei (−17,2 | 7,8), mäandert durch die südliche Schlucht über
-    (−13,4 | 4,2), (−9,2 | 7,4), (−4,2 | 1,4), (0,6 | 5,4), (5,6 | 2,2), (8,8 | 3,5) und endet
-    am eigenen Steinbunker (13,0 | 3,5). Länge ca. 51,5 m.
-  - `north` – **Nordplateau-Pfad** (12 Waypoints, Stil `plateau_ice`, Start `ice_crevice`,
-    Ende `north_service_hatch`): startet bei (−16,8 | −9,0), führt über das nördliche Eisplateau
-    (−11,6 | −5,4), (−6,0 | −9,2), (−0,4 | −5,0), (4,0 | −1,6), (8,2 | −1,6) und endet an der
-    Nordwartung (13,5 | 0,4). Länge ca. 45,7 m; kein gemeinsamer Merge-Abschnitt.
+  - `main` – **Canyon-Hauptroute** (12 Waypoints, Stil `canyon_pack`, Start `canyon_tunnel`,
+    Ende `canyon_bunker`): startet in der Felsspalte bei (−17,2 | 7,8), mäandert durch die
+    südliche Schlucht über (−12,6 | 7,8), (−10,0 | 5,0), (−6,0 | 3,6), (−2,8 | 5,0), (0,2 | 7,4),
+    (1,8 | 8,8), (4,0 | 6,4), (4,2 | 2,4), (6,6 | 2,0), (8,8 | 3,4) und endet am eigenen
+    Steinbunker (13,0 | 3,5). Kurvenlänge ca. 37,7 m.
+  - `north` – **Nordplateau-Pfad** (11 Waypoints, Stil `plateau_ice`, Start `ice_crevice`,
+    Ende `north_service_hatch`): startet in der Eisspalte bei (−16,8 | −9,0), führt über das
+    nördliche Eisplateau (−12,0 | −9,0), (−9,0 | −6,8), (−5,2 | −6,0), (−1,6 | −7,4), (2,2 | −7,4),
+    (5,2 | −5,4), (8,6 | −4,4), (10,4 | −1,0), (11,0 | 0,4) und endet an der Nordwartung
+    (13,5 | 0,4). Kurvenlänge ca. 34,7 m; kein gemeinsamer Merge-Abschnitt.
 - **Bauflächen:** Schmale Plateauflächen zwischen den Schluchtwänden. Sechs Sperrflächen:
   `(-15.8,-2.6,2.6,3.0)`, `(-4.8,-3.4,2.4,2.8)`, `(9.8,-9.2,4.0,3.0)`,
   `(-11.4,8.8,4.0,1.8)`, `(2.0,8.8,4.4,1.8)`, `(11.4,8.0,3.6,2.6)`.
@@ -181,14 +200,16 @@ Gegnerkürzel in den Wellentabellen: **ST** Sturmtruppler, **SP** Späher, **SB*
   verlassene Messstationen mit Solarpaneelen und Bojen, Eisinseln auf Sperrflächen,
   Schneeuferstreifen, Gipfel im Norden.
 - **Gegnerwege (2):**
-  - `main` – **Nordsee-Route** (16 Waypoints, Stil `lake_ice`, Start `ice_arch`, Ende `lake_base_gate`):
-    startet bei (−17,2 | −7,8), langer Weg über das Nordeis (−13,0 | −4,4), (−8,2 | −9,0),
-    (−2,4 | −4,8), (2,6 | −9,4), (7,8 | −4,0), (10,0 | 1,2), (11,6 | 3,5) und endet am
-    Eisbogen-Tor (13,0 | 3,5). Länge ca. 57,8 m; gute Stellungen entlang des Wegs.
-  - `north` – **Südufer-Route** (12 Waypoints, Stil `shore_snow`, Start `lake_station_gate`,
-    Ende `south_outpost_gate`): startet bei (−17,2 | 8,6), kurzer Uferweg über (−13,2 | 5,6),
-    (−8,4 | 9,0), (−2,6 | 5,8), (3,0 | 9,2), (8,2 | 6,6) und endet am Südufer-Außenposten
-    (13,5 | 6,6). Länge ca. 46,3 m; weniger Baufläche, höherer Druck.
+  - `main` – **Nordsee-Route** (11 Waypoints, Stil `lake_ice`, Start `ice_arch`, Ende `lake_base_gate`):
+    startet am aufgebrochenen Eiszugang bei (−17,2 | −7,8), zieht über das Nordeis (−12,2 | −7,8),
+    (−9,0 | −5,2), (−4,8 | −5,0), (−1,6 | −7,2), (2,8 | −7,2), (5,6 | −4,6), (8,6 | −3,8),
+    (10,4 | −1,0), (10,8 | 2,0) und endet am Uferstations-Tor (13,0 | 3,5). Kurvenlänge
+    ca. 37,1 m; gute Stellungen entlang des Wegs.
+  - `north` – **Südufer-Route** (10 Waypoints, Stil `shore_snow`, Start `lake_station_gate`,
+    Ende `south_outpost_gate`): startet am Südufer bei (−17,2 | 8,6), kurzer Uferweg über
+    (−12,4 | 8,6), (−9,8 | 6,2), (−5,6 | 6,0), (−2,6 | 8,2), (2,2 | 8,2), (5,2 | 6,4),
+    (8,6 | 6,4), (11,0 | 6,4) und endet am Südufer-Außenposten (13,5 | 6,6). Kurvenlänge
+    ca. 32,6 m; weniger Baufläche, höherer Druck.
 - **Bauflächen:** Offene Eisflächen im Zentrum und an den Ufern; Eisinseln sperren kleinere
   Bereiche: `(-15.6,-0.2,2.4,3.0)`, `(-6.2,-1.8,3.0,2.2)`, `(-0.8,-1.6,2.6,2.0)`,
   `(4.2,-1.6,2.4,2.0)`, `(9.8,-9.2,3.8,2.8)`, `(12.6,8.8,3.0,2.4)`, `(-12.0,0.8,2.8,2.2)`.
@@ -233,19 +254,21 @@ Gegnerkürzel in den Wellentabellen: **ST** Sturmtruppler, **SP** Späher, **SB*
   und Containerstapel auf den Sperrflächen, Rohrleitungen, Förderbänder, Kräne und Generatoren,
   schneebedeckte Metallplattformen, niedrige Industrieanlagen im Süden außerhalb der Kameralinie.
 - **Gegnerwege (3):**
-  - `main` – **Haupteingang** (12 Waypoints, Stil `industrial_steel`, Start `factory_gate`,
-    Ende `factory_main_gate`): startet bei (−17,2 | −1,2), zentraler Weg durch das Werksgelände
-    über (−12,8 | 3,6), (−8,2 | 0,2), (−3,0 | −3,4), (1,4 | 1,4), (5,6 | 3,0) und endet am
-    Werktstor (13,0 | 3,0); schwere Einheiten und Boss. Länge ca. 48,4 m.
-  - `north` – **Nordzufahrt** (12 Waypoints, Stil `service_grate`, Start `service_tunnel`,
-    Ende `loading_dock`): startet bei (−16,8 | −9,4), schmaler Anlagenzugang über (−11,6 | −6,0),
-    (−6,0 | −9,2), (−0,4 | −6,2), (4,2 | −2,4), (8,2 | 0,0) und endet am Verladedock
-    (13,5 | 0,0). Länge ca. 46,1 m; Späher und Techniker.
-  - `south` – **Südlicher Containerweg** (16 Waypoints, Stil `container_rust`, Start
-    `container_gate`, Ende `cargo_shutter`): startet bei (−17,2 | 9,6), Außenbogen zwischen
-    Containern über (−13,0 | 6,6), (−8,6 | 9,8), (−3,0 | 6,6), (2,6 | 9,8), (8,2 | 6,6), dann
-    Containerschleife (10,0 | 8,8) → (12,2 | 8,8) → (12,2 | 6,4) und Rolltor (13,5 | 6,2).
-    Länge ca. 51,1 m; Schildträger und Sturmtruppler.
+  - `main` – **Haupteingang** (10 Waypoints, Stil `industrial_steel`, Start `factory_gate`,
+    Ende `factory_main_gate`): startet in der Industriehalle bei (−17,2 | −1,2), zentraler Weg
+    durch das Werksgelände über (−12,6 | −1,2), (−9,8 | 1,2), (−5,8 | 1,8), (−2,8 | −0,2),
+    (0,6 | −0,2), (2,8 | 1,6), (6,2 | 2,2), (8,8 | 2,8) und endet an der zentralen Energieanlage
+    (13,0 | 3,0); schwere Einheiten und Boss. Kurvenlänge ca. 32,2 m.
+  - `north` – **Nordzufahrt** (11 Waypoints, Stil `service_grate`, Start `service_tunnel`,
+    Ende `loading_dock`): startet im Versorgungsschacht bei (−16,8 | −9,4), schmaler
+    Anlagenzugang über (−12,2 | −9,4), (−9,6 | −7,0), (−5,8 | −6,6), (−3,0 | −8,4), (0,2 | −8,4),
+    (2,8 | −6,4), (6,6 | −5,8), (9,4 | −4,0), (10,6 | −1,0) und endet am Generator-/Verladedock
+    (13,5 | 0,0). Kurvenlänge ca. 34,8 m; Späher und Techniker.
+  - `south` – **Südlicher Containerweg** (11 Waypoints, Stil `container_rust`, Start
+    `container_gate`, Ende `cargo_shutter`): startet an der Containerhalle bei (−17,2 | 9,6),
+    Außenbogen zwischen Containern über (−12,6 | 9,6), (−9,8 | 7,4), (−5,8 | 7,0), (−3,2 | 8,8),
+    (0,4 | 8,8), (3,0 | 7,0), (6,8 | 7,0), (9,4 | 8,2), (11,6 | 7,8) und endet am Fracht-Rolltor
+    (13,5 | 6,2). Kurvenlänge ca. 33,2 m; Schildträger und Sturmtruppler.
 - **Bauflächen:** Beton-/Metallplattformen zwischen Förderanlagen, Containern und Rohren;
   Nordzugang mit weiten Sichtlinien, Süden eher für Spezialisierung. Sperrflächen:
   `(-15.4,-8.2,2.4,2.6)`, `(-11.4,4.4,1.8,1.4)`, `(-5.0,3.8,2.2,1.8)`,
@@ -292,18 +315,21 @@ Gegnerkürzel in den Wellentabellen: **ST** Sturmtruppler, **SP** Späher, **SB*
   niedrige südliche Gratspitzen (Höhe 1,6–2,8) außerhalb der Kameralinie, hohe Eisformationen
   an den Flanken, kleine technische Außenstationen, Funk-/Beobachtungsposten.
 - **Gegnerwege (3):**
-  - `main` – **Breiter Gebirgspass** (14 Waypoints, Stil `ridge_snow`, Start `ridge_pass_arch`,
-    Ende `ridge_base_gate`): startet bei (−17,2 | 1,0), mittlerer Weg über den Hauptkamm
-    (−12,8 | −2,2), (−8,0 | 3,4), (−3,0 | −1,0), (2,2 | 3,8), (6,0 | 3,8), (11,0 | 3,5) und
-    endet am Pass-Tor (13,0 | 3,5); gemischte Kolonnen und Boss. Länge ca. 48,2 m.
-  - `north` – **Gewundener Nordgrat** (15 Waypoints, Stil `ridge_ice`, Start `ice_cave`,
-    Ende `ridge_north_door`): startet bei (−16,8 | −8,8), langer Höhenweg über (−12,4 | −5,6),
-    (−7,6 | −9,2), (−2,0 | −5,8), (3,4 | −9,6), (8,4 | −5,4), (11,4 | −1,2), (11,4 | 0,4) und
-    endet an der Nordgrat-Pforte (13,5 | 0,4). Länge ca. 54,3 m; schnelle Späher und Techniker.
-  - `south` – **Schmaler Südgrat** (12 Waypoints, Stil `ledge_rock`, Start `rock_tunnel`,
-    Ende `ridge_south_sally`): startet bei (−17,2 | 9,2), kurzer, enger Gratzugang über
-    (−13,2 | 6,6), (−8,0 | 9,4), (−2,2 | 6,6), (3,2 | 8,8), (8,0 | 6,6) und endet an der
-    Südschleuse (13,5 | 6,6). Länge ca. 43,3 m; hoher Druck durch Sturmtruppler, Späher, AT-ST.
+  - `main` – **Breiter Gebirgspass** (11 Waypoints, Stil `ridge_snow`, Start `ridge_pass_arch`,
+    Ende `ridge_base_gate`): startet am offenen Passbogen bei (−17,2 | 1,0), mittlerer Weg über
+    den Hauptkamm (−12,4 | 1,0), (−9,8 | −1,0), (−5,6 | −1,0), (−2,8 | 1,8), (0,6 | 2,0),
+    (3,2 | −0,2), (6,8 | −0,6), (9,0 | 1,4), (11,0 | 3,4) und endet am Höhenstützpunkt-Tor
+    (13,0 | 3,5); gemischte Kolonnen und Boss. Kurvenlänge ca. 33,9 m.
+  - `north` – **Gewundener Nordgrat** (12 Waypoints, Stil `ridge_ice`, Start `ice_cave`,
+    Ende `ridge_north_door`): startet in der Eishöhle bei (−16,8 | −8,8), langer Höhenweg über
+    (−12,0 | −8,8), (−9,4 | −6,6), (−5,4 | −6,4), (−2,6 | −8,4), (0,8 | −8,4), (3,6 | −6,2),
+    (7,2 | −5,8), (9,8 | −4,0), (11,0 | −1,6), (11,6 | 0,4) und endet an der Nordgrat-Pforte
+    (13,5 | 0,4). Kurvenlänge ca. 35,5 m; schnelle Späher und Techniker.
+  - `south` – **Schmaler Südgrat** (11 Waypoints, Stil `ledge_rock`, Start `rock_tunnel`,
+    Ende `ridge_south_sally`): startet im Felstunnel der vereisten Schlucht bei (−17,2 | 9,2),
+    kurzer, enger Gratzugang über (−12,6 | 9,2), (−10,0 | 7,2), (−5,8 | 7,0), (−3,2 | 8,8),
+    (0,4 | 8,8), (3,2 | 6,8), (7,2 | 6,8), (9,6 | 7,6), (11,8 | 6,9) und endet an der
+    Südschleuse (13,5 | 6,6). Kurvenlänge ca. 32,5 m; hoher Druck durch Sturmtruppler, Späher, AT-ST.
 - **Bauflächen:** Terrasse zwischen Hauptpass und Nordgrat für zentrale Stellungen; Südgrat
   bietet nur schmale, nahe Positionen an der Basis. Sperrflächen: `(-15.6,2.4,2.4,2.4)`,
   `(-6.2,0.8,2.0,1.5)`, `(0.6,-4.6,2.2,2.0)`, `(5.4,-8.6,2.2,1.6)`, `(12.2,-7.8,3.4,2.4)`,
@@ -351,20 +377,22 @@ Gegnerkürzel in den Wellentabellen: **ST** Sturmtruppler, **SP** Späher, **SB*
   Basis, großer Keep und Wachtürme, Gletscherspalten und Eiszapfen, tiefe Schneebecken und
   niedrige Vorhügel im Süden außerhalb der Kameralinie.
 - **Gegnerwege (3):**
-  - `main` – **Festungs-Hauptkorridor** (12 Waypoints, Stil `fortress_ice`, Start `fortress_gate`,
-    Ende `fortress_blast_gate`): startet bei (−17,2 | −0,8), zentraler Korridor durch die
-    Vorwerke über (−11,2 | 2,8), (−6,8 | 3,2), (−5,2 | −0,8), (−0,8 | −2,2), (0,6 | 1,6),
-    (4,8 | 2,8), (6,4 | 0,8), (8,8 | 1,4), (9,6 | 3,4) und endet am Festungstor (13,0 | 3,5).
-    Länge ca. 40,4 m; schwere Kolonnen und Boss.
-  - `north` – **Gletscherpass** (15 Waypoints, Stil `glacier_ice`, Start `glacier_cave`,
-    Ende `glacier_sally`): startet bei (−16,8 | −9,4), langer Weg entlang der Gletscherwand
-    über (−13,2 | −6,0), (−8,8 | −9,6), (−3,4 | −6,2), (1,8 | −9,6), (6,8 | −5,8),
-    (10,8 | −2,4), (11,8 | −0,6) und endet an der Gletscherschleuse (13,5 | 0,4).
-    Länge ca. 52,6 m; Späher und Schildträger.
-  - `south` – **Südlicher Zugangsweg** (12 Waypoints, Stil `snow_basin`, Start `snow_trench`,
-    Ende `basin_sally`): startet bei (−17,2 | 9,4), gewundener Zugang durch das tiefe
-    Schneebecken über (−13,2 | 6,6), (−8,8 | 9,6), (−3,4 | 6,4), (1,8 | 9,6), (7,0 | 6,6) und
-    endet an der Beckenschleuse (13,5 | 6,6). Länge ca. 45,9 m; gemischte Gruppen.
+  - `main` – **Festungs-Hauptkorridor** (11 Waypoints, Stil `fortress_ice`, Start `fortress_gate`,
+    Ende `fortress_blast_gate`): startet am Festungstor bei (−17,2 | −0,8), zentraler Korridor
+    durch die Vorwerke über (−12,4 | −0,8), (−9,6 | 1,0), (−5,8 | 1,4), (−3,0 | −0,6), (0,4 | −0,8),
+    (2,8 | 0,8), (6,2 | 1,6), (8,8 | 1,4), (10,8 | 2,8) und endet am Reaktorkomplex
+    (13,0 | 3,5). Kurvenlänge ca. 32,3 m; schwere Kolonnen und Boss.
+  - `north` – **Gletscherpass** (12 Waypoints, Stil `glacier_ice`, Start `glacier_cave`,
+    Ende `glacier_sally`): startet im Gletschertunnel bei (−16,8 | −9,4), langer Weg entlang
+    der Gletscherwand über (−12,2 | −9,4), (−9,6 | −7,0), (−5,8 | −9,0) [umläuft die
+    Bau-Sperrfläche südlich], (−3,0 | −8,6), (0,6 | −8,6), (3,4 | −6,6), (7,2 | −6,0),
+    (10,0 | −4,2), (11,0 | −2,0), (11,8 | −0,6) und endet am Festungsnebenausgang (13,5 | 0,4).
+    Kurvenlänge ca. 35,5 m; Späher und Schildträger.
+  - `south` – **Südlicher Zugangsweg** (10 Waypoints, Stil `snow_basin`, Start `snow_trench`,
+    Ende `basin_sally`): startet im verschneiten Zugang bei (−17,2 | 9,4), gewundener Weg durch
+    das tiefe Schneebecken über (−12,6 | 9,4), (−9,8 | 7,4), (−5,8 | 7,0), (−3,2 | 8,8),
+    (0,4 | 8,8), (3,2 | 6,8), (9,4 | 7,6), (11,6 | 7,0) und endet an der Schleuse des
+    Reaktorkomplexes (13,5 | 6,6). Kurvenlänge ca. 32,2 m; gemischte Gruppen.
 - **Bauflächen:** Mehrere getrennte Plattformen zwischen Vorwerken und Gletscherwänden;
   zentrale Stellungen decken zwei Routen ab, kosten aber Flexibilität. Sperrflächen:
   `(-16.2,3.0,2.2,2.2)`, `(-10.4,4.4,2.2,1.6)`, `(-5.6,-4.8,2.4,1.8)`, `(2.8,-4.4,2.2,1.6)`,
@@ -416,20 +444,25 @@ Merge-Punkt; die Straßen überlappen sich nicht (geprüft mit Mindestabstand �
 halben Breiten + 0,40 m).
 
 | Level | Route | Stil | Startportal | Endportal | Länge |
-| 1 | `main` | `echo_ice` | `glacier_gate` (GlacierGate) | `hangar_gate` (HangarGate) | 55,7 m |
-| 2 | `main` | `canyon_pack` | `canyon_tunnel` (Fels-/Eistunnel) | `canyon_bunker` (Steinbunker mit Stahltor) | 51,5 m |
-| 2 | `north` | `plateau_ice` | `ice_crevice` (Eisspalte) | `north_service_hatch` (Nordwartung) | 45,7 m |
-| 3 | `main` | `lake_ice` | `ice_arch` (Eisbogentor) | `lake_base_gate` (Basis-Eistor mit Bullauge) | 57,8 m |
-| 3 | `north` | `shore_snow` | `lake_station_gate` (Messstation) | `south_outpost_gate` (Südufer-Außenposten) | 46,3 m |
-| 4 | `main` | `industrial_steel` | `factory_gate` (Werktstor mit Rohren) | `factory_main_gate` (großes Werktstor) | 48,4 m |
-| 4 | `north` | `service_grate` | `service_tunnel` (Rohrtunnel) | `loading_dock` (Verladedock) | 46,1 m |
-| 4 | `south` | `container_rust` | `container_gate` (Containerportal) | `cargo_shutter` (Fracht-Rolltor) | 51,1 m |
-| 5 | `main` | `ridge_snow` | `ridge_pass_arch` (Passbogen mit Bannern) | `ridge_base_gate` (Pass-Pforte) | 48,2 m |
-| 5 | `north` | `ridge_ice` | `ice_cave` (Gletscherhöhle) | `ridge_north_door` (Nordgrat-Pforte) | 54,3 m |
-| 5 | `south` | `ledge_rock` | `rock_tunnel` (Felstunnel) | `ridge_south_sally` (Südschleuse) | 43,3 m |
-| 6 | `main` | `fortress_ice` | `fortress_gate` (Festungstor) | `fortress_blast_gate` (Festungs-Sprengtor) | 40,4 m |
-| 6 | `north` | `glacier_ice` | `glacier_cave` (Gletscherhöhle) | `glacier_sally` (Gletscherschleuse) | 52,6 m |
-| 6 | `south` | `snow_basin` | `snow_trench` (Bunkereingang mit Schneewall) | `basin_sally` (Beckenschleuse) | 45,9 m |
+| 1 | `main` | `echo_ice` | `glacier_gate` (Gletschertor mit geschlossener Höhle) | `hangar_gate` (Echo Base) | ca. 47,6 m |
+| 2 | `main` | `canyon_pack` | `canyon_tunnel` (Felsspalte) | `canyon_bunker` (Canyon-Außenposten) | ca. 37,7 m |
+| 2 | `north` | `plateau_ice` | `ice_crevice` (Eisspalte) | `north_service_hatch` (Energieanlage) | ca. 34,7 m |
+| 3 | `main` | `lake_ice` | `ice_arch` (aufgebrochener Eiszugang) | `lake_base_gate` (Uferstation) | ca. 37,1 m |
+| 3 | `north` | `shore_snow` | `lake_station_gate` (Uferbereich) | `south_outpost_gate` (Außenposten) | ca. 32,6 m |
+| 4 | `main` | `industrial_steel` | `factory_gate` (Industriehalle) | `factory_main_gate` (Energieanlage) | ca. 32,2 m |
+| 4 | `north` | `service_grate` | `service_tunnel` (Versorgungsschacht) | `loading_dock` (Generator/Verladedock) | ca. 34,8 m |
+| 4 | `south` | `container_rust` | `container_gate` (Containerhalle) | `cargo_shutter` (Verteilerebene) | ca. 33,2 m |
+| 5 | `main` | `ridge_snow` | `ridge_pass_arch` (offener Pass) | `ridge_base_gate` (Höhenstützpunkt) | ca. 33,9 m |
+| 5 | `north` | `ridge_ice` | `ice_cave` (Höhleneingang) | `ridge_north_door` (Stützpunkt-Nordtor) | ca. 35,5 m |
+| 5 | `south` | `ledge_rock` | `rock_tunnel` (vereiste Schlucht) | `ridge_south_sally` (Stützpunkt-Südausfall) | ca. 32,5 m |
+| 6 | `main` | `fortress_ice` | `fortress_gate` (Festungstor) | `fortress_blast_gate` (Reaktorkomplex) | ca. 32,3 m |
+| 6 | `north` | `glacier_ice` | `glacier_cave` (Gletschertunnel) | `glacier_sally` (Festungsnebenausgang) | ca. 35,5 m |
+| 6 | `south` | `snow_basin` | `snow_trench` (verschneiter Zugang) | `basin_sally` (Reaktorkomplex-Süd) | ca. 32,2 m |
+
+Alle Portale sind seit 27.12.2026 als geschlossene Baukörper ausgeführt (Start: Tunnelhülle mit
+Öffnung 2,56 m; Ziel: rückseitig geschlossene Anlage). Die 14 Routen besitzen eigene, weiche
+Kontrollpunktfolgen; Level 2–6 enden an getrennten Zielen. Details und Koordinaten der neuen
+Starts/Enden: `docs/PLANET_ROTATION_AND_MISSION_ROUTES.md`.
 
 ## 3. Gemeinsames Bossphasensystem
 
@@ -449,16 +482,36 @@ Levelmultiplikatoren und die Begleitzusammensetzung ändern sich:
   (`whiteout_canyon`, `frozen_lake`, `abandoned_iceworks`, `shattered_ridge`, `glacier_fortress`).
 - Freigeschaltete Level sind jederzeit erneut spielbar; gesperrte Level bleiben sichtbar und
   sind mit Schloss/Sperrstatus gekennzeichnet.
-- `CampaignProgress` speichert pro Level: abgeschlossen, freigeschaltet, beste Wertung/Medaillen
-  und erfüllte optionale Ziele. Alte Stände (vor Version 3) werden migriert und behalten den
-  Fortschritt von `hoth/echo_base`.
+- `CampaignProgress` speichert pro Level: abgeschlossen, freigeschaltet, beste Wertung/Medaillen,
+  erfüllte optionale Ziele, Medaillenstufe (Bronze/Silber/Gold nach festen Kriterien),
+  Bestzeit, Bestwert Basisleben und Versuche. Alte Stände (vor Version 3) werden migriert
+  und behalten den Fortschritt von `hoth/echo_base`.
+- Drei unabhängige Speicherplätze unter `user://saves/` verwalten je Kampagne Fortschritt,
+  Rekorde, Spielzeit und einen sicheren Checkpoint zwischen zwei Wellen (Einheiten mit
+  individuellem Fortschritt, Credits, Leben, Ziele). „Fortsetzen“ im Hauptmenü lädt den
+  zuletzt verwendeten Slot; „Kampagne laden“ öffnet die Speicherplatzwahl. Details:
+  `docs/CAMPAIGN_SAVE_SYSTEM.md`.
 - Das Kampagnenmenü zeigt sechs unterschiedliche Karten mit eigenem Vorschaubild, Name,
-  Beschreibung, Schwierigkeitsgrad, Fortschritt, Sperrstatus und Bestwertung.
+  Beschreibung, Schwierigkeitsgrad, Fortschritt, Sperrstatus und Bestwertung. Die
+  holografische Planetenauswahl zeigt im Missionsdetail zusätzlich die Rekordzeile
+  (Stufe, Bestwert Leben, Bestzeit).
 
 ## 5. Verifikation
 
 Tests, Modul-/Integrationsläufe, vollständige Regression und 1920×1080-Fenster-QA sind in
-`docs/LEVEL_BALANCE.md` §8 und in `PROJECT_STATUS.md` dokumentiert. Die QA-Aufnahmen liegen
-im temporären QA-Ausgabeverzeichnis (`tools/qa/qa_campaign.gd`, Szenario `campaign`,
-38 Screenshots bei 1920×1080; das temporäre Ausgabeverzeichnis wurde nach der Sichtprüfung
-entfernt).
+`docs/LEVEL_BALANCE.md` §8, in `PROJECT_STATUS.md` (Abschnitt 0h) und im Leitdokument
+`docs/PLANET_ROTATION_AND_MISSION_ROUTES.md` dokumentiert.
+
+- **Runde 27.12.2026:** Fenster-QA 1920×1080 mit `tools/qa/qa_campaign.gd` (Szenario
+  `campaign`): **180 Checks ok, 0 Fehler, 35 Screenshots** (Rotation, 3 vorn/3 hinten,
+  fünf Holo-Wegsegmente mit Fortschritt, Platzhalter, Karten). Alle sechs Level mit
+  `tools/qa/qa_levels.gd` (Szenario `levels`): **465 Checks ok, 0 Fehler, 97 Screenshots**
+  (je Level Übersicht, jede Route mit Start/Rückseite/Ende, L1-Höhle in acht Ansichten,
+  Gegner/Bedrohung, Angriff, Welle 1, Boss, Sieg, Niederlage, Neustart). Die Aufnahmen lagen
+  im temporären QA-Ausgabeverzeichnis und wurden vollständig gesichtet.
+- **Runde 28.12.2026 (Speichersystem):** `tests/test_save_system.gd` 9/9 grün (echte
+  Dateien, Neustart über neue `Game`-Instanzen, alle sechs Level, drei Slots, Legacy- und
+  v0-Migration); Fenster-QA 1920×1080 `-Scenario save`: 82 Checks, 0 Fehler, 18 Screenshots
+  in `docs/screenshots/campaign_save_1920x1080/`; echte Legacy-Migration im Benutzerprofil
+  geprüft (`settings.cfg` und alte `campaign_progress.json` per SHA1 unverändert). Details
+  `docs/CAMPAIGN_SAVE_SYSTEM.md` §13/§16.

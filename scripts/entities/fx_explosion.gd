@@ -43,7 +43,7 @@ func _init() -> void:
 
 
 func _build_nodes() -> void:
-	var sphere := FXUtil.particle_sphere(1.0, null, 16, 9)
+	var sphere := FXUtil.particle_sphere(1.0, null, 1)
 	# Feuerbälle als Alpha-Blending (nicht additiv), damit auch überlappende Explosionen
 	# (Boss-Kette, Flächenschaden) ihre Orange-/Goldtöne behalten statt weiß auszubrennen.
 	_mat_outer = FXUtil.glow_material(Color(1.0, 0.6, 0.3, 0.0), false, false)
@@ -108,7 +108,7 @@ func _build_nodes() -> void:
 	_sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	_sparks.color_ramp = _spark_gradient
 
-	_embers = _make_particles("Embers", FXUtil.particle_sphere(0.5, FXUtil.glow_material(Color.WHITE, true, false), 6, 3), 1.1, 0.85)
+	_embers = _make_particles("Embers", FXUtil.particle_sphere(0.5, FXUtil.glow_material(Color.WHITE, true, false)), 1.1, 0.85)
 	_embers.spread = 65.0
 	_embers.gravity = Vector3(0.0, 1.3, 0.0)
 	_embers.initial_velocity_min = 1.0
@@ -119,7 +119,7 @@ func _build_nodes() -> void:
 	_embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	_embers.color_ramp = _ember_gradient
 
-	_smoke = _make_particles("Smoke", FXUtil.particle_sphere(0.5, FXUtil.glow_material(Color.WHITE, false, false), 8, 4), 1.4, 0.8)
+	_smoke = _make_particles("Smoke", FXUtil.particle_sphere(0.5, FXUtil.glow_material(Color.WHITE, false, false)), 1.4, 0.8)
 	_smoke.spread = 75.0
 	_smoke.initial_velocity_min = 0.7
 	_smoke.initial_velocity_max = 2.4
@@ -144,11 +144,22 @@ func _build_nodes() -> void:
 
 
 func _make_debris_mesh() -> Mesh:
+	# Facettierter Trümmersplitter (unregelmäßiges Tetraeder-ähnliches Stück)
+	# statt eines Quaders: passt zu den Low-Poly-Explosionen.
 	var mat := FXUtil.glow_material(Color.WHITE, false, false)
-	var box := BoxMesh.new()
-	box.size = Vector3(0.17, 0.085, 0.12)
-	box.material = mat
-	return box
+	var st := HothGeometry.begin()
+	var pts: Array[Vector3] = [
+		Vector3(-0.09, -0.04, -0.05), Vector3(0.10, -0.03, -0.02), Vector3(0.0, 0.07, -0.04),
+		Vector3(-0.01, -0.02, 0.08), Vector3(0.04, 0.03, 0.01),
+	]
+	var center := Vector3(0.0, 0.0, 0.0)
+	var faces := [[0, 1, 4], [1, 2, 4], [2, 0, 4], [0, 3, 1], [1, 3, 2], [2, 3, 0]]
+	for f in faces:
+		var a: Vector3 = pts[int(f[0])]
+		var b: Vector3 = pts[int(f[1])]
+		var c: Vector3 = pts[int(f[2])]
+		HothGeometry.add_tri(st, a, b, c, Color.WHITE, (a + b + c) / 3.0 - center)
+	return HothGeometry.commit(st, mat)
 
 
 func _make_particles(node_name: String, mesh: Mesh, lifetime: float, explosiveness: float) -> CPUParticles3D:

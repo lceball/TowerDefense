@@ -21,10 +21,16 @@ if (-not (Test-Path -LiteralPath $scriptFile)) {
 }
 $godot = Get-GodotPath
 $saved = @{}
+# Phase 2: QA bekommt eigene, vor jedem Lauf geleerte Speicherplätze (nie echte user://-Daten).
+$saveDir = Join-Path $tempDir "eb_qa_saves"
+if (Test-Path -LiteralPath $saveDir) { Remove-Item -LiteralPath $saveDir -Recurse -Force }
+$qaProgress = Join-Path $tempDir "eb_qa_progress.json"
+if (Test-Path -LiteralPath $qaProgress) { Remove-Item -LiteralPath $qaProgress -Force }
 $envVars = @{
     EB_QA_OUT = $OutDir
     EB_SETTINGS_PATH = (Join-Path $tempDir "eb_qa_settings.cfg")
-    EB_PROGRESS_PATH = (Join-Path $tempDir "eb_qa_progress.json")
+    EB_PROGRESS_PATH = $qaProgress
+    EB_SAVE_DIR = $saveDir
 }
 foreach ($key in $envVars.Keys) {
     $saved[$key] = [Environment]::GetEnvironmentVariable($key, "Process")

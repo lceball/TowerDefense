@@ -34,6 +34,9 @@ const ANISO_LEVELS: Array[String] = ["2x", "4x", "8x", "16x"]
 const PARTICLE_LEVELS: Array[String] = ["low", "medium", "high", "ultra"]
 const ENV_DETAIL_LEVELS: Array[String] = ["low", "medium", "high", "ultra"]
 const DECOR_LEVELS: Array[String] = ["low", "medium", "high", "ultra"]
+const TONEMAP_LEVELS: Array[String] = ["aces", "agx", "filmic"]
+const HEIGHT_FOG_LEVELS: Array[String] = ["off", "low", "medium", "high"]
+const SSR_LEVELS: Array[String] = ["off", "low", "medium", "high"]
 const FPS_LIMITS: Array[int] = [0, 30, 60, 90, 120, 144, 165, 240]
 const SNOW_LEVELS: Array[String] = ["off", "low", "normal", "high"]
 const SNOW_COUNTS := {"off": 0, "low": 55, "normal": 130, "high": 220}
@@ -42,35 +45,42 @@ const SNOW_COUNTS := {"off": 0, "low": 55, "normal": 130, "high": 220}
 const PRESET_KEYS: Array[String] = [
 	"aa", "scaling", "scaling_mode", "shadows", "ssao", "glow", "fog",
 	"texture_filter", "particles", "snow", "env_detail", "decor",
+	"debanding", "tonemap", "height_fog", "ssr",
 ]
 
-## Grafikprofile. "high" entspricht dem bisherigen Standardbild (FXAA, volle 3D-Auflösung,
-## Schatten Hoch/4 Stufen, SSAO aus, Glow an, Schnee normal, volle Partikel).
+## Grafikprofile. "high" ist das Standardbild: FXAA, volle 3D-Auflösung, Schatten Hoch/
+## 4 Stufen, SSAO aus, Glow an, Schnee normal, volle Partikel, Banding-Glättung an sowie
+## leichter Bodendunst und leichte Spiegelungen (SSR) für mehr Tiefe.
 const QUALITY_PRESETS := {
 	"very_low": {
 		"aa": "off", "scaling": 0.5, "scaling_mode": "bilinear", "shadows": "off", "ssao": "off",
 		"glow": false, "fog": "low", "texture_filter": "bilinear", "particles": "low",
 		"snow": "low", "env_detail": "low", "decor": "low",
+		"debanding": false, "tonemap": "aces", "height_fog": "off", "ssr": "off",
 	},
 	"low": {
 		"aa": "off", "scaling": 0.67, "scaling_mode": "bilinear", "shadows": "low", "ssao": "off",
 		"glow": true, "fog": "medium", "texture_filter": "trilinear", "particles": "low",
 		"snow": "low", "env_detail": "low", "decor": "low",
+		"debanding": false, "tonemap": "aces", "height_fog": "off", "ssr": "off",
 	},
 	"medium": {
 		"aa": "fxaa", "scaling": 0.85, "scaling_mode": "bilinear", "shadows": "medium", "ssao": "low",
 		"glow": true, "fog": "high", "texture_filter": "trilinear", "particles": "medium",
 		"snow": "normal", "env_detail": "medium", "decor": "medium",
+		"debanding": true, "tonemap": "aces", "height_fog": "off", "ssr": "off",
 	},
 	"high": {
 		"aa": "fxaa", "scaling": 1.0, "scaling_mode": "bilinear", "shadows": "high", "ssao": "off",
 		"glow": true, "fog": "high", "texture_filter": "trilinear", "particles": "high",
 		"snow": "normal", "env_detail": "high", "decor": "high",
+		"debanding": true, "tonemap": "aces", "height_fog": "low", "ssr": "low",
 	},
 	"ultra": {
 		"aa": "msaa4", "scaling": 1.25, "scaling_mode": "bilinear", "shadows": "ultra", "ssao": "high",
 		"glow": true, "fog": "high", "texture_filter": "aniso", "particles": "ultra",
 		"snow": "high", "env_detail": "ultra", "decor": "ultra",
+		"debanding": true, "tonemap": "aces", "height_fog": "high", "ssr": "high",
 	},
 }
 
@@ -143,6 +153,7 @@ static func defaults() -> Dictionary:
 			"shadows": "high", "ssao": "off", "glow": true, "fog": "high",
 			"texture_filter": "trilinear", "aniso": "8x", "particles": "high",
 			"snow": "normal", "env_detail": "high", "decor": "high",
+			"debanding": true, "tonemap": "aces", "height_fog": "low", "ssr": "low",
 		},
 		"sound": {
 			"master": 80, "music": 45, "ambience": 70, "weapons": 80, "explosions": 85,
@@ -198,9 +209,11 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 			gd["quality"] = quality
 		if g.has("scaling"):
 			gd["scaling"] = snap_scaling(float(g["scaling"]))
-		for key in ["aa", "scaling_mode", "shadows", "fog", "texture_filter", "particles", "snow", "env_detail", "decor"]:
+		for key in ["aa", "scaling_mode", "shadows", "fog", "texture_filter", "particles", "snow", "env_detail", "decor", "tonemap", "height_fog", "ssr"]:
 			if g.has(key) and _is_valid_option(key, str(g[key])):
 				gd[key] = str(g[key])
+		if g.has("debanding"):
+			gd["debanding"] = to_bool(g["debanding"], gd["debanding"])
 		if g.has("ssao"):
 			var raw_ssao: Variant = g["ssao"]
 			if raw_ssao is bool or raw_ssao is int or raw_ssao is float:
@@ -312,6 +325,12 @@ static func _is_valid_option(key: String, value: String) -> bool:
 			return value in ENV_DETAIL_LEVELS
 		"decor":
 			return value in DECOR_LEVELS
+		"tonemap":
+			return value in TONEMAP_LEVELS
+		"height_fog":
+			return value in HEIGHT_FOG_LEVELS
+		"ssr":
+			return value in SSR_LEVELS
 	return false
 
 

@@ -231,6 +231,12 @@ Bossphasensperre. Seeds: 20261226, 20261227, 20261228, 20261229, 20261230, 20261
   **49 Suiten, 487/487 Tests bestanden**, 551 s, Exit 0, 0 `SCRIPT ERROR`/Parse Error;
   eine vorbestehende ObjectDB-Leakwarnung beim Beenden (1 Instanz, bereits im
   Architektur-Lauf dokumentiert).
+- **Runde 27.12.2026 (Rotation, Holo-Weg, Levelüberholung):** vollständige Regression
+  `tools/dev/full_test.ps1`: **50 Suiten, 507/507 Tests bestanden, 0 Fehler**, 525 s, Exit 0,
+  0 `SCRIPT ERROR`/Parse-Fehler, 1 vorbestehende ObjectDB-Leakwarnung. Die Balancewerte (Wellen, Gegnerzahlen,
+  LP-/Tempo-Multiplikatoren, Kosten, Schaden, Basisleben) blieben unverändert; nur die
+  L1-Eisereigniszonen und die Routenverläufe wurden angepasst (Details:
+  `docs/PLANET_ROTATION_AND_MISSION_ROUTES.md`).
 
 ### 8.2 Visuelle QA bei 1920 × 1080
 
@@ -254,6 +260,15 @@ Bossphasensperre. Seeds: 20261226, 20261227, 20261228, 20261229, 20261230, 20261
   angesehen: Fahrbahnen laufen bündig in die Portale, Start und Ende sind je Route und Level
   unterscheidbar, keine Überlappungen oder sichtbaren Geländeschnitte; kein Nachbesserungsbedarf.
   Das temporäre Szenario wurde nach der Prüfung entfernt.
+- **Runde 27.12.2026 (Rotation, Holo-Weg, alle sechs Level):** Szenario `campaign`
+  (`tools/qa/qa_campaign.gd`): **180 Checks ok, 0 Fehler, 35 Screenshots** (Rotation mit
+  Trägheit/Stillstand, Drag ab Marker, 3 vorn/3 hinten, fünf Wegsegmente mit Fortschritt,
+  Platzhalter, Karten, Performance). Szenario `levels` (`tools/qa/qa_levels.gd`): **465 Checks
+  ok, 0 Fehler, 97 Screenshots** (je Level Übersicht, jede Route Start/Rückseite/Ende,
+  L1-Höhle in acht Ansichten, Gegner/Bedrohungsindikatoren, Angriff, Welle 1, Boss, Sieg,
+  Niederlage, Neustart; `Path3D`/`Curve3D`-Konsistenz, Öffnungsbreiten, alle sechs Gegnertypen
+  je Route). Alle Aufnahmen bei 1920 × 1080 wurden gesichtet; Balance- und Wellendaten sind
+  unverändert.
 - Die übrigen Spielauflösungen bleiben unverändert; die vollständige visuelle Testreihe wurde
   ausschließlich bei 1920 × 1080 durchgeführt.
 

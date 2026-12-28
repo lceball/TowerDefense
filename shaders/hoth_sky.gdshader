@@ -104,6 +104,24 @@ vec3 hoth_sky(vec3 dir) {
 		col = mix(col, cloud_col, wisps * 0.42 * cloud_amount * low * sun_side);
 	}
 
+	// Hohe Eisschleier: weiche, lang gestreckte Wolkenbänder über dem Bergkamm, die
+	// langsam mit dem Wind ziehen. Nur zwei Rausch-Ebenen, nur im sichtbaren Band.
+	if (h > 0.05 && h < 0.58) {
+		vec2 hcuv = dir.xz / (h + 0.22);
+		float hdrift = TIME * 0.0035;
+		float v1 = fbm2(hcuv * vec2(1.6, 3.4) + vec2(hdrift, 0.0));
+		float v2 = fbm2(hcuv * vec2(3.8, 7.5) + vec2(-hdrift * 1.6, 2.7));
+		float veil = smoothstep(0.50, 0.84, v1 * 0.62 + v2 * 0.38);
+		float bandfade = smoothstep(0.05, 0.17, h) * (1.0 - smoothstep(0.30, 0.58, h));
+		float sunwarm = smoothstep(0.30, 0.95, sdot);
+		vec3 veil_col = mix(horizon_color * 1.10, vec3(1.0, 0.88, 0.74), sunwarm * 0.72);
+		col = mix(col, veil_col, veil * bandfade * (0.28 + 0.32 * cloud_amount));
+	}
+
+	// Horizont-Dunststreifen zur Sonnenseite: wärmt den Übergang Bergkamm/Himmel.
+	float haze = exp(-abs(h - 0.035) * 24.0) * smoothstep(0.28, 0.98, sdot);
+	col += sun_glow_color * haze * 0.085 * sun_glow_strength;
+
 	// Sonnenhof: weicher Glanz um die Sonne, dann die scharfe Sonnenscheibe.
 	float halo = exp(-ang * 12.0) * 0.16 * sun_glow_strength + exp(-ang * 34.0) * 0.22 * sun_glow_strength;
 	col += sun_glow_color * halo;

@@ -459,3 +459,78 @@ func _fail(id: String) -> void:
 	(_states[id] as Dictionary)["status"] = STATUS_FAILED
 	failed.emit(id, get_def(id))
 	changed.emit()
+
+
+# --- Spielstand (Checkpoint) ------------------------------------------------------------
+
+## Wahr, wenn der AT-AT-Boss besiegt wurde (nicht nur die Basis erreicht hat).
+func was_boss_defeated() -> bool:
+	return _boss_dead and get_state(OBJ_ELITE_HUNTER) == STATUS_COMPLETED
+
+
+## Reiner Datenstand aller Ziele und Zähler für einen sicheren Checkpoint zwischen Wellen.
+func snapshot() -> Dictionary:
+	var states := {}
+	for id in _order:
+		var state: Dictionary = _states.get(id, {})
+		states[id] = {
+			"status": str(state.get("status", STATUS_PENDING)),
+			"progress": int(state.get("progress", 0)),
+			"progress_max": int(state.get("progress_max", 1)),
+		}
+	var abilities: Array[String] = []
+	for id in _abilities_used:
+		abilities.append(str(id))
+	abilities.sort()
+	var synergies: Array[String] = []
+	for id in _synergies_seen:
+		synergies.append(str(id))
+	synergies.sort()
+	return {
+		"states": states,
+		"abilities_used": abilities,
+		"synergies_seen": synergies,
+		"lives": _lives,
+		"breaches": _breaches,
+		"heavy_kills": _heavy_kills,
+		"boss_spawn_time": _boss_spawn_time,
+		"boss_dead": _boss_dead,
+		"unit_level_max": _unit_level_max,
+	}
+
+
+## Stellt den Zielstand aus einem Checkpoint her (nur bekannte Ziele und gültige Werte).
+func restore_snapshot(data: Dictionary) -> void:
+	reset()
+	var raw_states: Variant = data.get("states", {})
+	if raw_states is Dictionary:
+		for id in (raw_states as Dictionary):
+			var key := str(id)
+			if not _states.has(key) or not ((raw_states as Dictionary)[id] is Dictionary):
+				continue
+			var raw: Dictionary = (raw_states as Dictionary)[id]
+			var status := str(raw.get("status", STATUS_PENDING))
+			if status != STATUS_PENDING and status != STATUS_COMPLETED and status != STATUS_FAILED:
+				status = STATUS_PENDING
+			var max_value := maxi(1, int((_states[key] as Dictionary).get("progress_max", 1)))
+			(_states[key] as Dictionary)["status"] = status
+			(_states[key] as Dictionary)["progress"] = clampi(int(raw.get("progress", 0)), 0, maxi(max_value, 1000000))
+	var raw_abilities: Variant = data.get("abilities_used", [])
+	if raw_abilities is Array:
+		for ability in (raw_abilities as Array):
+			if ability is String and not str(ability).is_empty():
+				_abilities_used[str(ability)] = true
+	var raw_synergies: Variant = data.get("synergies_seen", [])
+	if raw_synergies is Array:
+		for synergy in (raw_synergies as Array):
+			if synergy is String and not str(synergy).is_empty():
+				_synergies_seen[str(synergy)] = true
+	_lives = clampi(int(data.get("lives", _start_lives)), 0, 1000000)
+	_breaches = maxi(0, int(data.get("breaches", 0)))
+	_heavy_kills = maxi(0, int(data.get("heavy_kills", 0)))
+	_boss_spawn_time = float(data.get("boss_spawn_time", -1.0))
+	_boss_dead = bool(data.get("boss_dead", false))
+	_unit_level_max = clampi(int(data.get("unit_level_max", 0)), 0, SkillTrees.MAX_CHARACTER_LEVEL)
+	_finalized = false
+	_victory = false
+	changed.emit()

@@ -50,14 +50,26 @@ static func begin() -> SurfaceTool:
 	return HothGeometry.begin()
 
 
-## Achsenparalleler Quader.
+## Facettierter Block statt eines reinen Quaders: flache, ausgedehnte Teile werden
+## als achteckige Platte (faceted_plate), kompakte Volumen als Achtkant-Prisma
+## (faceted_box) gebaut. So bleibt kein rechteckiger Kasten in den Modellen übrig.
 static func box(st: SurfaceTool, center: Vector3, size: Vector3, color: Color) -> void:
-	HothGeometry.add_box(st, center, size, color)
+	var dims := [size.x, size.y, size.z]
+	dims.sort()
+	if float(dims[2]) >= float(dims[1]) * 2.0 and float(dims[1]) >= float(dims[0]) * 1.5:
+		faceted_plate(st, center, size, color)
+	else:
+		faceted_box(st, center, size, color)
 
 
-## Gedrehter Quader (Euler-Winkel in Bogenmaß).
+## Gedrehter facettierter Block (Euler-Winkel in Bogenmaß), siehe box().
 static func box_rot(st: SurfaceTool, center: Vector3, size: Vector3, color: Color, euler: Vector3) -> void:
-	HothGeometry.add_box_basis(st, center, size, color, Basis.from_euler(euler))
+	var dims := [size.x, size.y, size.z]
+	dims.sort()
+	if float(dims[2]) >= float(dims[1]) * 2.0 and float(dims[1]) >= float(dims[0]) * 1.5:
+		faceted_plate(st, center, size, color, euler)
+	else:
+		faceted_box(st, center, size, color, euler)
 
 
 ## Orthonormale Basis mit lokaler Y-Achse entlang einer Richtung.
@@ -94,33 +106,24 @@ static func ball(st: SurfaceTool, center: Vector3, radius: float, color: Color, 
 	HothGeometry.add_sphere(st, center, radius, color, segments, rings, Basis.IDENTITY, squash)
 
 
-## Konischer Quader (Pyramidenstumpf): Achse a -> b, Querschnitt an a = size_a,
-## an b = size_b (Breite × Tiefe in der Ebene quer zur Achse). Ergibt facettierte,
-## sich verjüngende Panzerteile (Platten, Stiefel, Arme, Läufe) statt reiner Kästen.
-static func loft(st: SurfaceTool, a: Vector3, b: Vector3, size_a: Vector2, size_b: Vector2, color: Color, roll: float = 0.0) -> void:
+## Konischer, facettierter Körper: Achse a -> b, Querschnitt an a = size_a,
+## an b = size_b (Breite × Tiefe in der Ebene quer zur Achse), Kanten um 26 %
+## abgeschrägt (Achtkant-Querschnitt). Ergibt sich verjüngende Low-Poly-Panzerteile
+## (Platten, Stiefel, Arme, Läufe) statt reiner Kästen und Zylinder.
+static func loft(st: SurfaceTool, a: Vector3, b: Vector3, size_a: Vector2, size_b: Vector2, color: Color, roll: float = 0.0, chamfer: float = 0.26) -> void:
 	var diff := b - a
 	if diff.length() < 0.0001:
 		return
 	var basis := _axis_basis(diff / diff.length())
 	if roll != 0.0:
 		basis = basis * Basis(Vector3.UP, roll)
-	var ha := size_a * 0.5
-	var hb := size_b * 0.5
-	var a_pts: Array[Vector3] = [
-		a + basis * Vector3(-ha.x, 0.0, -ha.y), a + basis * Vector3(ha.x, 0.0, -ha.y),
-		a + basis * Vector3(ha.x, 0.0, ha.y), a + basis * Vector3(-ha.x, 0.0, ha.y),
-	]
-	var b_pts: Array[Vector3] = [
-		b + basis * Vector3(-hb.x, 0.0, -hb.y), b + basis * Vector3(hb.x, 0.0, -hb.y),
-		b + basis * Vector3(hb.x, 0.0, hb.y), b + basis * Vector3(-hb.x, 0.0, hb.y),
-	]
-	var axis_mid := (a + b) * 0.5
-	for i in 4:
-		var j := (i + 1) % 4
-		_quad_out(st, a_pts[i], a_pts[j], b_pts[j], b_pts[i], color, axis_mid)
-	var dir := diff / diff.length()
-	_cap_poly(st, a_pts, color, -dir)
-	_cap_poly(st, b_pts, color, dir)
+	_octa_prism(st, a, b, basis, size_a.x, size_a.y, minf(size_a.x, size_a.y) * chamfer, size_b.x, size_b.y, minf(size_b.x, size_b.y) * chamfer, color)
+
+
+## Facettierter, sich verjüngender Körper (Achtkant-Querschnitt): wie loft(), aber
+## mit einstellbarer Abschrägung. Standard für Arme, Beine, Stiefel, Helme und Panzer.
+static func oct_limb(st: SurfaceTool, a: Vector3, b: Vector3, size_a: Vector2, size_b: Vector2, color: Color, chamfer: float = 0.30) -> void:
+	octa_loft(st, a, b, size_a.x, size_a.y, minf(size_a.x, size_a.y) * chamfer, size_b.x, size_b.y, minf(size_b.x, size_b.y) * chamfer, color)
 
 
 ## Achterseitiger Prismenstumpf (Quader mit abgeschrägten Ecken): Achse a -> b,
@@ -132,16 +135,103 @@ static func octa_loft(st: SurfaceTool, a: Vector3, b: Vector3, wa: float, ha: fl
 	var diff := b - a
 	if diff.length() < 0.0001:
 		return
-	var basis := _axis_basis(diff / diff.length())
+	_octa_prism(st, a, b, _axis_basis(diff / diff.length()), wa, ha, ca, wb, hb, cb, color)
+
+
+## Kern des Oktagon-Prismenstumpfs mit ausdrücklich vorgegebener Querschnittsbasis.
+static func _octa_prism(st: SurfaceTool, a: Vector3, b: Vector3, basis: Basis, wa: float, ha: float, ca: float, wb: float, hb: float, cb: float, color: Color) -> void:
 	var a_pts := _oct_pts(a, basis, wa, ha, ca)
 	var b_pts := _oct_pts(b, basis, wb, hb, cb)
 	var axis_mid := (a + b) * 0.5
 	for i in 8:
 		var j := (i + 1) % 8
 		_quad_out(st, a_pts[i], a_pts[j], b_pts[j], b_pts[i], color, axis_mid)
-	var dir := diff / diff.length()
+	var dir := (b - a).normalized()
 	_cap_poly(st, a_pts, color, -dir)
 	_cap_poly(st, b_pts, color, dir)
+
+
+## Facettierter Quader: die längste Seite ist die Achse, der Querschnitt quer dazu
+## ist ein Achteck (abgeschrägte Längskanten). Ersetzt reine Kästen bei Rümpfen,
+## Waffen, Rucksäcken, Stiefeln und Beschlägen. euler dreht den Körper um den Mittelpunkt.
+static func faceted_box(st: SurfaceTool, center: Vector3, size: Vector3, color: Color, euler: Vector3 = Vector3.ZERO, chamfer: float = -1.0) -> void:
+	var rot := Basis.from_euler(euler)
+	var ax := 0
+	if size.y >= size.x and size.y >= size.z:
+		ax = 1
+	elif size.z >= size.x and size.z >= size.y:
+		ax = 2
+	var a_local: Vector3
+	var b_local: Vector3
+	var local_basis: Basis
+	var w: float
+	var h: float
+	match ax:
+		0:
+			a_local = Vector3(-size.x * 0.5, 0.0, 0.0)
+			b_local = Vector3(size.x * 0.5, 0.0, 0.0)
+			local_basis = _axis_basis(Vector3.RIGHT)
+			w = size.z
+			h = size.y
+		1:
+			a_local = Vector3(0.0, -size.y * 0.5, 0.0)
+			b_local = Vector3(0.0, size.y * 0.5, 0.0)
+			local_basis = _axis_basis(Vector3.UP)
+			w = size.x
+			h = size.z
+		_:
+			a_local = Vector3(0.0, 0.0, -size.z * 0.5)
+			b_local = Vector3(0.0, 0.0, size.z * 0.5)
+			local_basis = _axis_basis(Vector3.BACK)
+			w = size.x
+			h = size.y
+	var c := chamfer if chamfer > 0.0 else minf(w, h) * 0.30
+	_octa_prism(st, center + rot * a_local, center + rot * b_local, rot * local_basis, w, h, c, w, h, c, color)
+
+
+## Facettierte Platte: die dünnste Seite ist die Achse, die Plattenkontur ist ein
+## Achteck (abgeschrägte Ecken). Für Panzerplatten, Visiere, Luken, Taschen, Schilder
+## und Anzeigen statt flacher Rechtecke. euler dreht die Platte um ihren Mittelpunkt.
+static func faceted_plate(st: SurfaceTool, center: Vector3, size: Vector3, color: Color, euler: Vector3 = Vector3.ZERO, chamfer: float = -1.0) -> void:
+	var rot := Basis.from_euler(euler)
+	var ax := 0
+	if size.y <= size.x and size.y <= size.z:
+		ax = 1
+	elif size.z <= size.x and size.z <= size.y:
+		ax = 2
+	var a_local: Vector3
+	var b_local: Vector3
+	var local_basis: Basis
+	var w: float
+	var h: float
+	match ax:
+		0:
+			a_local = Vector3(-size.x * 0.5, 0.0, 0.0)
+			b_local = Vector3(size.x * 0.5, 0.0, 0.0)
+			local_basis = _axis_basis(Vector3.RIGHT)
+			w = size.z
+			h = size.y
+		1:
+			a_local = Vector3(0.0, -size.y * 0.5, 0.0)
+			b_local = Vector3(0.0, size.y * 0.5, 0.0)
+			local_basis = _axis_basis(Vector3.UP)
+			w = size.x
+			h = size.z
+		_:
+			a_local = Vector3(0.0, 0.0, -size.z * 0.5)
+			b_local = Vector3(0.0, 0.0, size.z * 0.5)
+			local_basis = _axis_basis(Vector3.BACK)
+			w = size.x
+			h = size.y
+	var c := chamfer if chamfer > 0.0 else minf(w, h) * 0.28
+	_octa_prism(st, center + rot * a_local, center + rot * b_local, rot * local_basis, w, h, c, w, h, c, color)
+
+
+## Facettierter Ring / Gurt um eine Achse (z. B. Gürtel, Gelenkband, Stiefelstulpe):
+## achteckiger Mantel von a nach b, der Querschnitt wächst/schrumpft wie beim octa_loft.
+static func band(st: SurfaceTool, center: Vector3, width: float, depth: float, height: float, color: Color, chamfer: float = -1.0) -> void:
+	var c := chamfer if chamfer > 0.0 else minf(width, depth) * 0.30
+	octa_loft(st, center + Vector3(0.0, -height * 0.5, 0.0), center + Vector3(0.0, height * 0.5, 0.0), width, depth, c, width, depth, c, color)
 
 
 ## Spitzer Kiel / Kralle / Finne: breite Basis bei a, Spitze bei b.
@@ -187,9 +277,9 @@ static func _oct_pts(center: Vector3, basis: Basis, w: float, h: float, c: float
 	]
 
 
-## Kleine Niete / Schraube (kleiner dunkler Würfel).
+## Kleine Niete / Schraube (kleiner facettierter Kopf statt Würfel).
 static func bolt(st: SurfaceTool, center: Vector3, color: Color = S_METAL, s: float = 0.03) -> void:
-	HothGeometry.add_box(st, center, Vector3(s, s, s), color)
+	HothGeometry.add_cyl(st, center, s * 0.34, s * 0.5, s * 0.7, 6, color, _axis_basis(Vector3.BACK))
 
 
 ## Baut einen Modellteil-Eintrag. pivot ist relativ zum Elternteil.

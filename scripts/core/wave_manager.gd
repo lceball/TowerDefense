@@ -166,6 +166,15 @@ func reset() -> void:
 	_last_spawn_route = RouteData.DEFAULT_ROUTE
 
 
+## Stellt den Stand eines sicheren Checkpoints zwischen zwei Wellen her: keine aktive
+## Welle, current_wave = Anzahl bereits abgeschlossener Wellen. Der nächste
+## start_next_wave()-Aufruf startet genau Welle completed_waves + 1 (keine Doppelwelle).
+func restore_completed_waves(completed_waves: int) -> void:
+	reset()
+	var limit := maxi(0, _definitions.size() - 1) if uses_definitions() else 1000000
+	current_wave = clampi(completed_waves, 0, limit)
+
+
 func abort() -> void:
 	_active = false
 	_to_spawn = _spawned

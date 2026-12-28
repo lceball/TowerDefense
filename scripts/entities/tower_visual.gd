@@ -16,6 +16,11 @@ const AhsokaRigScript := preload("res://scripts/entities/ahsoka_rig.gd")
 const BASE_TOP := 0.18
 ## So lange bleibt ein geworfenes Lichtschwert in der Hand ausgeblendet.
 const SABRE_HIDE_TIME := 0.62
+## Zusatz-Knochen für Anakins Umhang (wehen bei Bewegung und Angriffen mit).
+const ANAKIN_CAPE_BONES: Array = [
+	["cape_l", "chest", Vector3(-0.10, 0.26, 0.12)],
+	["cape_r", "chest", Vector3(0.10, 0.26, 0.12)],
+]
 
 # --- Farben (Vertexfarben, sRGB) -----------------------------------------------
 const ARMOR_WHITE := Color(0.80, 0.83, 0.87)
@@ -164,6 +169,166 @@ func _reset_state() -> void:
 	_combo = 0
 
 
+## Erzeugt aus einer fertig gebauten Vorlage eine eigene Kopie für einen Turm. Knoten,
+## Meshes und statische Materialien werden geteilt; nur die animierten Materialien,
+## Skelette und das Ahsoka-Rig sind eigen. Das ist deutlich schneller als build() und
+## wird vom TowerVisualPool für jedes Platzieren genutzt.
+func clone_from(template: TowerVisual) -> void:
+	if template == null or template._head == null:
+		build(template.tower_type if template != null else "clone_trooper", template.level if template != null else 1)
+		return
+	for child in get_children():
+		remove_child(child)
+		child.free()
+	tower_type = template.tower_type
+	level = template.level
+	_accent = template._accent
+	_phase = template._phase
+	_glow_color = template._glow_color
+	_flash_color = template._flash_color
+	_flash_size = template._flash_size
+	_flash_duration = template._flash_duration
+	_glow_base_energy = template._glow_base_energy
+	_attack_period = template._attack_period
+	_slash_duration = template._slash_duration
+	_throw_duration = template._throw_duration
+	_push_duration = template._push_duration
+	_skill_energy = 0.0
+	_skill_color = Color.WHITE
+	# Statische Materialien und Effekt-Mesh teilen.
+	_base_mat = template._base_mat
+	_armor_mat = template._armor_mat
+	_cloth_mat = template._cloth_mat
+	_skin_mat = template._skin_mat
+	_metal_mat = template._metal_mat
+	_flash_mesh = template._flash_mesh
+	# Animierte Materialien braucht jede Instanz für sich.
+	_glow_mat = template._glow_mat.duplicate() as StandardMaterial3D if template._glow_mat != null else null
+	_flash_mat = template._flash_mat.duplicate() as StandardMaterial3D if template._flash_mat != null else null
+	_blade_core_mat = template._blade_core_mat.duplicate() as StandardMaterial3D if template._blade_core_mat != null else null
+	_blade_halo_mat = template._blade_halo_mat.duplicate() as StandardMaterial3D if template._blade_halo_mat != null else null
+	# Knotenbaum kopieren (Ressourcen bleiben geteilt) und animierte Materialien umsetzen.
+	for child in template.get_children():
+		add_child(child.duplicate())
+	_head = get_node_or_null("Head") as Node3D
+	if _head != null:
+		for node in _head.find_children("*", "MeshInstance3D", true, false):
+			_rebind_mesh_materials(node as MeshInstance3D, template)
+	for child in get_children():
+		if child is MeshInstance3D and child != _head:
+			_rebind_mesh_materials(child as MeshInstance3D, template)
+	# Läufe, Mündungen und Mündungsfeuer im neuen Baum wiederfinden.
+	_barrels.clear()
+	_muzzles.clear()
+	_flash_nodes.clear()
+	_barrel_rest.clear()
+	_barrel_rest_rot.clear()
+	_recoil.clear()
+	_hide_timers.clear()
+	var barrel_count := template._barrels.size()
+	for i in barrel_count:
+		var barrel := _head.get_node_or_null("Barrel%d" % i) as Node3D if _head != null else null
+		var muzzle := barrel.get_node_or_null("Muzzle") as Marker3D if barrel != null else null
+		_barrels.append(barrel)
+		_muzzles.append(muzzle)
+		var flash := muzzle.get_node_or_null("MuzzleFlash") as MeshInstance3D if muzzle != null else null
+		if flash != null:
+			_flash_nodes.append(flash)
+		_barrel_rest.append(template._barrel_rest[i] if i < template._barrel_rest.size() else Vector3.ZERO)
+		_barrel_rest_rot.append(template._barrel_rest_rot[i] if i < template._barrel_rest_rot.size() else Vector3.ZERO)
+		_recoil.append(0.0)
+		_hide_timers.append(0.0)
+	_head_rest_y = template._head_rest_y
+	_next_muzzle = 0
+	_active_flash = -1
+	_clone_heavy = template._clone_heavy
+	_clone_rigs.clear()
+	_anakin_rig = null
+	_ahsoka_rig = null
+	if tower_type == "anakin":
+		_anakin_rig = _head.get_node_or_null("Rig") as CharacterRig if _head != null else null
+		if _anakin_rig != null:
+			# Duplizierte Rigs starten leer: Skelett und Skin frisch aufbauen (gleiche Knochen).
+			_anakin_rig.setup(ANAKIN_CAPE_BONES)
+	elif tower_type == "ahsoka":
+		if template._ahsoka_rig != null and _head != null and template._ahsoka_rig.has_method("duplicate_rebound"):
+			_ahsoka_rig = template._ahsoka_rig.duplicate_rebound(_head, self)
+	else:
+		for i in barrel_count:
+			var rig := _head.get_node_or_null("Rig%d" % i) as CharacterRig if _head != null else null
+			if rig != null:
+				rig.setup([])
+				_clone_rigs.append(rig)
+	reset_for_reuse()
+
+
+## Setzt für eine Kopie die animierten Materialien (Leuchten, Mündungsfeuer, Klingen) ein.
+func _rebind_mesh_materials(mi: MeshInstance3D, template: TowerVisual) -> void:
+	if mi == null:
+		return
+	var override := mi.material_override
+	if override != null:
+		if _glow_mat != null and override == template._glow_mat:
+			mi.material_override = _glow_mat
+		elif _flash_mat != null and override == template._flash_mat:
+			mi.material_override = _flash_mat
+		elif _blade_core_mat != null and override == template._blade_core_mat:
+			mi.material_override = _blade_core_mat
+		elif _blade_halo_mat != null and override == template._blade_halo_mat:
+			mi.material_override = _blade_halo_mat
+		return
+	if _glow_mat != null and template._glow_mat != null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+		if mi.mesh.surface_get_material(0) == template._glow_mat:
+			mi.material_override = _glow_mat
+
+
+## Versetzt das Modell in den Ausgangszustand, bevor es aus dem Vorrat an einen
+## anderen Turm übergeben wird: Rückstoß, Mündungsfeuer, Klingen, Fähigkeitsglühen
+## und Kampfhaltung werden zurückgesetzt. Das Modell selbst bleibt unverändert.
+func reset_for_reuse() -> void:
+	_time = 0.0
+	_flash_time = 0.0
+	_kick = 0.0
+	_upgrade_timer = 0.0
+	_slash_timer = 0.0
+	_throw_timer = 0.0
+	_push_timer = 0.0
+	_ability_glow = 0.0
+	_next_muzzle = 0
+	_active_flash = -1
+	_engaged = false
+	_aim_blend = 0.0
+	_combo = 0
+	_skill_energy = 0.0
+	_skill_color = Color.WHITE
+	for i in _recoil.size():
+		_recoil[i] = 0.0
+		if i < _barrels.size() and _barrels[i] != null:
+			_barrels[i].visible = true
+			if i < _barrel_rest.size():
+				_barrels[i].position = _barrel_rest[i]
+			if i < _barrel_rest_rot.size():
+				_barrels[i].rotation = _barrel_rest_rot[i]
+	for i in _hide_timers.size():
+		_hide_timers[i] = 0.0
+	for f in _flash_nodes:
+		if f != null:
+			f.visible = false
+	if _flash_mat != null:
+		_flash_mat.albedo_color = Color(_flash_color.r, _flash_color.g, _flash_color.b, 0.0)
+	if _head != null:
+		_head.position = Vector3(0.0, _head_rest_y, 0.0)
+	if _ahsoka_rig != null:
+		_ahsoka_rig.cancel_actions()
+	if _anakin_rig != null:
+		_update_anakin_pose(0.0)
+	if not _clone_rigs.is_empty():
+		for i in _clone_rigs.size():
+			CharacterAnim.clone_pose(_clone_rigs[i], _clone_heavy, float(i) * 0.37, false, 0.0, 0.0, i)
+			_clone_rigs[i].apply()
+	advance(0.0)
+
+
 func _is_jedi() -> bool:
 	return tower_type == "ahsoka" or tower_type == "anakin"
 
@@ -195,13 +360,14 @@ func _apply_tuning() -> void:
 
 func _create_materials() -> void:
 	_base_mat = SurfaceLibrary.create("tower", {"panel_seed": _phase * 0.7, "snow_amount": 0.8})
+	# Low-Poly-Figurenmaterialien: klare Farbflächen, Facettentöne und harte Kanten.
 	if _is_jedi():
 		# Gewandfarben sind als sichtbare Farbtöne angelegt: direkt (linear) verwenden.
-		_cloth_mat = SurfaceLibrary.create("jedi_cloth", {"panel_seed": _phase * 0.4, "vertex_color_srgb": false})
+		_cloth_mat = SurfaceLibrary.create("jedi_cloth_lp", {"panel_seed": _phase * 0.4, "vertex_color_srgb": false})
 	else:
-		_armor_mat = SurfaceLibrary.create("clone_armor", {"panel_seed": _phase * 0.6 + 2.1})
-	_skin_mat = SurfaceLibrary.create("jedi_skin", {"panel_seed": 1.7})
-	_metal_mat = SurfaceLibrary.create("trooper", {"panel_seed": _phase * 0.5 + 3.3, "snow_amount": 0.2})
+		_armor_mat = SurfaceLibrary.create("clone_armor_lp", {"panel_seed": _phase * 0.6 + 2.1})
+	_skin_mat = SurfaceLibrary.create("jedi_skin_lp", {"panel_seed": 1.7})
+	_metal_mat = SurfaceLibrary.create("fig_metal_lp", {"panel_seed": _phase * 0.5 + 3.3})
 	_glow_mat = StandardMaterial3D.new()
 	_glow_mat.vertex_color_use_as_albedo = true
 	_glow_mat.vertex_color_is_srgb = true
@@ -314,11 +480,13 @@ func _build_platform() -> void:
 	HothGeometry.add_box(glow, Vector3(-0.15, 0.688, 0.44), Vector3(0.036, 0.04, 0.036), Color.WHITE)
 	HothGeometry.add_cyl(st, Vector3(0.155, 0.41, 0.445), 0.008, 0.013, 0.30, 6, steel_dark)
 	HothGeometry.add_box(glow, Vector3(0.155, 0.572, 0.445), Vector3(0.024, 0.026, 0.024), Color.WHITE)
-	# Schneewehen auf der Deckplatte (hinten und seitlich).
+	# Schneewehen auf der Deckplatte (hinten und seitlich) als facettierte Kuppen.
 	var drifts := [[0.50, 0.365, 0.20, 0.14], [1.22, 0.375, 0.17, 0.12], [1.95, 0.36, 0.19, 0.13], [2.55, 0.35, 0.16, 0.11], [-0.62, 0.37, 0.18, 0.12], [-0.12, 0.385, 0.15, 0.10]]
 	for d in drifts:
 		var ang: float = d[0]
-		HothGeometry.add_box_basis(st, Vector3(cos(ang) * float(d[1]), 0.192, sin(ang) * float(d[1])), Vector3(float(d[2]), 0.036, float(d[3])), snow, Basis(Vector3.UP, -ang))
+		var drift_rad: float = maxf(float(d[2]), float(d[3])) * 0.5
+		var squash := Vector3(float(d[2]) / (2.0 * drift_rad), 0.22, float(d[3]) / (2.0 * drift_rad))
+		HothGeometry.add_sphere(st, Vector3(cos(ang) * float(d[1]), 0.188, sin(ang) * float(d[1])), drift_rad, snow, 6, 3, Basis(Vector3.UP, -ang), squash)
 	# Leuchtender Akzentring auf der Schräge der Mittelstufe (16 Segmente).
 	for i in 16:
 		var a := TAU * (float(i) + 0.5) / 16.0
@@ -419,8 +587,8 @@ func _spawn_rig_rifle(pos: Vector3, heavy: bool, _variant: int) -> void:
 	_hide_timers.append(0.0)
 
 
-## Baut den DC-15A-Blaster des Klon-Soldaten: Schaft, Gehäuse mit Kühlrippen, Zielfernrohr,
-## Lauf mit Mündungsbremse, Abzug und Truppmarkierung. Schussrichtung -Z, Griff um den Ursprung.
+## Baut den DC-15A-Blaster des Klon-Soldaten: Schaft, facettiertes Gehäuse mit Kühlrippen,
+## Zielfernrohr, Lauf mit Mündungsbremse, Abzug und Truppmarkierung. Schussrichtung -Z, Griff um den Ursprung.
 func _build_blaster_rifle(st: SurfaceTool, glow: SurfaceTool) -> void:
 	var gun := CharModels.GUN
 	var gun_hi := CharModels.GUN_HI
@@ -428,37 +596,37 @@ func _build_blaster_rifle(st: SurfaceTool, glow: SurfaceTool) -> void:
 	var steel_hi := CharModels.STEEL_HI
 	var dark := CharModels.BLACK
 	var fwd := Basis(Vector3.RIGHT, -PI / 2)
-	# Gehäuse mit Rail, Seitenplatte und blauer Truppmarkierung
-	HothGeometry.add_box(st, Vector3(0.0, 0.085, -0.05), Vector3(0.054, 0.088, 0.30), gun)
-	HothGeometry.add_box(st, Vector3(0.0, 0.134, -0.06), Vector3(0.036, 0.018, 0.27), gun_hi)
-	HothGeometry.add_box(st, Vector3(0.029, 0.085, -0.06), Vector3(0.012, 0.05, 0.19), steel)
-	HothGeometry.add_box(st, Vector3(-0.029, 0.085, -0.04), Vector3(0.012, 0.04, 0.12), CharModels.BLUE)
-	HothGeometry.add_box(st, Vector3(0.0, 0.043, -0.05), Vector3(0.046, 0.022, 0.20), gun_hi)
+	# Facettiertes Gehäuse mit Rail, Seitenplatte und blauer Truppmarkierung
+	CharModels.facet_plate(st, Vector3(0.0, 0.085, -0.05), Vector3(0.058, 0.092, 0.31), gun, Basis.IDENTITY, 6, 0.34, 0.34)
+	CharModels.facet_plate(st, Vector3(0.0, 0.135, -0.06), Vector3(0.038, 0.020, 0.27), gun_hi, Basis.IDENTITY, 4, 0.32, 0.30)
+	CharModels.facet_plate(st, Vector3(0.031, 0.085, -0.06), Vector3(0.013, 0.052, 0.19), steel, CharModels.side_basis(1.0), 4, 0.34, 0.30)
+	CharModels.facet_plate(st, Vector3(-0.031, 0.085, -0.04), Vector3(0.013, 0.042, 0.12), CharModels.BLUE, CharModels.side_basis(-1.0), 4, 0.34, 0.30)
+	CharModels.facet_plate(st, Vector3(0.0, 0.042, -0.05), Vector3(0.048, 0.024, 0.21), gun_hi, Basis.IDENTITY, 4, 0.32, 0.32)
 	# Pistolengriff, Abzugsbügel, Abzug
-	HothGeometry.add_box_basis(st, Vector3(0.0, 0.012, 0.055), Vector3(0.042, 0.115, 0.052), CharModels.SUIT_HI, Basis(Vector3.RIGHT, 0.30))
-	HothGeometry.add_box(st, Vector3(0.0, 0.012, 0.055), Vector3(0.046, 0.02, 0.058), steel)
-	HothGeometry.add_box(st, Vector3(0.0, 0.04, 0.012), Vector3(0.016, 0.014, 0.075), gun_hi)
-	HothGeometry.add_box_basis(st, Vector3(0.0, 0.022, 0.004), Vector3(0.012, 0.042, 0.012), steel_hi, Basis(Vector3.RIGHT, -0.25))
-	# Schulterstütze mit Kappe und Wangenauflage
-	HothGeometry.add_box(st, Vector3(0.0, 0.076, 0.17), Vector3(0.046, 0.088, 0.21), gun_hi)
-	HothGeometry.add_box(st, Vector3(0.0, 0.066, 0.28), Vector3(0.054, 0.105, 0.028), dark)
-	HothGeometry.add_box(st, Vector3(0.0, 0.126, 0.165), Vector3(0.042, 0.03, 0.13), CharModels.SUIT_HI)
-	HothGeometry.add_box(st, Vector3(0.0, 0.10, 0.24), Vector3(0.03, 0.03, 0.06), gun)
+	CharModels.facet_plate(st, Vector3(0.0, 0.012, 0.055), Vector3(0.044, 0.115, 0.054), CharModels.SUIT_HI, Basis(Vector3.RIGHT, 0.30), 8, 0.34, 0.36)
+	CharModels.facet_plate(st, Vector3(0.0, 0.012, 0.055), Vector3(0.048, 0.021, 0.060), steel, Basis(Vector3.RIGHT, 0.30), 6, 0.32, 0.30)
+	CharModels.facet_plate(st, Vector3(0.0, 0.040, 0.012), Vector3(0.018, 0.016, 0.076), gun_hi, Basis.IDENTITY, 4, 0.32, 0.34)
+	CharModels.facet_plate(st, Vector3(0.0, 0.022, 0.004), Vector3(0.012, 0.042, 0.012), steel_hi, Basis(Vector3.RIGHT, -0.25), 4, 0.32, 0.34)
+	# Schulterstütze (facettiert) mit Kappe und Wangenauflage
+	CharModels.facet_plate(st, Vector3(0.0, 0.076, 0.17), Vector3(0.050, 0.092, 0.21), gun_hi, Basis.IDENTITY, 6, 0.36, 0.34)
+	CharModels.facet_plate(st, Vector3(0.0, 0.066, 0.280), Vector3(0.058, 0.108, 0.032), dark, Basis.IDENTITY, 4, 0.34, 0.32)
+	CharModels.facet_plate(st, Vector3(0.0, 0.127, 0.165), Vector3(0.044, 0.032, 0.13), CharModels.SUIT_HI, Basis.IDENTITY, 4, 0.32, 0.30)
+	CharModels.facet_plate(st, Vector3(0.0, 0.100, 0.24), Vector3(0.032, 0.030, 0.06), gun, Basis.IDENTITY, 4, 0.32, 0.30)
 	# Vorderschaft mit Kühlschlitzen und Gasrohr
-	HothGeometry.add_box(st, Vector3(0.0, 0.085, -0.31), Vector3(0.052, 0.068, 0.24), gun_hi)
+	CharModels.facet_plate(st, Vector3(0.0, 0.085, -0.31), Vector3(0.056, 0.072, 0.24), gun_hi, Basis.IDENTITY, 6, 0.36, 0.34)
 	for k in 3:
-		HothGeometry.add_box(st, Vector3(0.028, 0.085, -0.24 - 0.06 * float(k)), Vector3(0.012, 0.034, 0.034), dark)
-		HothGeometry.add_box(st, Vector3(-0.028, 0.085, -0.24 - 0.06 * float(k)), Vector3(0.012, 0.034, 0.034), dark)
+		CharModels.facet_plate(st, Vector3(0.029, 0.085, -0.24 - 0.06 * float(k)), Vector3(0.012, 0.034, 0.036), dark, CharModels.side_basis(1.0), 4, 0.32, 0.34)
+		CharModels.facet_plate(st, Vector3(-0.029, 0.085, -0.24 - 0.06 * float(k)), Vector3(0.012, 0.034, 0.036), dark, CharModels.side_basis(-1.0), 4, 0.32, 0.34)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.048, -0.52), 0.011, 0.011, 0.22, 6, gun, fwd)
-	HothGeometry.add_box(st, Vector3(0.0, 0.048, -0.65), Vector3(0.02, 0.03, 0.035), steel)
-	# Zielfernrohr mit Linsen, Halterungen und Leuchtlinse
+	CharModels.facet_plate(st, Vector3(0.0, 0.048, -0.65), Vector3(0.022, 0.032, 0.036), steel, Basis.IDENTITY, 4, 0.32, 0.30)
+	# Zielfernrohr mit Linsen, facettierten Halterungen und Leuchtlinse
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.172, -0.08), 0.02, 0.02, 0.25, 8, steel, fwd)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.172, -0.222), 0.028, 0.022, 0.055, 8, gun, fwd)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.172, 0.06), 0.025, 0.02, 0.04, 8, gun, fwd)
-	HothGeometry.add_box(st, Vector3(0.0, 0.154, -0.14), Vector3(0.036, 0.03, 0.03), dark)
-	HothGeometry.add_box(st, Vector3(0.0, 0.154, -0.02), Vector3(0.036, 0.03, 0.03), dark)
+	CharModels.facet_plate(st, Vector3(0.0, 0.154, -0.14), Vector3(0.038, 0.032, 0.032), dark, Basis.IDENTITY, 4, 0.32, 0.30)
+	CharModels.facet_plate(st, Vector3(0.0, 0.154, -0.02), Vector3(0.038, 0.032, 0.032), dark, Basis.IDENTITY, 4, 0.32, 0.30)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.172, -0.253), 0.019, 0.019, 0.008, 8, CharModels.GLASS, fwd)
-	HothGeometry.add_box(glow, Vector3(0.012, 0.172, -0.25), Vector3(0.012, 0.012, 0.012), Color.WHITE)
+	CharModels.facet_plate(glow, Vector3(0.012, 0.172, -0.25), Vector3(0.014, 0.014, 0.014), Color.WHITE, Basis.IDENTITY, 4, 0.3, 0.4)
 	# Lauf mit Kühlrippen, Mündungsbremse und Bohrung
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.085, -0.57), 0.013, 0.017, 0.36, 8, steel, fwd)
 	for k in 3:
@@ -466,7 +634,7 @@ func _build_blaster_rifle(st: SurfaceTool, glow: SurfaceTool) -> void:
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.085, -0.765), 0.026, 0.018, 0.07, 8, steel_hi, fwd)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.085, -0.805), 0.024, 0.026, 0.016, 8, gun, fwd)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.085, -0.814), 0.013, 0.013, 0.004, 8, CharModels.GLASS, fwd)
-	HothGeometry.add_box(st, Vector3(0.0, 0.06, -0.33), Vector3(0.03, 0.024, 0.12), gun)
+	CharModels.facet_plate(st, Vector3(0.0, 0.06, -0.33), Vector3(0.032, 0.026, 0.12), gun, Basis.IDENTITY, 4, 0.32, 0.30)
 
 
 ## Baut den schweren Repetier-Blaster des Klon-Schweren (212th): massives Gehäuse mit
@@ -480,27 +648,27 @@ func _build_heavy_blaster(st: SurfaceTool, glow: SurfaceTool) -> void:
 	var orange := CharModels.ORANGE
 	var orange_dk := CharModels.ORANGE_DK
 	var fwd := Basis(Vector3.RIGHT, -PI / 2)
-	# Hauptgehäuse mit Deckel, Rail und orangefarbenen Truppstreifen
-	HothGeometry.add_box(st, Vector3(0.0, 0.078, -0.08), Vector3(0.135, 0.165, 0.36), gun)
-	HothGeometry.add_box(st, Vector3(0.0, 0.172, -0.08), Vector3(0.10, 0.028, 0.30), gun_hi)
-	HothGeometry.add_box(st, Vector3(0.0, 0.078, -0.08), Vector3(0.14, 0.045, 0.25), orange)
-	HothGeometry.add_box(st, Vector3(0.0, 0.078, -0.215), Vector3(0.142, 0.06, 0.03), orange_dk)
-	HothGeometry.add_box(st, Vector3(0.07, 0.10, -0.10), Vector3(0.012, 0.08, 0.20), gun_hi)
-	HothGeometry.add_box(st, Vector3(-0.07, 0.10, -0.10), Vector3(0.012, 0.08, 0.20), gun_hi)
+	# Facettiertes Hauptgehäuse mit Deckel, Rail und orangefarbenen Truppstreifen
+	CharModels.facet_plate(st, Vector3(0.0, 0.078, -0.08), Vector3(0.140, 0.170, 0.36), gun, Basis.IDENTITY, 6, 0.32, 0.34)
+	CharModels.facet_plate(st, Vector3(0.0, 0.172, -0.08), Vector3(0.104, 0.032, 0.30), gun_hi, Basis.IDENTITY, 4, 0.32, 0.30)
+	CharModels.facet_plate(st, Vector3(0.0, 0.078, -0.08), Vector3(0.147, 0.048, 0.25), orange, Basis.IDENTITY, 6, 0.30, 0.34)
+	CharModels.facet_plate(st, Vector3(0.0, 0.078, -0.216), Vector3(0.146, 0.062, 0.034), orange_dk, Basis.IDENTITY, 4, 0.34, 0.32)
+	CharModels.facet_plate(st, Vector3(0.070, 0.10, -0.10), Vector3(0.012, 0.08, 0.20), gun_hi, CharModels.side_basis(1.0), 4, 0.34, 0.30)
+	CharModels.facet_plate(st, Vector3(-0.070, 0.10, -0.10), Vector3(0.012, 0.08, 0.20), gun_hi, CharModels.side_basis(-1.0), 4, 0.34, 0.30)
 	# Tragegriff oben
 	for z in [-0.02, -0.20]:
-		HothGeometry.add_box(st, Vector3(0.0, 0.225, z), Vector3(0.032, 0.085, 0.032), steel)
+		CharModels.facet_plate(st, Vector3(0.0, 0.225, z), Vector3(0.036, 0.088, 0.036), steel, Basis.IDENTITY, 4, 0.34, 0.32)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.272, -0.11), 0.018, 0.018, 0.22, 8, dark, fwd)
 	# Rückstoßdämpfer und Schaft
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.078, 0.17), 0.05, 0.058, 0.18, 10, steel, fwd)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.078, 0.205), 0.064, 0.064, 0.03, 10, orange, fwd)
-	HothGeometry.add_box(st, Vector3(0.0, 0.072, 0.285), Vector3(0.075, 0.13, 0.055), gun_hi)
-	HothGeometry.add_box(st, Vector3(0.0, 0.062, 0.318), Vector3(0.082, 0.14, 0.022), dark)
+	CharModels.facet_plate(st, Vector3(0.0, 0.072, 0.285), Vector3(0.080, 0.134, 0.058), gun_hi, Basis.IDENTITY, 6, 0.34, 0.34)
+	CharModels.facet_plate(st, Vector3(0.0, 0.062, 0.318), Vector3(0.086, 0.144, 0.026), dark, Basis.IDENTITY, 4, 0.34, 0.32)
 	# Pistolengriff mit Abzugsbügel
-	HothGeometry.add_box_basis(st, Vector3(0.0, -0.008, 0.06), Vector3(0.046, 0.12, 0.056), CharModels.SUIT_HI, Basis(Vector3.RIGHT, 0.30))
-	HothGeometry.add_box(st, Vector3(0.0, -0.008, 0.06), Vector3(0.05, 0.022, 0.062), steel)
-	HothGeometry.add_box(st, Vector3(0.0, 0.028, 0.012), Vector3(0.018, 0.016, 0.085), gun_hi)
-	HothGeometry.add_box_basis(st, Vector3(0.0, 0.006, 0.002), Vector3(0.014, 0.048, 0.014), steel_hi, Basis(Vector3.RIGHT, -0.25))
+	CharModels.facet_plate(st, Vector3(0.0, -0.008, 0.06), Vector3(0.048, 0.12, 0.058), CharModels.SUIT_HI, Basis(Vector3.RIGHT, 0.30), 8, 0.34, 0.36)
+	CharModels.facet_plate(st, Vector3(0.0, -0.008, 0.06), Vector3(0.052, 0.023, 0.064), steel, Basis(Vector3.RIGHT, 0.30), 6, 0.32, 0.30)
+	CharModels.facet_plate(st, Vector3(0.0, 0.028, 0.012), Vector3(0.020, 0.018, 0.086), gun_hi, Basis.IDENTITY, 4, 0.32, 0.34)
+	CharModels.facet_plate(st, Vector3(0.0, 0.006, 0.002), Vector3(0.014, 0.048, 0.014), steel_hi, Basis(Vector3.RIGHT, -0.25), 4, 0.32, 0.34)
 	# Kühlmantel mit Ringen und vorderer Blende
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.082, -0.44), 0.068, 0.074, 0.38, 12, gun_hi, fwd)
 	for k in 4:
@@ -515,23 +683,23 @@ func _build_heavy_blaster(st: SurfaceTool, glow: SurfaceTool) -> void:
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.082, -0.895), 0.058, 0.062, 0.035, 12, gun, fwd)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.082, -0.912), 0.026, 0.026, 0.006, 8, dark, fwd)
 	HothGeometry.add_box(glow, Vector3(0.0, 0.082, -0.856), Vector3(0.085, 0.085, 0.012), Color.WHITE)
-	# Munitionskasten links unter dem Gehäuse mit Zuführung und Gurten
-	HothGeometry.add_box(st, Vector3(-0.092, -0.03, -0.06), Vector3(0.105, 0.17, 0.24), gun_hi)
-	HothGeometry.add_box(st, Vector3(-0.092, -0.03, -0.06), Vector3(0.108, 0.05, 0.20), orange)
-	HothGeometry.add_box(st, Vector3(-0.148, -0.03, -0.06), Vector3(0.012, 0.11, 0.16), dark)
-	HothGeometry.add_box(st, Vector3(-0.092, 0.065, -0.13), Vector3(0.07, 0.045, 0.07), gun)
+	# Munitionskasten links unter dem Gehäuse mit Zuführung und Gurten (facettiert)
+	CharModels.facet_plate(st, Vector3(-0.092, -0.03, -0.06), Vector3(0.110, 0.172, 0.24), gun_hi, Basis.IDENTITY, 6, 0.34, 0.34)
+	CharModels.facet_plate(st, Vector3(-0.092, -0.03, -0.06), Vector3(0.116, 0.052, 0.20), orange, Basis.IDENTITY, 4, 0.32, 0.32)
+	CharModels.facet_plate(st, Vector3(-0.150, -0.03, -0.06), Vector3(0.012, 0.11, 0.16), dark, CharModels.side_basis(-1.0), 4, 0.32, 0.34)
+	CharModels.facet_plate(st, Vector3(-0.092, 0.068, -0.13), Vector3(0.072, 0.048, 0.074), gun, Basis.IDENTITY, 4, 0.34, 0.32)
 	for k in 3:
-		HothGeometry.add_box(st, Vector3(-0.152, -0.06 + 0.03 * float(k), -0.10 + 0.025 * float(k)), Vector3(0.02, 0.02, 0.05), CharModels.BRASS)
+		CharModels.facet_plate(st, Vector3(-0.154, -0.06 + 0.03 * float(k), -0.10 + 0.025 * float(k)), Vector3(0.022, 0.022, 0.052), CharModels.BRASS, CharModels.side_basis(-1.0), 4, 0.34, 0.34)
 	# Kraftkabel vom Heck zur Rucksackseite (hängt in zwei Bögen)
 	HothGeometry.add_cyl(st, Vector3(0.045, 0.03, 0.26), 0.02, 0.02, 0.14, 6, CharModels.SUIT_HI, Basis(Vector3.RIGHT, 0.9))
 	HothGeometry.add_cyl(st, Vector3(0.085, -0.035, 0.335), 0.018, 0.02, 0.14, 6, CharModels.SUIT_HI, Basis(Vector3.RIGHT, 1.9) * Basis(Vector3.BACK, 0.4))
 	HothGeometry.add_cyl(st, Vector3(0.12, -0.075, 0.41), 0.016, 0.018, 0.15, 6, CharModels.SUIT_HI, Basis(Vector3.RIGHT, 2.5) * Basis(Vector3.BACK, 0.3))
-	# Zieloptik auf dem Deckel
-	HothGeometry.add_box(st, Vector3(0.0, 0.215, -0.14), Vector3(0.05, 0.05, 0.15), gun)
-	HothGeometry.add_box(st, Vector3(0.0, 0.215, -0.07), Vector3(0.04, 0.04, 0.06), steel)
-	HothGeometry.add_box(glow, Vector3(0.0, 0.215, -0.218), Vector3(0.024, 0.024, 0.01), Color.WHITE)
+	# Zieloptik auf dem Deckel (facettiert)
+	CharModels.facet_plate(st, Vector3(0.0, 0.215, -0.14), Vector3(0.054, 0.054, 0.15), gun, Basis.IDENTITY, 4, 0.34, 0.32)
+	CharModels.facet_plate(st, Vector3(0.0, 0.215, -0.07), Vector3(0.042, 0.042, 0.06), steel, Basis.IDENTITY, 4, 0.34, 0.32)
+	CharModels.facet_plate(glow, Vector3(0.0, 0.215, -0.218), Vector3(0.026, 0.026, 0.012), Color.WHITE, Basis.IDENTITY, 4, 0.3, 0.4)
 	# Vordergriff und Zweibein (angeklappt)
-	HothGeometry.add_box_basis(st, Vector3(0.0, -0.035, -0.36), Vector3(0.048, 0.10, 0.06), CharModels.SUIT_HI, Basis(Vector3.RIGHT, -0.2))
+	CharModels.facet_plate(st, Vector3(0.0, -0.035, -0.36), Vector3(0.050, 0.10, 0.062), CharModels.SUIT_HI, Basis(Vector3.RIGHT, -0.2), 8, 0.34, 0.36)
 	HothGeometry.add_cyl(st, Vector3(0.055, 0.03, -0.72), 0.012, 0.012, 0.26, 6, steel, Basis(Vector3.RIGHT, -PI / 2) * Basis(Vector3.BACK, 0.12))
 	HothGeometry.add_cyl(st, Vector3(-0.055, 0.03, -0.72), 0.012, 0.012, 0.26, 6, steel, Basis(Vector3.RIGHT, -PI / 2) * Basis(Vector3.BACK, -0.12))
 ## Ahsoka: vollständig animiertes Rig (getrennte Körperteile, zwei unabhängige Arme,
@@ -594,10 +762,7 @@ func _build_anakin() -> void:
 	_anakin_rig.name = "Rig"
 	_head.add_child(_anakin_rig)
 	# Zusatz-Knochen für den Umhang (wehen bei Bewegung und Angriffen mit)
-	_anakin_rig.setup([
-		["cape_l", "chest", Vector3(-0.10, 0.26, 0.12)],
-		["cape_r", "chest", Vector3(0.10, 0.26, 0.12)],
-	])
+	_anakin_rig.setup(ANAKIN_CAPE_BONES)
 	CharModels.build_anakin(_anakin_rig, body, detail, skin, glow, level)
 	_anakin_rig.attach_mesh("HeadSolid", HothGeometry.commit(body, _cloth_mat), _head)
 	_anakin_rig.attach_mesh("DetailSolid", HothGeometry.commit(detail, _metal_mat), _head)
@@ -623,29 +788,17 @@ func _spawn_anakin_sabre(blade_len: float) -> void:
 	_add_mesh(holder, "Hilt", st, _metal_mat)
 	_add_mesh(holder, "HiltGlow", glow, _glow_mat, false)
 	# Klinge: heller Kern
-	var core_mesh := CylinderMesh.new()
-	core_mesh.top_radius = 0.018
-	core_mesh.bottom_radius = 0.025
-	core_mesh.height = blade_len
-	core_mesh.radial_segments = 8
-	core_mesh.rings = 1
 	var core := MeshInstance3D.new()
 	core.name = "Blade"
-	core.mesh = core_mesh
+	core.mesh = HothGeometry.build_cyl_mesh(0.018, 0.025, blade_len, 8)
 	core.material_override = _blade_core_mat
 	core.position = Vector3(0.0, 0.205 + blade_len * 0.5, 0.0)
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(core)
 	# Farbiger Schein um die Klinge
-	var halo_mesh := CylinderMesh.new()
-	halo_mesh.top_radius = 0.066
-	halo_mesh.bottom_radius = 0.082
-	halo_mesh.height = blade_len + 0.04
-	halo_mesh.radial_segments = 8
-	halo_mesh.rings = 1
 	var halo := MeshInstance3D.new()
 	halo.name = "BladeHalo"
-	halo.mesh = halo_mesh
+	halo.mesh = HothGeometry.build_cyl_mesh(0.066, 0.082, blade_len + 0.04, 8)
 	halo.material_override = _blade_halo_mat
 	halo.position = core.position
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

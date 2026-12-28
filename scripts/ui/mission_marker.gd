@@ -6,8 +6,12 @@ extends Node3D
 ## duenne Projektionssaeule und expandierender Impulsring. Zustaende: verfuegbar,
 ## abgeschlossen (gruen), gesperrt (gedimmt), ausgewaehlt (heller + rotierender Ring).
 
-const BASE_SCALE := 1.02
-const CORE_HEIGHT := 0.068
+## Kompakter, flacher Sitz: der Marker wirkt wie ein kleiner Leuchtpunkt, der
+## fest auf der Oberflaeche des inneren Planeten klebt. Der Sitz bleibt innerhalb
+## der transparenten Hologramm-Blase (HoloShell, Radius 1.085), damit Marker und
+## Blase nie verschwimmen.
+const BASE_SCALE := 0.80
+const CORE_HEIGHT := 0.050
 
 var level_id := ""
 var planet_id := ""
@@ -49,59 +53,16 @@ func _ensure_meshes() -> void:
 	if _meshes_ready:
 		return
 	_meshes_ready = true
+	# Alle Bausteine sind facettierte Low-Poly-Meshes mit flachen Normalen.
 	# Dunkle Kontaktscheibe: gibt den Leuchtringen auch auf hellem Eis Kontrast.
-	var base := CylinderMesh.new()
-	base.top_radius = 0.112
-	base.bottom_radius = 0.124
-	base.height = 0.014
-	base.radial_segments = 28
-	base.rings = 1
-	_shared["base"] = base
-	var core := SphereMesh.new()
-	core.radius = 0.034
-	core.height = 0.084
-	core.radial_segments = 14
-	core.rings = 8
-	_shared["core"] = core
-
-	var halo := TorusMesh.new()
-	halo.inner_radius = 0.070
-	halo.outer_radius = 0.086
-	halo.rings = 30
-	halo.ring_segments = 8
-	_shared["halo"] = halo
-
-	var tick := TorusMesh.new()
-	tick.inner_radius = 0.102
-	tick.outer_radius = 0.112
-	tick.rings = 36
-	tick.ring_segments = 6
-	_shared["tick"] = tick
-
-	var pulse := TorusMesh.new()
-	pulse.inner_radius = 0.056
-	pulse.outer_radius = 0.060
-	pulse.rings = 26
-	pulse.ring_segments = 6
-	_shared["pulse"] = pulse
-
-	var stem := CylinderMesh.new()
-	stem.top_radius = 0.010
-	stem.bottom_radius = 0.024
-	stem.height = CORE_HEIGHT
-	stem.radial_segments = 8
-	stem.rings = 1
-	_shared["stem"] = stem
-
-	var column := CylinderMesh.new()
-	column.top_radius = 0.006
-	column.bottom_radius = 0.044
-	column.height = 0.36
-	column.radial_segments = 12
-	column.rings = 2
-	column.cap_top = false
-	column.cap_bottom = false
-	_shared["column"] = column
+	_shared["base"] = HothGeometry.build_cyl_mesh(0.100, 0.112, 0.014, 10)
+	# Leuchtkern: leicht gestreckter Ikosaeder (Höhe 0,084 bei Radius 0,034).
+	_shared["core"] = HothGeometry.build_icosphere_mesh(0.034, 1, null, Vector3(1.0, 0.084 / 0.068, 1.0))
+	_shared["halo"] = HothGeometry.build_torus_mesh(0.070, 0.086, 16, 4)
+	_shared["tick"] = HothGeometry.build_torus_mesh(0.102, 0.112, 16, 3)
+	_shared["pulse"] = HothGeometry.build_torus_mesh(0.056, 0.060, 12, 3)
+	_shared["stem"] = HothGeometry.build_cyl_mesh(0.010, 0.024, CORE_HEIGHT, 6)
+	_shared["column"] = HothGeometry.build_cyl_mesh(0.005, 0.032, 0.10, 8, false, false)
 
 
 func _ensure_built() -> void:
@@ -173,7 +134,7 @@ func _ensure_built() -> void:
 	_column.name = "LightColumn"
 	_column.mesh = _shared["column"]
 	_column.material_override = _column_mat
-	_column.position = Vector3(0.0, CORE_HEIGHT + 0.22, 0.0)
+	_column.position = Vector3(0.0, CORE_HEIGHT + 0.05, 0.0)
 	_column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_column)
 
@@ -256,7 +217,7 @@ func _refresh_materials() -> void:
 	_pulse.visible = not locked
 	_column.visible = not locked
 	_column.scale = Vector3(1.0, 0.55 if not selected else 1.25, 1.0)
-	_column.position.y = CORE_HEIGHT + 0.18 * _column.scale.y
+	_column.position.y = CORE_HEIGHT + 0.05 * _column.scale.y
 	_base.scale = Vector3(1.08, 1.0, 1.08) if selected else Vector3.ONE
 
 

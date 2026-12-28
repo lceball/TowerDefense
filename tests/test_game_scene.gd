@@ -57,7 +57,8 @@ const FREE_POINTS: Array[Vector2] = [
 
 
 func _nearest_free_to_spawn() -> Vector2:
-	return Vector2(-15.5, -1.75)
+	# Freie Fläche nördlich des geraden L1-Weststücks (z = −8,2), 3,6 m von der Straße.
+	return Vector2(-15.0, -4.6)
 
 
 func _wait_until_visible_gone(menu: MainMenu, max_ms: int = 900) -> void:
@@ -118,8 +119,11 @@ func test_menu_scene_has_required_nodes_and_valid_path() -> void:
 
 func test_start_button_switches_to_gameplay_with_full_hud() -> void:
 	_game.main_menu.get_button("start").pressed.emit()
-	check(_game.is_in_menu(), "Start öffnet zuerst die Planetenauswahl")
-	check(_game.galaxy_selection.is_open())
+	check(_game.is_in_menu(), "Start öffnet zuerst das Hauptquartier")
+	check(_game.is_headquarters_open(), "Hauptquartier geöffnet")
+	check(not _game.galaxy_selection.is_open(), "Planetenauswahl noch geschlossen")
+	_game.headquarters.activate_station("strategy_table")
+	check(_game.galaxy_selection.is_open(), "Strategietisch öffnet die Planetenauswahl")
 	_game.galaxy_selection.complete_transition_now()
 	_game.galaxy_selection.get_hoth_button().pressed.emit()
 	_game.galaxy_selection.complete_transition_now()
@@ -128,7 +132,7 @@ func test_start_button_switches_to_gameplay_with_full_hud() -> void:
 	_game.galaxy_selection.get_card().get_start_button().pressed.emit()
 	check(_game.is_playing())
 	check(_game.hud.visible)
-	check(_game.main_menu.is_closing(), "Hauptmenü blendet weich aus")
+	check(not _game.main_menu.visible, "Hauptmenü ist ausgeblendet")
 	check_eq(_game.hud.get_credits_value(), "200")
 	check_eq(_game.hud.get_lives_value(), "20")
 	check_eq(_game.hud.get_wave_value(), "0 / 10")
@@ -142,8 +146,7 @@ func test_start_button_switches_to_gameplay_with_full_hud() -> void:
 	check(_game.hud.is_phase_badge_visible())
 	check_eq(_game.hud.get_tower_info_text(), HUD.TOWER_IDLE_TEXT)
 	check_eq(Engine.time_scale, 1.0)
-	await _wait_until_visible_gone(_game.main_menu)
-	check(not _game.main_menu.visible, "Hauptmenü ist nach der Animation ausgeblendet")
+	check(not _game.main_menu.visible, "Hauptmenü bleibt während der Schlacht ausgeblendet")
 	check(not _game.main_menu.is_open())
 	check(_game.hud.visible, "HUD bleibt sichtbar")
 

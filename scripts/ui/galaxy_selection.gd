@@ -74,6 +74,7 @@ var _counter_label: Label
 var _zoom_indicator_label: Label
 var _selector_panel: PanelContainer
 var _selector_count_label: Label
+var _selector_list: VBoxContainer
 var _planet_entries: Dictionary = {}
 var _prev_button: Button
 var _next_button: Button
@@ -96,7 +97,6 @@ var _hoth_row_sub: Label
 var _zoom_panel: PanelContainer
 var _zoom_progress_label: Label
 var _zoom_meter: ProgressBar
-var _zoom_back_button: Button
 var _placeholder_panel: PanelContainer
 var _placeholder_system_label: Label
 var _placeholder_headline_label: Label
@@ -106,6 +106,8 @@ var _placeholder_back_button: Button
 var _placeholder_radar: PlaceholderRadar
 var _hint_bar: PanelContainer
 var _hint_label: Label
+var _carousel_hints: CarouselHintLayer
+var _hint_alpha := 0.0
 var _backside_notice: PanelContainer
 var _backside_mission_label: Label
 var _backside_button: Button
@@ -124,6 +126,8 @@ var _marker_meta: Dictionary = {}
 var _markers_cache: Dictionary = {}
 var _marker_screen: Array[Dictionary] = []
 var _marker_screen_by_id: Dictionary = {}
+var _disc_center := Vector2.ZERO
+var _disc_radius := 0.0
 var _selected_level_id: String = ""
 var _hovered_level_id: String = ""
 var _selected_on_back := false
@@ -178,6 +182,7 @@ func _process(delta: float) -> void:
 	if _state == State.CLOSED:
 		return
 	_state_time += delta
+	_sync_planet_view_axes()
 	if _carousel != null:
 		_carousel.advance(delta)
 	_update_zoom_display(delta)
@@ -186,6 +191,7 @@ func _process(delta: float) -> void:
 		_update_hover()
 		_update_selection_view()
 		_update_connector_entries()
+		_update_carousel_hints(delta)
 	_update_beam_span()
 	_update_tethers()
 	GalaxyPreviewArt.finish_prewarm(false)
@@ -724,6 +730,7 @@ func _on_activation_finished() -> void:
 	_apply_overview_final()
 	_state = State.OVERVIEW
 	_state_time = 0.0
+	_update_hint()
 	_active_planet().set_idle_rotation(not _reduce_motion)
 	_focus_default.call_deferred()
 
@@ -850,7 +857,8 @@ func _on_zoom_finished() -> void:
 	_update_camera_and_tethers_now()
 
 
-func _begin_switch(target_id: String, in_zoom: bool) -> void:
+## direction: +1/-1 erzwingt die Drehrichtung des Karussells; 0 waehlt den kuerzesten Weg.
+func _begin_switch(target_id: String, in_zoom: bool, direction: int = 0) -> void:
 	if not GalaxyPlanetData.has_body(target_id) or target_id == _active_id:
 		return
 	if in_zoom and _state != State.ZOOMED:
@@ -905,7 +913,10 @@ func _begin_switch(target_id: String, in_zoom: bool) -> void:
 	_update_selector()
 	_update_top_labels()
 	var dur := _dur(0.95)
-	_carousel.set_layout(_active_id, in_zoom, dur, _reduce_motion)
+	var switch_dir := signi(direction)
+	if switch_dir == 0:
+		switch_dir = _carousel.direction_to(target_id)
+	_carousel.set_layout(_active_id, in_zoom, dur, _reduce_motion, switch_dir)
 	var base_beam := 1.24 if in_zoom else 1.0
 	var t := _start_flow_tween()
 	t.set_parallel(true)
@@ -1262,10 +1273,12 @@ func _cycle_planet(step: int) -> void:
 		return
 	var idx := ids.find(_active_id)
 	var target_id := ids[posmod(idx + step, ids.size())]
+	# Die Auswahl dreht immer in Richtung der Aktion: +1 -> naechster von rechts,
+	# -1 -> vorheriger von links, auch ueber den Rand hinweg.
 	if _state == State.OVERVIEW:
-		_begin_switch(target_id, false)
+		_begin_switch(target_id, false, signi(step))
 	else:
-		_begin_switch(target_id, true)
+		_begin_switch(target_id, true, signi(step))
 
 
 func _focus_default() -> void:
@@ -1276,28 +1289,37 @@ func _focus_default() -> void:
 		btn.grab_focus()
 
 
-## Drehung, die den ausgewaehlten Missionspunkt zur Kamera dreht (yaw, pitch als
-## Controller-Deltas). Loest Ry(yaw) * Rx(pitch) * Basis * local_dir = target.
-func _rotation_to_marker() -> Vector2:
+## Rahmt alle drei Planetenkontroller auf die aktuelle Kameraansicht.
+func _sync_planet_view_axes() -> void:
+	if _carousel == null or _camera == null:
+		return
+	var view_basis := _camera.global_transform.basis.orthonormalized()
+	for pid in _carousel.planet_ids():
+		var p := _carousel.get_planet(pid)
+		if p != null:
+			p.set_view_basis(view_basis)
+
+
+## Zielquaternion (Welt-Zusatzdrehung), das den gewaehlten Marker exakt zur
+## Kamera dreht: kuerzester Bogen von der aktuellen Markrichtung zur Kamerarichtung.
+func _focus_rotation_target() -> Quaternion:
 	var hoth := _hoth_planet()
 	if hoth == null or hoth.controller == null or _selected_level_id.is_empty() or _camera == null:
-		return Vector2(hoth.controller.yaw, hoth.controller.pitch) if hoth != null and hoth.controller != null else Vector2.ZERO
+		return hoth.controller.get_world_extra_quaternion() if hoth != null and hoth.controller != null else Quaternion.IDENTITY
 	var marker := hoth.get_marker(_selected_level_id)
 	if marker == null:
-		return Vector2(hoth.controller.yaw, hoth.controller.pitch)
-	var local_dir := marker.position.normalized()
-	var d0 := hoth.controller.base_basis() * local_dir
-	var target := (_camera.global_position - hoth.global_position).normalized()
-	var ty := clampf(target.y, -0.80, 0.80)
-	var r_yz := sqrt(maxf(0.000001, d0.y * d0.y + d0.z * d0.z))
-	var phi := atan2(d0.z, d0.y)
-	var ac := acos(clampf(ty / maxf(r_yz, 0.000001), -1.0, 1.0))
-	var p1 := clampf(-phi + ac, PlanetRotationController.MIN_PITCH, PlanetRotationController.MAX_PITCH)
-	var p2 := clampf(-phi - ac, PlanetRotationController.MIN_PITCH, PlanetRotationController.MAX_PITCH)
-	var pitch_target := p1 if absf(p1) <= absf(p2) else p2
-	var v := Basis(Vector3.RIGHT, pitch_target) * d0
-	var yaw_target := wrapf(atan2(target.x, target.z) - atan2(v.x, v.z), -PI, PI)
-	return Vector2(yaw_target, pitch_target)
+		return hoth.controller.get_world_extra_quaternion()
+	var dir_now := (marker.anchor_world() - hoth.global_position).normalized()
+	var dir_target := (_camera.global_position - hoth.global_position).normalized()
+	var current := hoth.controller.get_world_extra_quaternion()
+	var angle := dir_now.angle_to(dir_target)
+	if angle < 0.0005:
+		return current
+	var axis := dir_now.cross(dir_target)
+	if axis.length_squared() < 0.000001:
+		axis = _camera.global_transform.basis.x
+	var arc := Quaternion(axis.normalized(), angle)
+	return (arc * current).normalized()
 
 
 func _on_backside_focus_pressed() -> void:
@@ -1316,24 +1338,24 @@ func focus_selected_marker(instant: bool = false) -> void:
 	_kill_rot_tween()
 	hoth.set_dragging(false)
 	hoth.controller.velocity = Vector2.ZERO
-	var angles := _rotation_to_marker()
-	if instant or _reduce_motion:
-		hoth.set_orientation(angles.x, angles.y)
+	var start_q := hoth.controller.get_world_extra_quaternion()
+	var target_q := _focus_rotation_target()
+	if instant or _reduce_motion or start_q.angle_to(target_q) < 0.001:
+		hoth.controller.set_world_extra_quaternion(target_q)
+		hoth._apply_rotation()
 		return
-	var start_yaw := hoth.controller.yaw
-	var start_pitch := hoth.controller.pitch
-	var yaw_delta := wrapf(angles.x - start_yaw, -PI, PI)
 	_rot_tween = create_tween()
 	_rot_tween.set_ignore_time_scale(true)
-	_rot_tween.tween_method(_rot_tween_step.bind(start_yaw, yaw_delta, start_pitch, angles.y), 0.0, 1.0, _dur(0.65)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_rot_tween.tween_method(_rot_tween_step.bind(start_q, target_q), 0.0, 1.0, _dur(0.65)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
-func _rot_tween_step(t: float, start_yaw: float, yaw_delta: float, start_pitch: float, target_pitch: float) -> void:
+func _rot_tween_step(t: float, from_q: Quaternion, to_q: Quaternion) -> void:
 	var hoth := _hoth_planet()
 	if hoth == null or hoth.controller == null:
 		return
-	hoth.controller.set_angles(wrapf(start_yaw + yaw_delta * t, -PI, PI), lerpf(start_pitch, target_pitch, t))
+	hoth.controller.set_world_extra_quaternion(from_q.slerp(to_q, t))
 	hoth._apply_rotation()
+	_sync_overlays_now()
 
 
 # ===========================================================================
@@ -1451,22 +1473,22 @@ func pointer_down(pos: Vector2) -> void:
 	_pointer_inside = true
 	if _state != State.OVERVIEW and _state != State.ZOOMED:
 		return
+	var marker_hit := ""
 	if _state == State.ZOOMED and _active_id == GalaxyPlanetData.PLANET_ID:
-		var hit := _marker_at(pos)
-		if not hit.is_empty():
-			_pressed_marker = hit
-			_left_down = true
-			_press_pos = pos
-			_refresh_cursor()
-			return
+		marker_hit = _marker_at(pos)
 	var body := _planet_at(pos)
-	if body.is_empty():
+	if body.is_empty() and marker_hit.is_empty():
 		return
+	if body.is_empty():
+		body = _active_id
 	_left_down = true
 	_press_pos = pos
 	if body == _active_id:
+		# Marker und freie Planetenflaeche teilen sich denselben Kandidaten:
+		# ein Klick waehlt, ein Zug ab der Schwelle dreht und verwirft den Klick.
 		_drag_candidate = true
 		_press_body = body
+		_pressed_marker = marker_hit
 		_last_drag_pos = pos
 		_drag_vel_rad = Vector2.ZERO
 	else:
@@ -1479,22 +1501,23 @@ func pointer_move(pos: Vector2) -> void:
 	_pointer_inside = true
 	if not _left_down:
 		return
-	if not _pressed_marker.is_empty():
-		# Ein auf einem Missionspunkt begonnener Druck loest niemals eine Drehung aus.
-		return
 	if _drag_active:
 		_apply_drag_to(pos)
 		return
 	if _drag_candidate:
 		if pos.distance_to(_press_pos) < DRAG_THRESHOLD:
 			return
+		# Ab hier ist es ein Zug: Klick auf Marker/Flaeche wird verworfen.
+		_pressed_marker = ""
 		_drag_active = true
 		_drag_candidate = false
 		_drag_vel_rad = Vector2.ZERO
-		_last_drag_pos = _press_pos
 		_last_motion_usec = Time.get_ticks_usec()
+		var offset := pos - _press_pos
+		_last_drag_pos = _press_pos + offset.normalized() * DRAG_THRESHOLD
 		var planet := _active_planet()
 		if planet != null:
+			planet.controller.velocity = Vector2.ZERO
 			planet.set_dragging(true)
 		_set_hovered("")
 		_apply_drag_to(pos)
@@ -1513,14 +1536,34 @@ func _apply_drag_to(pos: Vector2) -> void:
 	var planet := _active_planet()
 	if planet == null or planet.controller == null:
 		return
-	var yaw_d := delta.x * PlanetRotationController.YAW_PER_PIXEL
-	var pitch_d := delta.y * PlanetRotationController.PITCH_PER_PIXEL
+	# Greif-Drehung: Ziehen nach rechts dreht die Vorderseite nach rechts, Ziehen
+	# nach unten nach unten. Der Rad-pro-Pixel-Faktor richtet sich nach dem
+	# sichtbaren Planetenradius, damit der gegriffene Punkt in Uebersicht und
+	# Zoom gleich stark unter dem Zeiger klebt. Oberflaeche, Marker und Weg
+	# haengen an derselben Planetenbasis und bewegen sich starr mit; die Halo-
+	# Ringe liegen fest um die Scheibe (siehe PlanetProjection._apply_rotation).
+	var gain := _drag_radians_per_pixel()
+	var yaw_d := delta.x * gain
+	var pitch_d := delta.y * gain
 	planet.rotate_view(yaw_d, pitch_d)
+	_sync_overlays_now()
 	var now := Time.get_ticks_usec()
 	var dt := clampf(float(now - _last_motion_usec) / 1000000.0, 0.004, 0.05)
 	_last_motion_usec = now
 	var inst := Vector2(yaw_d, pitch_d) / dt
-	_drag_vel_rad = _drag_vel_rad.lerp(inst, 0.42).limit_length(PlanetRotationController.MAX_ANGULAR_SPEED)
+	_drag_vel_rad = _drag_vel_rad.lerp(inst, 0.5).limit_length(PlanetRotationController.MAX_ANGULAR_SPEED)
+
+
+## Greif-Drehung: Rad pro Pixel so gewaehlt, dass ein Punkt vorne in der
+## Planetenmitte (Perspektive eingerechnet) dem Mauszeiger 1:1 folgt.
+func _drag_radians_per_pixel() -> float:
+	var focal := 937.0
+	if _view_rect != null and _camera != null:
+		focal = (_view_rect.size.y * 0.5) / maxf(tan(deg_to_rad(_camera.fov * 0.5)), 0.05)
+	var radius := maxf(_planet_screen_radius(), 24.0)
+	var inflate := 1.03
+	var depth_term := clampf(1.0 - radius / (inflate * maxf(focal, 1.0)), 0.35, 1.0)
+	return inflate * depth_term / radius
 
 
 func pointer_up(pos: Vector2) -> void:
@@ -1528,13 +1571,6 @@ func pointer_up(pos: Vector2) -> void:
 		_reset_pointer()
 		return
 	_left_down = false
-	if not _pressed_marker.is_empty():
-		var marker_id := _pressed_marker
-		_pressed_marker = ""
-		if pos.distance_to(_press_pos) < DRAG_THRESHOLD and _state == State.ZOOMED and _active_id == GalaxyPlanetData.PLANET_ID:
-			_on_marker_clicked(marker_id)
-		_refresh_cursor()
-		return
 	if _drag_active:
 		_drag_active = false
 		var planet := _active_planet()
@@ -1542,18 +1578,23 @@ func pointer_up(pos: Vector2) -> void:
 			planet.set_dragging(false)
 			var now := Time.get_ticks_usec()
 			var vel := _drag_vel_rad
-			if float(now - _last_motion_usec) > 90000.0:
-				vel = Vector2.ZERO
-			if pos.distance_to(_last_drag_pos) > 0.5:
+			# Stand der Zeiger vor dem Loslassen still, gibt es keinen Nachlauf.
+			if float(now - _last_motion_usec) > 110000.0:
 				vel = Vector2.ZERO
 			planet.release_inertia(vel, _reduce_motion)
 		_drag_vel_rad = Vector2.ZERO
+		_pressed_marker = ""
+		_press_body = ""
 		_refresh_cursor()
 		return
 	if _drag_candidate:
 		_drag_candidate = false
+		var marker_id := _pressed_marker
+		_pressed_marker = ""
 		if pos.distance_to(_press_pos) < DRAG_THRESHOLD:
-			if _state == State.OVERVIEW and _press_body == _active_id:
+			if not marker_id.is_empty() and _state == State.ZOOMED and _active_id == GalaxyPlanetData.PLANET_ID:
+				_on_marker_clicked(marker_id)
+			elif _state == State.OVERVIEW and _press_body == _active_id:
 				_begin_zoom()
 			elif _state == State.ZOOMED and _press_body == _active_id:
 				if not _selected_level_id.is_empty():
@@ -1677,6 +1718,15 @@ func _refresh_cursor() -> void:
 # Frame-Aktualisierungen, Picking-Daten, Panels
 # ===========================================================================
 
+## Haelt das 2D-Overlay (Reticle, Verbindungslinie, Karte) im selben Schritt wie
+## die 3D-Drehung aktuell, damit Marker und Overlay nie auseinanderlaufen.
+func _sync_overlays_now() -> void:
+	if not _ui_built:
+		return
+	_update_markers_screen()
+	_update_selection_view()
+	_update_connector_entries()
+
 func _update_zoom_display(delta: float) -> void:
 	if _carousel == null:
 		return
@@ -1727,20 +1777,38 @@ func _update_markers_screen() -> void:
 		_marker_screen = entries
 		return
 	var scale := _screen_scale_xy()
+	var geom := _planet_screen_geom(hoth)
+	var disc_center: Vector2 = geom.get("center", Vector2.ZERO)
+	var disc_radius := float(geom.get("radius", 0.0))
+	_disc_center = disc_center
+	_disc_radius = disc_radius
 	for i in hoth.marker_order.size():
 		var lid: String = hoth.marker_order[i]
 		var v: Dictionary = views.get(lid, {})
+		var fade := float(v.get("fade", 0.0))
+		var reveal := float(v.get("reveal", 0.0))
 		var pos := Vector2(-9999, -9999)
 		var anchor: Vector3 = v.get("anchor", Vector3.ZERO)
 		if not _camera.is_position_behind(anchor):
 			var vp := _camera.unproject_position(anchor)
 			pos = _view_rect.position + Vector2(vp.x * scale.x, vp.y * scale.y)
+			if disc_radius > 1.0:
+				# Randblende: Marker blenden weich aus, bevor sie den leuchtenden
+				# Atmosphaerensaum der Hologramm-Blase erreichen. So bleiben sie immer
+				# sichtbar AUF der Oberflaeche des inneren Planeten und wandern beim
+				# Drehen nie auf die Blase oder den Halo drumherum.
+				var edge_margin := disc_radius - pos.distance_to(disc_center)
+				fade = minf(fade, smoothstep(0.0, disc_radius * 0.20, edge_margin))
+		# Dieselbe Blende steuert das 3D-Modell im Viewport (Einblenden, Groesse).
+		var marker := hoth.get_marker(lid)
+		if marker != null:
+			marker.apply_view(fade, reveal)
 		var meta: Dictionary = _marker_meta.get(lid, {})
 		var entry := {
 			"level_id": lid,
 			"pos": pos,
-			"fade": float(v.get("fade", 0.0)),
-			"reveal": float(v.get("reveal", 0.0)),
+			"fade": fade,
+			"reveal": reveal,
 			"facing": float(v.get("facing", 0.0)),
 			"status": str(meta.get("status", GalaxyPlanetData.STATUS_AVAILABLE)),
 			"selected": lid == _selected_level_id,
@@ -1898,7 +1966,50 @@ func _update_connector_entries() -> void:
 		right_limit = _placeholder_panel.position.x - 10.0
 	elif _overview_panel != null and _overview_panel.visible:
 		right_limit = _overview_panel.position.x - 10.0
-	_overlay.set_marker_entries(_marker_screen, hovered, right_limit)
+	_overlay.set_marker_entries(_marker_screen, hovered, right_limit, _disc_center, _disc_radius)
+
+
+## Dezente Richtungshinweise unter den Nebenplaneten: zeigen, welcher Koerper
+## links/rechts liegt und beim Drehen der Auswahl als naechster ins Zentrum rueckt.
+func _update_carousel_hints(delta: float) -> void:
+	if _carousel_hints == null or _carousel == null:
+		return
+	var show := (_state == State.OVERVIEW or _state == State.ZOOMED) and not _left_down and not _drag_active and not _carousel.is_transitioning()
+	if show:
+		_hint_alpha = 1.0
+	else:
+		_hint_alpha = move_toward(_hint_alpha, 0.0, maxf(delta, 0.001) * 8.0)
+	_carousel_hints.alpha = _hint_alpha
+	_carousel_hints.entries.clear()
+	if _hint_alpha > 0.01:
+		var rect := _layout_rect()
+		var s := rect.size.x / DESIGN_SIZE.x
+		var o := rect.position
+		var max_x := o.x + (DESIGN_SIZE.x - 20.0 - 274.0 - 16.0) * s
+		if _card != null and _card.is_showing() and not _card.is_occluded():
+			max_x = minf(max_x, _card.position.x - 16.0 * s)
+		_carousel_hints.min_center_x = o.x + (20.0 + 228.0 + 16.0) * s
+		_carousel_hints.max_center_x = max_x
+		_carousel_hints.pixel_scale = s
+		for pid in _carousel.planet_ids():
+			if pid == _active_id:
+				continue
+			var p := _carousel.get_planet(pid)
+			var geom := _planet_screen_geom(p)
+			if geom.is_empty():
+				continue
+			var center: Vector2 = geom["center"]
+			var radius := float(geom["radius"])
+			var prof: Dictionary = GalaxyPlanetData.planet_profile(pid)
+			var short_name := str(prof.get("short_name", pid)).to_upper()
+			var left_side := _carousel.slot_of(pid) < 0
+			var text := ("‹  %s" % short_name) if left_side else ("%s  ›" % short_name)
+			_carousel_hints.entries.append({
+				"anchor": Vector2(center.x, center.y + radius + 24.0 * s),
+				"text": text,
+				"accent": _accent_for(pid),
+			})
+	_carousel_hints.queue_redraw()
 
 
 func _planet_center_screen() -> Vector2:
@@ -2092,6 +2203,9 @@ func _update_overview_panel() -> void:
 		_overview_progress_block.visible = playable
 	if _overview_placeholder_block != null:
 		_overview_placeholder_block.visible = not playable
+	if _hoth_row_sub != null:
+		# Der Fortschritts-Zusatz gehoert nur an den spielbaren Planeten.
+		_hoth_row_sub.visible = playable
 	var facts: Array[String] = []
 	if _active_id == GalaxyPlanetData.PLANET_ID:
 		facts = ["Eiswelt · Schnee & Gletscher", "Äußerer Rand · Äußere Zone", "6 Missionspunkte · 6 Einsätze"]
@@ -2129,10 +2243,10 @@ func _update_placeholder_panel() -> void:
 	if _placeholder_text_label != null:
 		_placeholder_text_label.text = str(_profile.get("placeholder_text", ""))
 	if _placeholder_fact_values.size() >= 4:
-		_placeholder_fact_values[0].text = "Platzhalterprojektion · visuell"
+		_placeholder_fact_values[0].text = "Visuelle Vorschau"
 		_placeholder_fact_values[1].text = "Keine"
 		_placeholder_fact_values[2].text = "Nicht verfügbar"
-		_placeholder_fact_values[3].text = "Stabil · frei drehbar"
+		_placeholder_fact_values[3].text = "Frei drehbar"
 	if not placeholder and _placeholder_system_label != null:
 		_placeholder_system_label.text = "PLATZHALTER"
 
@@ -2180,14 +2294,16 @@ func _update_selector() -> void:
 		var sub_label := entry.get("sub_label") as Label
 		if sub_label != null:
 			if pid == GalaxyPlanetData.PLANET_ID:
-				sub_label.text = "SPIELBAR · %d/%d MISSIONEN" % [hoth_done, hoth_total]
-				add_theme_color_override_safe(sub_label, GalaxyUiKit.GREEN if active else GalaxyUiKit.MUTED)
+				sub_label.text = "SPIELBAR · %d/%d" % [hoth_done, hoth_total]
+				add_theme_color_override_safe(sub_label, GalaxyUiKit.GREEN if active else Color(0.52, 0.82, 0.70, 0.85))
 			else:
-				sub_label.text = "PLATZHALTER · NICHT VERFÜGBAR"
+				sub_label.text = "PLATZHALTER"
 				add_theme_color_override_safe(sub_label, Color(accent.r, accent.g, accent.b, 0.95) if active else GalaxyUiKit.MUTED)
 		var swatch := entry.get("swatch") as TextureRect
 		if swatch != null:
-			swatch.modulate = Color(1, 1, 1, 1.0 if active else 0.72)
+			swatch.modulate = Color(1, 1, 1, 1.0 if active else 0.62)
+		if button != null:
+			button.modulate = Color(1, 1, 1, 1.0 if active else 0.90)
 
 
 func add_theme_color_override_safe(label: Label, color: Color) -> void:
@@ -2265,11 +2381,11 @@ func _update_hint() -> void:
 		State.ACTIVATING:
 			_hint_label.text = "PROJEKTOR WIRD AKTIVIERT …"
 		State.OVERVIEW:
-			_hint_label.text = "KLICK: PLANET WÄHLEN  ·  RAD / ← →: WECHSELN  ·  ESC: ZURÜCK"
+			_hint_label.text = "KLICK: PLANET WÄHLEN\nRAD / ← →: AUSWAHL DREHEN\nESC: ZURÜCK ZUM MENÜ"
 		State.ZOOMING:
 			_hint_label.text = "PROJEKTION WIRD FOKUSSIERT …"
 		State.SWITCHING:
-			_hint_label.text = "PROJEKTOR WECHSELT ZIELPROJEKTION …"
+			_hint_label.text = "AUSWAHL DREHT WEITER …"
 		State.RETURNING:
 			_hint_label.text = "RÜCKKEHR ZUR SYSTEMANSICHT …"
 		State.DEACTIVATING:
@@ -2278,11 +2394,24 @@ func _update_hint() -> void:
 			_hint_label.text = "MISSION STARTET …"
 		State.ZOOMED:
 			if _active_id == GalaxyPlanetData.PLANET_ID:
-				_hint_label.text = "ZIEHEN: DREHEN  ·  RAD: ZOOM  ·  MARKER: MISSION  ·  ← →: PLANET"
+				_hint_label.text = "ZIEHEN: PLANET DREHEN\nRAD: ZOOM  ·  MARKER: MISSION\n← →: PLANET  ·  ESC: ZURÜCK"
 			else:
-				_hint_label.text = "ZIEHEN: DREHEN  ·  RAD: ZOOM  ·  ← →: PLANET WECHSELN  ·  ESC: ZURÜCK"
+				_hint_label.text = "ZIEHEN: PLANET DREHEN\nRAD: ZOOM  ·  ← →: PLANET\nESC: ZURÜCK"
 		_:
 			_hint_label.text = ""
+	_place_hint_bar()
+
+
+## Verankert die Steuerungskarte unten links; die Hoehe folgt der Zeilenzahl.
+func _place_hint_bar() -> void:
+	if _hint_bar == null or _root == null:
+		return
+	var rect := _layout_rect()
+	var o := rect.position
+	var s := rect.size.x / DESIGN_SIZE.x
+	_hint_bar.reset_size()
+	_hint_bar.size = Vector2(228.0 * s, _hint_bar.get_combined_minimum_size().y)
+	_hint_bar.position = Vector2(o.x + 20.0 * s, o.y + (DESIGN_SIZE.y - 14.0) * s - _hint_bar.size.y)
 
 
 func _connector_reset() -> void:
@@ -2376,15 +2505,7 @@ func _build_world() -> void:
 	for i in 2:
 		var mi := MeshInstance3D.new()
 		mi.name = "ProjectionTether%d" % i
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.17
-		cyl.bottom_radius = 0.035
-		cyl.height = HologramProjector.BEAM_HEIGHT
-		cyl.radial_segments = 18
-		cyl.rings = 2
-		cyl.cap_top = false
-		cyl.cap_bottom = false
-		mi.mesh = cyl
+		mi.mesh = HothGeometry.build_cyl_mesh(0.17, 0.035, HologramProjector.BEAM_HEIGHT, 10, false, false)
 		var mat := ShaderMaterial.new()
 		mat.shader = BEAM_SHADER
 		mat.set_shader_parameter("color", Color(0.42, 0.80, 1.0))
@@ -2445,6 +2566,10 @@ func _build_ui() -> void:
 	_ui.position = Vector2.ZERO
 	_ui.size = _root.size
 
+	_carousel_hints = CarouselHintLayer.new()
+	_carousel_hints.name = "CarouselHints"
+	_ui.add_child(_carousel_hints)
+
 	_build_top_bar()
 	_build_selector_panel()
 	_build_overview_panel()
@@ -2498,11 +2623,11 @@ func _build_top_bar() -> void:
 	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(brand)
-	brand.add_child(GalaxyUiKit.label("HOLOGRAPHISCHES PLANETENNAVIGATIONSSYSTEM // PROJEKTOR 07", 8, GalaxyUiKit.MUTED, 600, true, true, 1.3))
-	_title_label = GalaxyUiKit.label("HOTH", 17, GalaxyUiKit.WHITE, 700, true, false, 0.9)
+	brand.add_child(GalaxyUiKit.label("HOLO-PLANETENSYSTEM // PROJEKTOR 07", 9, Color(0.60, 0.74, 0.87, 0.94), 600, true, true, 1.1))
+	_title_label = GalaxyUiKit.label("HOTH", 19, GalaxyUiKit.WHITE, 700, true, false, 0.9)
 	_title_label.name = "TitleLabel"
 	brand.add_child(_title_label)
-	_subtitle_label = GalaxyUiKit.label("", 8, GalaxyUiKit.CYAN, 600, true, true, 0.9)
+	_subtitle_label = GalaxyUiKit.label("", 9, GalaxyUiKit.CYAN, 600, true, true, 0.8)
 	_subtitle_label.name = "SubtitleLabel"
 	_subtitle_label.add_theme_color_override("font_color", Color(0.62, 0.88, 1.0, 0.86))
 	brand.add_child(_subtitle_label)
@@ -2519,11 +2644,11 @@ func _build_top_bar() -> void:
 	row.add_child(online)
 	var dot := ColorRect.new()
 	dot.color = GalaxyUiKit.GREEN
-	dot.custom_minimum_size = Vector2(6, 6)
+	dot.custom_minimum_size = Vector2(7, 7)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	online.add_child(dot)
-	online.add_child(GalaxyUiKit.label("PROJEKTOR ONLINE", 8, GalaxyUiKit.GREEN, 700, true, true, 1.1))
+	online.add_child(GalaxyUiKit.label("PROJEKTOR ONLINE", 9, GalaxyUiKit.GREEN, 700, true, true, 1.0))
 	row.add_child(_v_separator(22.0))
 
 	_zoom_indicator_label = GalaxyUiKit.label("ZOOM 1.00×", 10, GalaxyUiKit.CYAN, 700, true, true, 0.8)
@@ -2538,8 +2663,8 @@ func _build_top_bar() -> void:
 	counter_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	counter_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(counter_col)
-	counter_col.add_child(GalaxyUiKit.label("KÖRPER", 7, GalaxyUiKit.MUTED, 600, true, true, 1.2))
-	_counter_label = GalaxyUiKit.label("01 / 03", 13, GalaxyUiKit.WHITE, 700, true, false, 0.7)
+	counter_col.add_child(GalaxyUiKit.label("KÖRPER", 8, GalaxyUiKit.MUTED, 600, true, true, 1.2))
+	_counter_label = GalaxyUiKit.label("01 / 03", 14, GalaxyUiKit.WHITE, 700, true, false, 0.7)
 	_counter_label.name = "CounterLabel"
 	counter_col.add_child(_counter_label)
 
@@ -2558,18 +2683,20 @@ func _h_separator(accent: Color = GalaxyUiKit.CYAN, alpha: float = 0.14) -> Colo
 
 
 func _build_selector_panel() -> void:
+	# Planetenwaehler: feste Reihenfolge 01-03, aktive Karte leuchtet, darunter
+	# die beiden Richtungen des Karussells (voriger links, naechster rechts).
 	_selector_panel = PanelContainer.new()
 	_selector_panel.name = "PlanetSelectorPanel"
 	_selector_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var box := GalaxyUiKit.panel_box(GalaxyUiKit.CYAN, 14.0, false)
 	box.content_margin_left = 10.0
 	box.content_margin_right = 10.0
-	box.content_margin_top = 10.0
-	box.content_margin_bottom = 10.0
+	box.content_margin_top = 11.0
+	box.content_margin_bottom = 11.0
 	_selector_panel.add_theme_stylebox_override("panel", box)
 	_ui.add_child(_selector_panel)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 7)
+	col.add_theme_constant_override("separation", 8)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_selector_panel.add_child(col)
 
@@ -2577,12 +2704,13 @@ func _build_selector_panel() -> void:
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_theme_constant_override("separation", 6)
 	col.add_child(head)
-	head.add_child(GalaxyUiKit.label("PLANETENSYSTEM", 9, GalaxyUiKit.CYAN, 700, true, true, 1.3))
+	head.add_child(GalaxyUiKit.label("PLANETEN", 10, GalaxyUiKit.CYAN, 700, true, true, 1.4))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(sp)
 	_selector_count_label = GalaxyUiKit.label("03 KÖRPER", 8, GalaxyUiKit.MUTED, 600, true, true, 0.9)
+	_selector_count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_selector_count_label)
 	col.add_child(_h_separator())
 
@@ -2591,6 +2719,7 @@ func _build_selector_panel() -> void:
 	list.add_theme_constant_override("separation", 6)
 	list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(list)
+	_selector_list = list
 	var bodies := GalaxyPlanetData.bodies()
 	for i in bodies.size():
 		var def: Dictionary = bodies[i]
@@ -2600,43 +2729,34 @@ func _build_selector_panel() -> void:
 		_planet_entries[id] = entry
 	col.add_child(_h_separator())
 
+	var nav_label := GalaxyUiKit.label("AUSWAHL DREHEN", 8, Color(0.56, 0.70, 0.83, 0.88), 700, true, true, 1.2)
+	nav_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(nav_label)
+
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 6)
 	nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(nav)
 	_prev_button = Button.new()
 	_prev_button.name = "PrevPlanetButton"
-	_prev_button.text = "‹"
-	_prev_button.tooltip_text = "Vorheriger Planet (←)"
-	_prev_button.custom_minimum_size = Vector2(0, 30)
+	_prev_button.text = "‹  VORIGER"
+	_prev_button.tooltip_text = "Voriger Planet – kommt von links (←)"
+	_prev_button.custom_minimum_size = Vector2(0, 32)
 	_prev_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	GalaxyUiKit.style_button(_prev_button, "ghost", 14, GalaxyUiKit.CYAN, true, 700)
+	_prev_button.focus_mode = Control.FOCUS_ALL
+	GalaxyUiKit.style_button(_prev_button, "ghost", 9, GalaxyUiKit.CYAN, true, 700)
 	_prev_button.pressed.connect(_on_prev_pressed)
 	nav.add_child(_prev_button)
 	_next_button = Button.new()
 	_next_button.name = "NextPlanetButton"
-	_next_button.text = "›"
-	_next_button.tooltip_text = "Nächster Planet (→)"
-	_next_button.custom_minimum_size = Vector2(0, 30)
+	_next_button.text = "NÄCHSTER  ›"
+	_next_button.tooltip_text = "Nächster Planet – kommt von rechts (→)"
+	_next_button.custom_minimum_size = Vector2(0, 32)
 	_next_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	GalaxyUiKit.style_button(_next_button, "ghost", 14, GalaxyUiKit.CYAN, true, 700)
+	_next_button.focus_mode = Control.FOCUS_ALL
+	GalaxyUiKit.style_button(_next_button, "ghost", 9, GalaxyUiKit.CYAN, true, 700)
 	_next_button.pressed.connect(_on_next_pressed)
 	nav.add_child(_next_button)
-
-	_system_view_button = Button.new()
-	_system_view_button.name = "SystemViewButton"
-	_system_view_button.text = "SYSTEMANSICHT"
-	_system_view_button.tooltip_text = "Zurück zur Systemansicht (Esc)"
-	_system_view_button.custom_minimum_size = Vector2(0, 32)
-	_system_view_button.focus_mode = Control.FOCUS_NONE
-	_system_view_button.visible = false
-	GalaxyUiKit.style_button(_system_view_button, "ghost", 10, GalaxyUiKit.CYAN, true, 700)
-	_system_view_button.pressed.connect(_return_to_overview)
-	col.add_child(_system_view_button)
-
-	var foot := GalaxyUiKit.label("← → WECHSELN  ·  1–3 DIREKT", 7, Color(0.56, 0.68, 0.80, 0.78), 600, true, true, 0.8)
-	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(foot)
 
 
 func _make_planet_entry(def: Dictionary, index: int) -> Dictionary:
@@ -2646,7 +2766,7 @@ func _make_planet_entry(def: Dictionary, index: int) -> Dictionary:
 	var btn := Button.new()
 	btn.name = "PlanetEntry_%s" % id
 	btn.text = ""
-	btn.custom_minimum_size = Vector2(0, 62)
+	btn.custom_minimum_size = Vector2(0, 66)
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.pressed.connect(_on_planet_entry_pressed.bind(id))
@@ -2668,8 +2788,8 @@ func _make_planet_entry(def: Dictionary, index: int) -> Dictionary:
 	row.add_child(bar)
 
 	var swatch := TextureRect.new()
-	swatch.texture = GalaxyUiKit.planet_swatch(str(def.get("style", "ice")), 56)
-	swatch.custom_minimum_size = Vector2(46, 46)
+	swatch.texture = GalaxyUiKit.planet_swatch(str(def.get("style", "ice")), 64)
+	swatch.custom_minimum_size = Vector2(48, 48)
 	swatch.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	swatch.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2680,7 +2800,7 @@ func _make_planet_entry(def: Dictionary, index: int) -> Dictionary:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 1)
+	col.add_theme_constant_override("separation", 2)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(col)
 
@@ -2689,9 +2809,11 @@ func _make_planet_entry(def: Dictionary, index: int) -> Dictionary:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(top)
 	var index_label := GalaxyUiKit.label("%02d" % (index + 1), 9, accent, 700, true, false, 0.6)
+	index_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(index_label)
-	var name_label := GalaxyUiKit.label(str(def.get("short_name", id)), 12, GalaxyUiKit.SOFT, 700, true, true, 0.6)
+	var name_label := GalaxyUiKit.label(str(def.get("short_name", id)), 13, GalaxyUiKit.SOFT, 700, true, true, 0.5)
 	name_label.clip_text = true
+	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(name_label)
 	var sub_label := GalaxyUiKit.label("", 8, GalaxyUiKit.MUTED, 600, true, true, 0.45)
 	sub_label.clip_text = true
@@ -2743,13 +2865,14 @@ func _make_info_row(parent: Control, caption: String, initial: String) -> Label:
 	row.add_theme_constant_override("separation", 8)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(row)
-	var cap := GalaxyUiKit.label(caption, 8, GalaxyUiKit.MUTED, 700, true, true, 0.9)
-	cap.custom_minimum_size = Vector2(78, 14)
+	var cap := GalaxyUiKit.label(caption, 8, Color(0.54, 0.66, 0.78, 0.95), 700, true, true, 0.9)
+	cap.custom_minimum_size = Vector2(78, 15)
 	cap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(cap)
-	var value := GalaxyUiKit.label(initial, 9, GalaxyUiKit.SOFT, 500)
+	var value := GalaxyUiKit.label(initial, 10, GalaxyUiKit.SOFT, 500)
 	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	GalaxyUiKit.wrap_label(value, 156.0)
+	value.add_theme_constant_override("line_spacing", 2)
+	GalaxyUiKit.wrap_label(value, 152.0)
 	row.add_child(value)
 	return value
 
@@ -2763,6 +2886,8 @@ func _make_inset(content: Control, accent: Color, active: bool = false) -> Panel
 
 
 func _build_overview_panel() -> void:
+	# Systemdaten: klare Hierarchie - Kennung, Name, Status, Beschreibung,
+	# Fortschritt (nur spielbar), Fakten und eine Hauptaktion.
 	_overview_panel = PanelContainer.new()
 	_overview_panel.name = "PlanetPanel"
 	_overview_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2771,28 +2896,30 @@ func _build_overview_panel() -> void:
 	_planet_panel = _overview_panel
 
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 7)
+	col.add_theme_constant_override("separation", 8)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overview_panel.add_child(col)
 
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	head.add_child(GalaxyUiKit.label("SYSTEMDATEN", 9, GalaxyUiKit.CYAN, 700, true, true, 1.4))
+	head.add_child(GalaxyUiKit.label("SYSTEMDATEN", 10, GalaxyUiKit.CYAN, 700, true, true, 1.4))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(sp)
 	_overview_index_label = GalaxyUiKit.label("01 / 03", 9, GalaxyUiKit.MUTED, 600, true, true, 0.8)
+	_overview_index_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_overview_index_label)
+	col.add_child(_h_separator())
 
-	_overview_name_label = GalaxyUiKit.label("HOTH", 19, GalaxyUiKit.WHITE, 700, true, true, 0.5)
+	_overview_name_label = GalaxyUiKit.label("HOTH", 21, GalaxyUiKit.WHITE, 700, true, true, 0.5)
 	_overview_name_label.name = "PlanetNameLabel"
 	GalaxyUiKit.wrap_label(_overview_name_label, 240.0)
 	_overview_name_label.add_theme_constant_override("line_spacing", 0)
 	col.add_child(_overview_name_label)
 
-	_overview_subtitle_label = GalaxyUiKit.label("", 8, Color(0.64, 0.86, 1.0, 0.9), 600, true, true, 0.9)
+	_overview_subtitle_label = GalaxyUiKit.label("", 9, Color(0.64, 0.86, 1.0, 0.9), 600, true, true, 0.9)
 	col.add_child(_overview_subtitle_label)
 
 	var status_row := HBoxContainer.new()
@@ -2812,24 +2939,24 @@ func _build_overview_panel() -> void:
 	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status_row.add_child(sp2)
-	_hoth_row_sub = GalaxyUiKit.label("", 8, GalaxyUiKit.MUTED, 600, false)
+	_hoth_row_sub = GalaxyUiKit.label("", 9, GalaxyUiKit.MUTED, 600, false)
 	_hoth_row_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	status_row.add_child(_hoth_row_sub)
 
 	col.add_child(_h_separator())
 	_overview_desc_label = GalaxyUiKit.label("", 10, GalaxyUiKit.SOFT, 500)
 	GalaxyUiKit.wrap_label(_overview_desc_label, 240.0)
-	_overview_desc_label.add_theme_constant_override("line_spacing", 3)
+	_overview_desc_label.add_theme_constant_override("line_spacing", 4)
 	col.add_child(_overview_desc_label)
 
 	# Kampagnenfortschritt (nur spielbarer Planet)
 	_overview_progress_block = VBoxContainer.new()
-	_overview_progress_block.add_theme_constant_override("separation", 5)
+	_overview_progress_block.add_theme_constant_override("separation", 6)
 	_overview_progress_block.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(_overview_progress_block)
 	_overview_progress_block.add_child(_h_separator())
 	_overview_progress_block.add_child(GalaxyUiKit.label("KAMPAGNENFORTSCHRITT", 8, GalaxyUiKit.CYAN, 700, true, true, 1.3))
-	_planet_progress_value = GalaxyUiKit.label("0 / 6 ABGESCHLOSSEN", 10, GalaxyUiKit.WHITE, 700, true, false, 0.5)
+	_planet_progress_value = GalaxyUiKit.label("0 / 6 ABGESCHLOSSEN", 11, GalaxyUiKit.WHITE, 700, true, false, 0.5)
 	_overview_progress_block.add_child(_planet_progress_value)
 	_planet_progress_bar = _make_progress_bar(GalaxyUiKit.CYAN)
 	_overview_progress_block.add_child(_planet_progress_bar)
@@ -2841,12 +2968,13 @@ func _build_overview_panel() -> void:
 	col.add_child(_overview_placeholder_block)
 	_overview_placeholder_block.add_child(_h_separator(GalaxyUiKit.WARM, 0.22))
 	var ph_col := VBoxContainer.new()
-	ph_col.add_theme_constant_override("separation", 3)
+	ph_col.add_theme_constant_override("separation", 4)
 	ph_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overview_placeholder_block.add_child(_make_inset(ph_col, GalaxyUiKit.WARM, true))
 	ph_col.add_child(GalaxyUiKit.label("PLANET NOCH NICHT VERFÜGBAR", 9, GalaxyUiKit.WARM, 700, true, true, 0.6))
-	var ph_note := GalaxyUiKit.label("Reine Projektionsvorschau ohne Missionen und ohne Startfunktion.", 9, GalaxyUiKit.SOFT, 500)
+	var ph_note := GalaxyUiKit.label("Reine Projektionsvorschau – ohne Missionen und ohne Startfunktion.", 9, GalaxyUiKit.SOFT, 500)
 	GalaxyUiKit.wrap_label(ph_note, 222.0)
+	ph_note.add_theme_constant_override("line_spacing", 2)
 	ph_col.add_child(ph_note)
 
 	col.add_child(_h_separator())
@@ -2861,7 +2989,7 @@ func _build_overview_panel() -> void:
 	_overview_action_button = Button.new()
 	_overview_action_button.name = "OverviewActionButton"
 	_overview_action_button.text = "HOTH ÖFFNEN"
-	_overview_action_button.custom_minimum_size = Vector2(0, 36)
+	_overview_action_button.custom_minimum_size = Vector2(0, 38)
 	_overview_action_button.focus_mode = Control.FOCUS_ALL
 	_overview_action_button.tooltip_text = "Planet fokussieren und vergrößern"
 	GalaxyUiKit.style_button(_overview_action_button, "primary", 11, GalaxyUiKit.CYAN, true, 700)
@@ -2870,6 +2998,8 @@ func _build_overview_panel() -> void:
 
 
 func _build_zoom_panel() -> void:
+	# Missionskontrolle: fokussierter Hoth mit Fortschritt, kurzer Bedienhilfe und
+	# genau einer Rueck-Aktion (der Systemansicht-Knopf lebt hier, nicht doppelt).
 	_zoom_panel = PanelContainer.new()
 	_zoom_panel.name = "ZoomPanel"
 	_zoom_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2877,49 +3007,55 @@ func _build_zoom_panel() -> void:
 	_zoom_panel.add_theme_stylebox_override("panel", GalaxyUiKit.panel_box(GalaxyUiKit.CYAN, 16.0, true))
 	_ui.add_child(_zoom_panel)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 7)
+	col.add_theme_constant_override("separation", 8)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_zoom_panel.add_child(col)
 
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	head.add_child(GalaxyUiKit.label("MISSIONSKONTROLLE", 9, GalaxyUiKit.CYAN, 700, true, true, 1.4))
+	head.add_child(GalaxyUiKit.label("MISSIONSKONTROLLE", 10, GalaxyUiKit.CYAN, 700, true, true, 1.4))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(sp)
-	head.add_child(GalaxyUiKit.label("HOTH // FOKUS", 8, GalaxyUiKit.MUTED, 600, true, true, 0.8))
+	var head_right := GalaxyUiKit.label("HOTH // FOKUS", 8, GalaxyUiKit.MUTED, 600, true, true, 0.8)
+	head_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(head_right)
 	col.add_child(_h_separator())
 
-	var title := GalaxyUiKit.label("EINSATZZENTRALE", 17, GalaxyUiKit.WHITE, 700, true, true, 0.6)
+	var title := GalaxyUiKit.label("EINSATZZENTRALE", 18, GalaxyUiKit.WHITE, 700, true, true, 0.6)
 	col.add_child(title)
-	col.add_child(GalaxyUiKit.label("HOTH · EISWELT · ÄUSSERER RAND", 8, Color(0.64, 0.86, 1.0, 0.9), 600, true, true, 0.9))
+	col.add_child(GalaxyUiKit.label("HOTH · EISWELT · ÄUSSERER RAND", 9, Color(0.64, 0.86, 1.0, 0.9), 600, true, true, 0.8))
 
-	var desc := GalaxyUiKit.label("Sechs Einsatzorte sind fest auf der Oberfläche verankert. Wähle einen leuchtenden Marker, um Missionsdaten und Startfreigabe zu öffnen.", 10, GalaxyUiKit.SOFT, 500)
+	var desc := GalaxyUiKit.label("Sechs Einsatzorte sind fest auf der Oberfläche verankert. Wähle einen leuchtenden Marker für Missionsdaten und Startfreigabe.", 10, GalaxyUiKit.SOFT, 500)
 	GalaxyUiKit.wrap_label(desc, 240.0)
-	desc.add_theme_constant_override("line_spacing", 3)
+	desc.add_theme_constant_override("line_spacing", 4)
 	col.add_child(desc)
 
 	col.add_child(_h_separator())
 	col.add_child(GalaxyUiKit.label("KAMPAGNENFORTSCHRITT", 8, GalaxyUiKit.CYAN, 700, true, true, 1.3))
-	_zoom_progress_label = GalaxyUiKit.label("0 / 6 Missionen abgeschlossen", 10, GalaxyUiKit.WHITE, 600)
+	_zoom_progress_label = GalaxyUiKit.label("0 / 6 Missionen abgeschlossen", 11, GalaxyUiKit.WHITE, 600)
 	col.add_child(_zoom_progress_label)
 	_zoom_meter = _make_progress_bar(GalaxyUiKit.CYAN)
 	col.add_child(_zoom_meter)
 
 	var hint_col := VBoxContainer.new()
-	hint_col.add_theme_constant_override("separation", 3)
+	hint_col.add_theme_constant_override("separation", 4)
 	hint_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(_make_inset(hint_col, GalaxyUiKit.CYAN, false))
-	hint_col.add_child(GalaxyUiKit.label("MARKER AUF DER OBERFLÄCHE", 8, GalaxyUiKit.CYAN, 700, true, true, 1.0))
-	var hint_text := GalaxyUiKit.label("Ziehen dreht den Planeten um seine Achsen, das Mausrad zoomt weich. Marker auf der Rückseite werden ausgeblendet.", 9, GalaxyUiKit.SOFT, 500)
-	GalaxyUiKit.wrap_label(hint_text, 220.0)
-	hint_text.add_theme_constant_override("line_spacing", 2)
-	hint_col.add_child(hint_text)
+	hint_col.add_child(GalaxyUiKit.label("MARKER SITZEN FEST AUF DER OBERFLÄCHE", 8, GalaxyUiKit.CYAN, 700, true, true, 0.9))
+	var hint_a := GalaxyUiKit.label("Ziehen dreht den Planeten – Marker und Weg bleiben fest auf der Oberfläche.", 9, GalaxyUiKit.SOFT, 500)
+	GalaxyUiKit.wrap_label(hint_a, 220.0)
+	hint_a.add_theme_constant_override("line_spacing", 2)
+	hint_col.add_child(hint_a)
+	var hint_b := GalaxyUiKit.label("Mausrad zoomt auf 1.00–1.28×. Pfeiltasten drehen die Auswahl weiter.", 9, GalaxyUiKit.SOFT, 500)
+	GalaxyUiKit.wrap_label(hint_b, 220.0)
+	hint_b.add_theme_constant_override("line_spacing", 2)
+	hint_col.add_child(hint_b)
 
 	col.add_child(_h_separator())
-	_make_info_row(col, "PROJEKTION", "Holo-Raster · Live")
+	_make_info_row(col, "PROJEKTION", "Holo-Projektion · Live")
 	_make_info_row(col, "KAMERA", "Fokus 1.00–1.28×")
 	_make_info_row(col, "EINSÄTZE", "6 Missionen · 1 Planet")
 
@@ -2927,15 +3063,16 @@ func _build_zoom_panel() -> void:
 	gap.custom_minimum_size = Vector2(0, 2)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
-	_zoom_back_button = Button.new()
-	_zoom_back_button.name = "ZoomBackButton"
-	_zoom_back_button.text = "SYSTEMANSICHT"
-	_zoom_back_button.tooltip_text = "Zurück zur Systemansicht (Esc)"
-	_zoom_back_button.custom_minimum_size = Vector2(0, 34)
-	_zoom_back_button.focus_mode = Control.FOCUS_ALL
-	GalaxyUiKit.style_button(_zoom_back_button, "ghost", 10, GalaxyUiKit.CYAN, true, 700)
-	_zoom_back_button.pressed.connect(_return_to_overview)
-	col.add_child(_zoom_back_button)
+	_system_view_button = Button.new()
+	_system_view_button.name = "SystemViewButton"
+	_system_view_button.text = "‹  SYSTEMANSICHT"
+	_system_view_button.tooltip_text = "Zurück zur Systemansicht (Esc)"
+	_system_view_button.custom_minimum_size = Vector2(0, 36)
+	_system_view_button.focus_mode = Control.FOCUS_ALL
+	_system_view_button.visible = false
+	GalaxyUiKit.style_button(_system_view_button, "ghost", 10, GalaxyUiKit.CYAN, true, 700)
+	_system_view_button.pressed.connect(_return_to_overview)
+	col.add_child(_system_view_button)
 
 
 func _build_placeholder_panel() -> void:
@@ -2946,30 +3083,33 @@ func _build_placeholder_panel() -> void:
 	_placeholder_panel.add_theme_stylebox_override("panel", GalaxyUiKit.panel_box(GalaxyUiKit.WARM, 16.0, true))
 	_ui.add_child(_placeholder_panel)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 7)
+	col.add_theme_constant_override("separation", 8)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_placeholder_panel.add_child(col)
 
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(head)
-	head.add_child(GalaxyUiKit.label("PLATZHALTERPROJEKTION", 9, GalaxyUiKit.WARM, 700, true, true, 1.3))
+	head.add_child(GalaxyUiKit.label("PLATZHALTER", 10, GalaxyUiKit.WARM, 700, true, true, 1.4))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(sp)
-	head.add_child(GalaxyUiKit.label("NICHT KARTIERT", 8, GalaxyUiKit.MUTED, 600, true, true, 0.8))
+	var head_right := GalaxyUiKit.label("NICHT KARTIERT", 8, GalaxyUiKit.MUTED, 600, true, true, 0.8)
+	head_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(head_right)
+	col.add_child(_h_separator(GalaxyUiKit.WARM, 0.20))
 
-	_placeholder_system_label = GalaxyUiKit.label("UNBEKANNTES SYSTEM 02", 11, GalaxyUiKit.SOFT, 700, true, true, 0.9)
+	_placeholder_system_label = GalaxyUiKit.label("UNBEKANNTES SYSTEM 02", 19, GalaxyUiKit.WHITE, 700, true, true, 0.5)
 	_placeholder_system_label.name = "PlaceholderSystemLabel"
 	GalaxyUiKit.wrap_label(_placeholder_system_label, 240.0)
+	_placeholder_system_label.add_theme_constant_override("line_spacing", 0)
 	col.add_child(_placeholder_system_label)
 
 	_placeholder_radar = PlaceholderRadar.new()
 	_placeholder_radar.name = "PlaceholderRadar"
 	_placeholder_radar.custom_minimum_size = Vector2(0, 82)
 	col.add_child(_placeholder_radar)
-	col.add_child(_h_separator(GalaxyUiKit.WARM, 0.20))
 
 	_placeholder_headline_label = GalaxyUiKit.label("PLANET NOCH NICHT VERFÜGBAR", 15, GalaxyUiKit.WARM, 700, true, true, 0.5)
 	_placeholder_headline_label.name = "PlaceholderHeadline"
@@ -2980,28 +3120,24 @@ func _build_placeholder_panel() -> void:
 	_placeholder_text_label = GalaxyUiKit.label("", 10, GalaxyUiKit.SOFT, 500)
 	_placeholder_text_label.name = "PlaceholderText"
 	GalaxyUiKit.wrap_label(_placeholder_text_label, 240.0)
-	_placeholder_text_label.add_theme_constant_override("line_spacing", 3)
+	_placeholder_text_label.add_theme_constant_override("line_spacing", 4)
 	col.add_child(_placeholder_text_label)
 
 	col.add_child(_h_separator(GalaxyUiKit.WARM, 0.20))
-	_placeholder_fact_values.append(_make_info_row(col, "STATUS", "Platzhalterprojektion · visuell"))
+	_placeholder_fact_values.append(_make_info_row(col, "STATUS", "Visuelle Vorschau"))
 	_placeholder_fact_values.append(_make_info_row(col, "MISSIONEN", "Keine"))
 	_placeholder_fact_values.append(_make_info_row(col, "FREISCHALTUNG", "Nicht verfügbar"))
-	_placeholder_fact_values.append(_make_info_row(col, "PROJEKTION", "Stabil · frei drehbar"))
-
-	var ph_note := GalaxyUiKit.label("Kein Startbutton · Keine Leveldaten · Keine Gegner", 8, Color(0.66, 0.74, 0.82, 0.85), 600, true, true, 0.5)
-	GalaxyUiKit.wrap_label(ph_note, 240.0)
-	col.add_child(ph_note)
+	_placeholder_fact_values.append(_make_info_row(col, "PROJEKTION", "Frei drehbar"))
 
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 1)
+	gap.custom_minimum_size = Vector2(0, 2)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
 	_placeholder_back_button = Button.new()
 	_placeholder_back_button.name = "PlaceholderBackButton"
-	_placeholder_back_button.text = "ZURÜCK ZU HOTH"
+	_placeholder_back_button.text = "‹  ZURÜCK ZU HOTH"
 	_placeholder_back_button.tooltip_text = "Hoth fokussieren"
-	_placeholder_back_button.custom_minimum_size = Vector2(0, 34)
+	_placeholder_back_button.custom_minimum_size = Vector2(0, 36)
 	_placeholder_back_button.focus_mode = Control.FOCUS_ALL
 	GalaxyUiKit.style_button(_placeholder_back_button, "ghost", 10, GalaxyUiKit.CYAN, true, 700)
 	_placeholder_back_button.pressed.connect(_on_planet_entry_pressed.bind(GalaxyPlanetData.PLANET_ID))
@@ -3040,22 +3176,33 @@ func _build_backside_notice() -> void:
 
 
 func _build_hint_bar() -> void:
+	# Steuerungshinweise als ruhige Karte unten links unter dem Planetenwaehler:
+	# so bleibt die Buehne samt Projektor frei von Overlays.
 	_hint_bar = PanelContainer.new()
 	_hint_bar.name = "HintBar"
 	_hint_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var box := GalaxyUiKit.inset_box(GalaxyUiKit.CYAN, false)
-	box.bg_color = Color(0.02, 0.055, 0.095, 0.74)
-	box.border_color = Color(0.52, 0.82, 1.0, 0.16)
-	box.content_margin_top = 5.0
-	box.content_margin_bottom = 5.0
-	box.content_margin_left = 16.0
-	box.content_margin_right = 16.0
+	var box := GalaxyUiKit.panel_box(GalaxyUiKit.CYAN, 12.0, false)
+	box.bg_color = Color(0.016, 0.045, 0.08, 0.78)
+	box.border_color = Color(0.52, 0.82, 1.0, 0.20)
+	box.content_margin_left = 12.0
+	box.content_margin_right = 12.0
+	box.content_margin_top = 9.0
+	box.content_margin_bottom = 10.0
+	box.shadow_size = 8
+	box.shadow_offset = Vector2(0, 3)
 	_hint_bar.add_theme_stylebox_override("panel", box)
 	_ui.add_child(_hint_bar)
-	_hint_label = GalaxyUiKit.label("", 9, Color(0.72, 0.87, 0.97, 0.92), 600, true, false, 0.7)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 5)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_bar.add_child(col)
+	col.add_child(GalaxyUiKit.label("STEUERUNG", 8, GalaxyUiKit.CYAN, 700, true, true, 1.3))
+	col.add_child(_h_separator(GalaxyUiKit.CYAN, 0.12))
+	_hint_label = GalaxyUiKit.label("", 9, Color(0.80, 0.90, 0.98, 0.92), 600, true, false, 0.55)
 	_hint_label.name = "HintLabel"
-	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_bar.add_child(_hint_label)
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_hint_label.add_theme_constant_override("line_spacing", 3)
+	col.add_child(_hint_label)
 
 
 # ===========================================================================
@@ -3121,12 +3268,10 @@ func _relayout() -> void:
 	_backside_notice.reset_size()
 	_backside_notice.size.x = 274.0 * s
 
-	_hint_bar.reset_size()
-	var hint_w := clampf(_hint_bar.get_combined_minimum_size().x, 420.0 * s, 640.0 * s)
-	_hint_bar.size = Vector2(hint_w, _hint_bar.get_combined_minimum_size().y)
-	_hint_bar.position = Vector2(
-		o.x + DESIGN_SIZE.x * 0.46 * s - _hint_bar.size.x * 0.5,
-		o.y + (DESIGN_SIZE.y - 12.0) * s - _hint_bar.size.y)
+	_place_hint_bar()
+	if _carousel_hints != null:
+		_carousel_hints.position = Vector2.ZERO
+		_carousel_hints.size = root_size
 
 	if _card != null:
 		_card.scale = Vector2.ONE
@@ -3217,4 +3362,48 @@ class PlaceholderRadar extends Control:
 		for k in 7:
 			var tx := x + float(k) * (bar_w / 6.0)
 			draw_line(Vector2(tx, 60.0), Vector2(tx, 65.0), Color(accent.r, accent.g, accent.b, 0.30), 1.0)
+
+
+## Richtungslabels unter den Nebenplaneten (Karussell-Hinweis, nicht interaktiv).
+class CarouselHintLayer extends Control:
+	var entries: Array[Dictionary] = []
+	var alpha := 0.0
+	var min_center_x := 0.0
+	var max_center_x := 0.0
+	var pixel_scale := 1.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		if alpha <= 0.01:
+			return
+		var font := UIStyle.spaced(UIStyle.display_font(700), 0.8)
+		var fs := maxi(8, int(round(9.0 * pixel_scale)))
+		var h := 24.0 * pixel_scale
+		for raw in entries:
+			var e: Dictionary = raw
+			var text := str(e.get("text", ""))
+			if text.is_empty():
+				continue
+			var accent: Color = e.get("accent", Color(0.43, 0.88, 1.0))
+			var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var w := tw + 28.0 * pixel_scale
+			var anchor: Vector2 = e.get("anchor", Vector2.ZERO)
+			var cx := anchor.x
+			if max_center_x - min_center_x > w:
+				cx = clampf(cx, min_center_x + w * 0.5, max_center_x - w * 0.5)
+			var rect := Rect2(round(cx - w * 0.5), round(anchor.y - h * 0.5), round(w), round(h))
+			var box := StyleBoxFlat.new()
+			box.bg_color = Color(0.016, 0.045, 0.08, 0.82 * alpha)
+			box.border_color = Color(accent.r, accent.g, accent.b, 0.44 * alpha)
+			box.set_border_width_all(1)
+			box.corner_radius_top_left = 2
+			box.corner_radius_top_right = int(9.0 * pixel_scale)
+			box.corner_radius_bottom_right = 2
+			box.corner_radius_bottom_left = int(9.0 * pixel_scale)
+			box.anti_aliasing = true
+			draw_style_box(box, rect)
+			var baseline := rect.position.y + rect.size.y * 0.5 + float(fs) * 0.36
+			draw_string(font, Vector2(rect.position.x + 14.0 * pixel_scale, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.86, 0.94, 1.0, 0.96 * alpha))
 

@@ -185,6 +185,83 @@ func specialization_name() -> String:
 	return SkillTrees.branch_display_name(tower_type, specialization())
 
 
+# --- Spielstand (Checkpoint) ------------------------------------------------------------
+
+## Reine Gameplay-Daten dieser Einheit für den SaveManager. Keine Node-Pfade, keine
+## Mesh- oder Animationszustände; die stabile Instanz-ID ist uid.
+func to_save_dict() -> Dictionary:
+	return {
+		"uid": uid,
+		"type": tower_type,
+		"level": level,
+		"xp": xp,
+		"xp_carry": _xp_carry,
+		"unlocked": unlocked.duplicate(),
+	}
+
+
+## Prüft eine gespeicherte Knotenliste: unbekannte IDs, doppelte Einträge, fehlende
+## Voraussetzungen, Gabelungskonflikte und zu teure Knoten werden verworfen. Ergebnis
+## ist eine in sich gültige, nach Voraussetzungen aufbaubare Liste.
+static func sanitize_unlocked(type_id: String, raw: Variant, for_level: int) -> Array[String]:
+	var out: Array[String] = []
+	if not (raw is Array) or not SkillTrees.has_tree(type_id):
+		return out
+	var candidates: Array[String] = []
+	for raw_id in (raw as Array):
+		if not (raw_id is String):
+			continue
+		var id := str(raw_id)
+		if candidates.has(id) or SkillTrees.node(type_id, id).is_empty():
+			continue
+		candidates.append(id)
+	var budget := maxi(0, clampi(for_level, 1, SkillTrees.MAX_CHARACTER_LEVEL) - 1)
+	var spent := 0
+	var progressed := true
+	while progressed:
+		progressed = false
+		for id in candidates:
+			if out.has(id):
+				continue
+			var info := SkillTrees.node(type_id, id)
+			if info.is_empty():
+				continue
+			var req := str(info.get("requires", ""))
+			if not req.is_empty() and not out.has(req):
+				continue
+			if SkillTrees.exclusive_sibling_owned(type_id, id, out):
+				continue
+			var cost := maxi(0, int(info.get("cost", 1)))
+			if spent + cost > budget:
+				continue
+			out.append(id)
+			spent += cost
+			progressed = true
+	return out
+
+
+## Stellt XP, Stufe, Skillpunkte-Basis und Fähigkeiten aus einem Checkpoint wieder her.
+## Die Stufe wird immer aus den XP neu berechnet; Modifikatoren werden nicht gespeichert,
+## sondern anschließend über mods() frisch aus den Basisdaten + Knoten ermittelt.
+func restore_from_save(data: Dictionary) -> void:
+	if str(data.get("type", "")) != tower_type or tower_type.is_empty():
+		return
+	var saved_uid := int(data.get("uid", 0))
+	if saved_uid > 0:
+		uid = saved_uid
+		_next_uid = maxi(_next_uid, saved_uid + 1)
+	xp = clampi(int(data.get("xp", 0)), 0, SkillTrees.max_xp())
+	level = SkillTrees.level_for_xp(xp)
+	if level >= SkillTrees.MAX_CHARACTER_LEVEL:
+		xp = SkillTrees.max_xp()
+		_xp_carry = 0.0
+	else:
+		_xp_carry = clampf(float(data.get("xp_carry", 0.0)), 0.0, 0.999)
+	unlocked = sanitize_unlocked(tower_type, data.get("unlocked", []), level)
+	_mods_dirty = true
+	_revision += 1
+
+
 ## Kurzzeile für das Einheitenpanel, z. B. "Level 4 · 320 / 450 XP · 3 Skillpunkte".
 func summary_line() -> String:
 	var line := "Level %d/%d · %d / %d XP · %d Skillpunkt%s" % [

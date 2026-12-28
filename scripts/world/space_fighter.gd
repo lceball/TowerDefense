@@ -37,14 +37,20 @@ func setup(fighter_kind: String) -> void:
 
 
 func _hull_material() -> ShaderMaterial:
+	# Low-Poly-Malstil wie bei den Figuren: klare Farbflächen, Facettentöne, harte
+	# Kanten und einzelne Lackabplatzer statt feiner Körnung.
+	# Matte Anstrichwerte (kaum Metall, hohe Rauheit): verhindert weiße Glanzlichter,
+	# wenn die Flügel im Sonnenlicht zur Kamera zeigen.
 	if kind == "xwing":
-		return SurfaceLibrary.create("fighter", {
-			"panel_seed": 0.6, "panel_strength": 0.40, "wear": 0.22, "grime": 0.20,
-			"tint_variation": 0.07, "micro_amount": 0.55, "bump_height": 0.014,
+		return SurfaceLibrary.create("fighter_lp", {
+			"grime": 0.12, "roughness_base": 0.68,
+			"facet_tint": 0.20, "facet_edge": 0.30, "facet_chip": 0.10,
+			"facet_chip_color": Color(0.44, 0.48, 0.56),
 		}, true)
-	return SurfaceLibrary.create("fighter", {
-		"panel_seed": 0.0, "panel_strength": 0.34, "wear": 0.16, "grime": 0.14,
-		"tint_variation": 0.05, "micro_amount": 0.45, "frost": 0.0, "bump_height": 0.016,
+	return SurfaceLibrary.create("fighter_lp", {
+		"grime": 0.10, "frost": 0.0, "roughness_base": 0.74,
+		"facet_tint": 0.22, "facet_edge": 0.32, "facet_chip": 0.12,
+		"facet_chip_color": Color(0.40, 0.44, 0.52),
 	}, true)
 
 
@@ -83,14 +89,9 @@ func _add_body_mesh(mesh: ArrayMesh) -> MeshInstance3D:
 
 
 func _add_engine_glow(pos: Vector3, scale: Vector3) -> void:
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 10
-	sphere.rings = 6
 	var mi := MeshInstance3D.new()
 	mi.name = "EngineGlow%d" % _engine_nodes.size()
-	mi.mesh = sphere
+	mi.mesh = HothGeometry.build_icosphere_mesh(1.0, 1)
 	mi.material_override = _engine_mat
 	mi.position = pos
 	mi.scale = scale
@@ -101,14 +102,9 @@ func _add_engine_glow(pos: Vector3, scale: Vector3) -> void:
 
 
 func _add_trail(pos: Vector3, scale: Vector3) -> void:
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 8
-	sphere.rings = 4
 	var mi := MeshInstance3D.new()
 	mi.name = "Trail%d" % _trail_nodes.size()
-	mi.mesh = sphere
+	mi.mesh = HothGeometry.build_icosphere_mesh(1.0, 0)
 	mi.material_override = _trail_mat
 	mi.position = pos
 	mi.scale = scale
@@ -133,18 +129,19 @@ func _build_tie() -> void:
 	var hull := _hull_material()
 	var st := HothGeometry.begin()
 	# Dunkle, kräftige Werte: im hellen Weltraumlicht wirken sie sonst verwaschen.
-	var shell := Color(0.26, 0.29, 0.35)
-	var shell_light := Color(0.34, 0.37, 0.44)
-	var frame := Color(0.15, 0.18, 0.24)
-	var frame_dark := Color(0.06, 0.075, 0.11)
+	var shell := Color(0.22, 0.25, 0.30)
+	var shell_light := Color(0.30, 0.33, 0.39)
+	var frame := Color(0.11, 0.13, 0.18)
+	var frame_dark := Color(0.045, 0.055, 0.085)
 	var panel := Color(0.012, 0.022, 0.050)
 	var panel_edge := Color(0.028, 0.048, 0.105)
 	var glass := Color(0.008, 0.015, 0.032)
 	var axis_z := Basis(Vector3(1.0, 0.0, 0.0), PI * 0.5)
 	var axis_x := Basis(Vector3(0.0, 0.0, 1.0), PI * 0.5)
 
-	# Facettierte Kugelkabine.
-	HothGeometry.add_sphere(st, Vector3.ZERO, 0.95, shell, 12, 7)
+	# Facettierte Kugelkabine (Geodät-Ikosaeder mit gleichmäßigen Dreiecksfacetten
+	# statt Breitengrad-Ringen – klare Low-Poly-Silhouette).
+	HothGeometry.add_icosphere(st, Vector3.ZERO, 0.95, shell, 2)
 	# Frontfenster: dunkles Achteck mit Rahmenring, Zwischenring, Speichen und Nabe.
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.0, -0.60), 0.74, 0.74, 0.16, 8, frame, axis_z)
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.0, -0.68), 0.62, 0.66, 0.08, 8, shell_light, axis_z)
@@ -165,7 +162,8 @@ func _build_tie() -> void:
 	# Halterungen, Streben und Flügelnaben.
 	for sx in [-1.0, 1.0]:
 		var s: float = float(sx)
-		HothGeometry.add_box(st, Vector3(s * 1.04, 0.0, 0.0), Vector3(1.05, 0.34, 0.54), frame)
+		# Facettierter Holm zwischen Kabine und Flügelnabe (Sechskant).
+		HothGeometry.add_cyl(st, Vector3(s * 1.04, 0.0, 0.0), 0.19, 0.19, 1.05, 6, frame, axis_x)
 		for b in [-1.0, 1.0]:
 			HothGeometry.add_box_basis(st, Vector3(s * 0.92, 0.0, 0.0), Vector3(0.46, 0.12, 0.86), frame_dark, Basis(Vector3(1.0, 0.0, 0.0), float(b) * 0.62))
 		HothGeometry.add_cyl(st, Vector3(s * 1.76, 0.0, 0.0), 0.44, 0.56, 0.56, 8, frame_dark, axis_x)
@@ -248,10 +246,10 @@ func _build_xwing() -> void:
 	HothGeometry.add_box(st, Vector3(0.0, 0.535, -0.22), Vector3(0.44, 0.05, 0.07), white)
 	HothGeometry.add_box(st, Vector3(0.0, 0.445, 0.36), Vector3(0.40, 0.05, 0.07), white)
 
-	# --- Astromech: facettierte Kuppel im Sockel --------------------------------------
+	# --- Astromech: facettierte Kuppel im Sockel (Geodät-Kuppel statt Kugelraster) ----
 	HothGeometry.add_cyl(st, Vector3(0.0, 0.375, 0.72), 0.24, 0.26, 0.10, 8, white)
-	HothGeometry.add_sphere(st, Vector3(0.0, 0.47, 0.72), 0.21, Color(0.30, 0.52, 0.84), 10, 5, Basis.IDENTITY, Vector3(1.0, 0.85, 1.0))
-	HothGeometry.add_box(st, Vector3(0.0, 0.40, 0.72), Vector3(0.44, 0.08, 0.44), side_gray)
+	HothGeometry.add_icosphere(st, Vector3(0.0, 0.48, 0.72), 0.215, Color(0.30, 0.52, 0.84), 1, Basis.from_scale(Vector3(1.0, 0.86, 1.0)))
+	HothGeometry.add_cyl(st, Vector3(0.0, 0.40, 0.72), 0.25, 0.27, 0.07, 8, side_gray)
 
 	# --- Heckplatte und vier Triebwerksgehäuse ---------------------------------------
 	HothGeometry.add_box(st, Vector3(0.0, 0.14, 1.56), Vector3(0.66, 0.40, 0.36), dark)
@@ -277,13 +275,47 @@ func _build_xwing() -> void:
 			var center := Vector3(0.0, syf * 0.16, 0.22) + wb * Vector3(sxf * 0.99, 0.0, 0.0)
 			var w := func(lx: float, ly: float, lz: float) -> Vector3:
 				return center + wb * Vector3(sxf * lx, ly, lz)
-			# Hauptfläche, Vorderkante und Wurzelverkleidung.
-			HothGeometry.add_box_basis(st, center, Vector3(2.0, 0.085, 1.6), wing_color, wb)
-			HothGeometry.add_box_basis(st, w.call(0.0, 0.0, -0.86), Vector3(1.94, 0.05, 0.16), wing_dark, wb)
-			HothGeometry.add_box_basis(st, w.call(-0.62, 0.0, 0.26), Vector3(0.44, 0.25, 1.12), wing_dark, wb)
-			# Zwei rote Streifen auf der Flügeloberseite.
-			HothGeometry.add_box_basis(st, w.call(0.34, 0.055, 0.02), Vector3(0.30, 0.035, 1.28), red, wb)
-			HothGeometry.add_box_basis(st, w.call(0.72, 0.055, 0.02), Vector3(0.11, 0.035, 1.28), red, wb)
+			# Trapezförmige, zur Spitze verjüngte Flügelfläche aus klaren Facetten
+			# (Wurzel breit, Spitze schmal und dünner) statt eines Quaders.
+			var n_top: Vector3 = wb * Vector3.UP
+			var n_bot: Vector3 = -n_top
+			var root_le: Vector3 = w.call(0.0, 0.046, -0.86)
+			var root_te: Vector3 = w.call(0.0, 0.046, 0.78)
+			var tip_le: Vector3 = w.call(2.0, 0.027, -0.52)
+			var tip_te: Vector3 = w.call(2.0, 0.027, 0.56)
+			var root_le_b: Vector3 = w.call(0.0, -0.046, -0.86)
+			var root_te_b: Vector3 = w.call(0.0, -0.046, 0.78)
+			var tip_le_b: Vector3 = w.call(2.0, -0.027, -0.52)
+			var tip_te_b: Vector3 = w.call(2.0, -0.027, 0.56)
+			HothGeometry.add_quad(st, root_le, tip_le, tip_te, root_te, wing_color, n_top)
+			HothGeometry.add_quad(st, root_le_b, root_te_b, tip_te_b, tip_le_b, wing_dark, n_bot)
+			HothGeometry.add_quad(st, root_le_b, tip_le_b, tip_le, root_le, wing_dark, wb * Vector3(0.0, 0.0, -1.0))
+			HothGeometry.add_quad(st, root_te_b, root_te, tip_te, tip_te_b, wing_dark, wb * Vector3(0.0, 0.0, 1.0))
+			HothGeometry.add_quad(st, tip_le_b, tip_te_b, tip_te, tip_le, wing_color, wb * Vector3(sxf, 0.0, 0.0))
+			HothGeometry.add_quad(st, root_le_b, root_le, root_te, root_te_b, wing_dark, wb * Vector3(-sxf, 0.0, 0.0))
+			# Wurzelverkleidung: facettierter Keil zwischen Rumpf und Flügelwurzel.
+			var p_in_le_t: Vector3 = w.call(-0.90, 0.10, -0.22)
+			var p_in_te_t: Vector3 = w.call(-0.90, 0.10, 0.42)
+			var p_out_le_t: Vector3 = w.call(-0.36, 0.12, -0.22)
+			var p_out_te_t: Vector3 = w.call(-0.36, 0.12, 0.74)
+			var p_in_le_b: Vector3 = w.call(-0.90, -0.10, -0.22)
+			var p_in_te_b: Vector3 = w.call(-0.90, -0.10, 0.42)
+			var p_out_le_b: Vector3 = w.call(-0.36, -0.12, -0.22)
+			var p_out_te_b: Vector3 = w.call(-0.36, -0.12, 0.74)
+			HothGeometry.add_quad(st, p_in_le_t, p_out_le_t, p_out_te_t, p_in_te_t, wing_dark, n_top)
+			HothGeometry.add_quad(st, p_in_le_b, p_in_te_b, p_out_te_b, p_out_le_b, wing_dark, n_bot)
+			HothGeometry.add_quad(st, p_in_le_b, p_out_le_b, p_out_le_t, p_in_le_t, wing_dark, wb * Vector3(0.0, 0.0, -1.0))
+			HothGeometry.add_quad(st, p_in_te_b, p_in_te_t, p_out_te_t, p_out_te_b, wing_dark, wb * Vector3(0.0, 0.0, 1.0))
+			HothGeometry.add_quad(st, p_in_le_b, p_in_le_t, p_in_te_t, p_in_te_b, wing_dark, wb * Vector3(-sxf, 0.0, 0.0))
+			HothGeometry.add_quad(st, p_out_le_b, p_out_te_b, p_out_te_t, p_out_le_t, wing_dark, wb * Vector3(sxf, 0.0, 0.0))
+
+			# Zwei rote Streifen auf der Flügeloberseite (folgen der Fläche).
+			for stripe in [[0.19, 0.49], [0.66, 0.78]]:
+				var lx0: float = stripe[0]
+				var lx1: float = stripe[1]
+				var y0: float = lerpf(0.046, 0.027, lx0 / 2.0) + 0.010
+				var y1: float = lerpf(0.046, 0.027, lx1 / 2.0) + 0.010
+				HothGeometry.add_quad(st, w.call(lx0, y0, -0.62), w.call(lx1, y1, -0.62), w.call(lx1, y1, 0.66), w.call(lx0, y0, 0.66), red, n_top)
 			# Facettierte Kanone am Flügelende: Gehäuse, Lauf, Kühlringe, Mündung.
 			HothGeometry.add_box_basis(st, w.call(1.0, 0.0, -0.48), Vector3(0.18, 0.17, 0.66), wing_dark, wb)
 			HothGeometry.add_cyl(st, w.call(1.0, 0.0, -1.12), 0.035, 0.055, 2.06, 6, dark, axis_z)

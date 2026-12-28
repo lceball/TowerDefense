@@ -310,8 +310,14 @@ func test_enemy_models_use_detailed_armor_materials() -> void:
 		var solid := vis.find_child("Solid", true, false) as MeshInstance3D
 		check_not_null(solid, "%s hat ein Panzer-Mesh" % type)
 		var mat := solid.material_override as ShaderMaterial
-		check(mat != null and mat.shader.resource_path.ends_with("hardsurface.gdshader"), "%s nutzt das Detail-Panzerungsmaterial" % type)
-		check(float(mat.get_shader_parameter("panel_scale")) > 0.0, "%s hat Panzerplatten und Nähte" % type)
+		check(mat != null and mat.shader.resource_path.ends_with("hardsurface.gdshader"), "%s nutzt das Low-Poly-Panzerungsmaterial" % type)
+		check(float(mat.get_shader_parameter("facet_tint")) > 0.1, "%s hat Facettentöne (Low-Poly-Malstil)" % type)
+		check(float(mat.get_shader_parameter("facet_edge")) > 0.2, "%s hat harte Facettenkanten" % type)
+		check(float(mat.get_shader_parameter("micro_amount")) < 0.2, "%s ist körnungsfrei (Low-Poly)" % type)
+		if type == "stormtrooper":
+			check_almost_eq(float(mat.get_shader_parameter("panel_scale")), 0.0, 0.001, "Sturmtruppler: keine feine Plattenstruktur auf der Rüstung")
+		else:
+			check(float(mat.get_shader_parameter("panel_scale")) > 0.5, "%s hat grobe Panzerplatten mit harten Fugen" % type)
 		check(float(mat.get_shader_parameter("snow_amount")) > 0.2, "%s bekommt Schnee auf Oberseiten" % type)
 
 

@@ -178,8 +178,11 @@ func test_tower_models_have_distinct_type_specific_geometry_and_materials() -> v
 		var visual: TowerVisual = tower.get_visual()
 		var armor := visual.get_node("Head/HeadSolid") as MeshInstance3D
 		var armor_mat := armor.mesh.surface_get_material(0) as ShaderMaterial
-		check(armor_mat != null and armor_mat.shader.resource_path.ends_with("hardsurface.gdshader"), "Klonrüstung nutzt das Detail-Material")
-		check(float(armor_mat.get_shader_parameter("panel_scale")) > 1.0, "Rüstung hat kleine Paneele")
+		check(armor_mat != null and armor_mat.shader.resource_path.ends_with("hardsurface.gdshader"), "Klonrüstung nutzt das Low-Poly-Material")
+		check_almost_eq(float(armor_mat.get_shader_parameter("panel_scale")), 0.0, 0.001, "Rüstung hat keine feinen Paneele (Low-Poly)")
+		check(float(armor_mat.get_shader_parameter("facet_tint")) > 0.1, "Rüstung hat Facettentöne")
+		check(float(armor_mat.get_shader_parameter("facet_edge")) > 0.2, "Rüstung hat harte Facettenkanten")
+		check(float(armor_mat.get_shader_parameter("micro_amount")) < 0.2, "Rüstung ist körnungsfrei")
 		check(float(armor_mat.get_shader_parameter("snow_amount")) > 0.2, "Schnee auf den Schultern")
 		check_not_null(visual.get_node_or_null("Head/Barrel0/Rifle"))
 		check_not_null(visual.get_node_or_null("Head/Barrel0/Muzzle"))
@@ -193,6 +196,7 @@ func test_tower_models_have_distinct_type_specific_geometry_and_materials() -> v
 		var cloth_mat := cloth.mesh.surface_get_material(0) as ShaderMaterial
 		check(cloth_mat != null and cloth_mat.shader.resource_path.ends_with("hardsurface.gdshader"), "Gewand nutzt das Detail-Material")
 		check_almost_eq(float(cloth_mat.get_shader_parameter("panel_scale")), 0.0, 0.001, "Stoff hat keine Paneele")
+		check(float(cloth_mat.get_shader_parameter("facet_tint")) > 0.1, "Gewand hat Facettentöne")
 		check(float(cloth_mat.get_shader_parameter("roughness_base")) > 0.8, "Stoff ist matt")
 		var skin := visual.get_node_or_null("Head/SkinSolid") as MeshInstance3D
 		check_not_null(skin, "Haut/Schmuck als eigenes Mesh")
@@ -524,7 +528,7 @@ func test_jedi_melee_only_at_level_one_and_sabre_throw_in_game() -> void:
 
 	jedi.add_xp(100000.0)
 	check(jedi.unlock_skill("ahsoka_b1"), "Lichtschwertwurf freischalten")
-	enemy.progress = 10.5  # ca. 4,2 m vom Turm entfernt: in Wurfreichweite, außerhalb des Nahkampfs
+	enemy.progress = 6.8  # ca. 4,2 m vom Turm entfernt (neuer L1-Weg): in Wurfreichweite, außerhalb des Nahkampfs
 	jedi._attack_cooldown = 0.0
 	jedi.set_think_phase(0.0)
 	jedi.advance(1.0 / 60.0)

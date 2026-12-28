@@ -39,6 +39,8 @@ var _parts: Dictionary = {}
 var _rest: Dictionary = {}
 var _solid_mat: ShaderMaterial = null
 var _glow_mat: StandardMaterial3D = null
+## Leuchtteile liegen über 1.0, damit Bloom sie erfasst (Glow-Schwelle der Szene 1.42).
+const GLOW_HDR_BOOST := 2.3
 var _base_speed: float = 2.0
 var _slow_ring: MeshInstance3D = null
 var _slow_mat: StandardMaterial3D = null
@@ -192,13 +194,27 @@ func _create_materials() -> void:
 		faction = EnemyFactionData.default_faction()
 	var preset_key := "walker_preset" if GameData.is_mechanical(enemy_type) else "material_preset"
 	var preset := str(faction.get(preset_key, "trooper"))
+	# Low-Poly-Figurenmaterial: klare Farbflächen, Facettentöne, harte Kanten statt Körnung.
+	var figure_preset := preset
+	if preset == "walker":
+		figure_preset = "walker_lp"
+	elif preset == "trooper":
+		figure_preset = "trooper_lp"
+	if not SurfaceLibrary.PRESETS.has(figure_preset):
+		figure_preset = preset
 	var seed_value := float(abs(hash(faction_id + ":" + enemy_type + ":" + str(variant))) % 11) * 0.37
 	var mat_overrides: Dictionary = {"panel_seed": seed_value}
 	var extra: Variant = faction.get("material_overrides", {})
 	if extra is Dictionary:
 		for key in (extra as Dictionary):
 			mat_overrides[key] = (extra as Dictionary)[key]
-	_solid_mat = SurfaceLibrary.create(preset, mat_overrides)
+	# Low-Poly-Rüstungen tragen nur Schneekappen: Fraktionswerte bleiben erhöht (Hoth),
+	# werden aber gedeckelt, damit weißes Plastoid nicht unter Schnee verschwindet.
+	if mat_overrides.has("snow_amount"):
+		mat_overrides = mat_overrides.duplicate()
+		var snow_cap := 0.62 if figure_preset == "walker_lp" else 0.48
+		mat_overrides["snow_amount"] = minf(float(mat_overrides["snow_amount"]), snow_cap)
+	_solid_mat = SurfaceLibrary.create(figure_preset, mat_overrides)
 	_glow_mat = StandardMaterial3D.new()
 	_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_glow_mat.vertex_color_use_as_albedo = true
@@ -264,14 +280,9 @@ func _add_fx_ring(node_name: String, inner: float, outer: float, segments: int, 
 ## bei Bedarf sichtbar geschaltet; Materialien sind je Instanz einmalig angelegt.
 func _create_combat_fx() -> void:
 	_dome_mat = _make_fx_material(Color(0.36, 0.80, 1.0, 0.0), false)
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 20
-	sphere.rings = 10
 	_dome = MeshInstance3D.new()
 	_dome.name = "ShieldDome"
-	_dome.mesh = sphere
+	_dome.mesh = HothGeometry.build_icosphere_mesh(1.0, 2)
 	_dome.material_override = _dome_mat
 	_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_dome.visible = false
@@ -299,14 +310,9 @@ func _create_combat_fx() -> void:
 	_repair_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_repair_beam.visible = false
 	add_child(_repair_beam)
-	var spark_mesh := SphereMesh.new()
-	spark_mesh.radius = 0.5
-	spark_mesh.height = 1.0
-	spark_mesh.radial_segments = 8
-	spark_mesh.rings = 4
 	_repair_spark = MeshInstance3D.new()
 	_repair_spark.name = "RepairSpark"
-	_repair_spark.mesh = spark_mesh
+	_repair_spark.mesh = HothGeometry.build_icosphere_mesh(0.5, 0)
 	_repair_spark.material_override = _make_fx_material(Color(1.0, 0.86, 0.50, 0.85), false)
 	_repair_spark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_repair_spark.visible = false
@@ -901,6 +907,13 @@ func _pose_scout(blend: float, ph: float, breath: float) -> void:
 ## Schildträger-Gang: schwerer, stampfender Schritt mit breitem Stand, Rumpf wankt
 ## seitlich, der Schild wird leicht vorgedrückt und schwingt mit. Bei Überlast
 ## (disabled) sackt der Schild nach unten/ hinten ab und zittert; bei Schwäche kippt er.
+## Ruhehaltung des Schilds: schräg nach innen gedreht und leicht nach hinten geneigt,
+## damit der Träger dahinter sichtbar bleibt.
+const SHIELD_REST_YAW := -0.30
+const SHIELD_REST_PITCH := 0.07
+const SHIELD_REST_ROLL := -0.05
+
+
 func _pose_shield_bearer(blend: float, ph: float, breath: float) -> void:
 	var t := blend
 	_apply_gait_leg("LegL", "KneeL", "FootL", ph, t)
@@ -924,14 +937,14 @@ func _pose_shield_bearer(blend: float, ph: float, breath: float) -> void:
 		var tilt_z := 0.0
 		if _shield_state == "weakened":
 			shield.position = rest_s + sway + Vector3(0.0, -0.055, 0.035)
-			shield.rotation = Vector3(0.055 + tilt_x, 0.02 * swing, -0.03)
+			shield.rotation = Vector3(SHIELD_REST_PITCH + 0.06 + tilt_x, SHIELD_REST_YAW + 0.02 * swing, SHIELD_REST_ROLL - 0.02)
 		elif _shield_state == "disabled":
 			var jitter := sin(_time * 43.0 + _phase) * 0.012
 			shield.position = rest_s + Vector3(0.025 + jitter, -0.17, 0.095)
-			shield.rotation = Vector3(0.16 + jitter * 2.0, 0.05, -0.11)
+			shield.rotation = Vector3(SHIELD_REST_PITCH + 0.16 + jitter * 2.0, SHIELD_REST_YAW - 0.03, SHIELD_REST_ROLL - 0.08)
 		else:
 			shield.position = rest_s + sway
-			shield.rotation = Vector3(tilt_x, 0.0, tilt_z)
+			shield.rotation = Vector3(SHIELD_REST_PITCH + tilt_x, SHIELD_REST_YAW + 0.025 * swing, SHIELD_REST_ROLL + tilt_z)
 	var head: Node3D = _parts["Head"]
 	head.rotation = Vector3(0.02 * breath * (1.0 - t) + 0.03 * t + 0.015 * sin(2.0 * ph) * t, 0.12 * sin(_time * 0.5 + _phase) * (1.0 - 0.85 * t) + 0.04 * sin(ph) * t, -0.015 * sin(ph) * t)
 
@@ -1141,7 +1154,7 @@ func _death_shield_bearer(t: float) -> void:
 	var shield: Node3D = _parts.get("Shield") as Node3D
 	if shield != null:
 		shield.position = _rest["Shield"] + Vector3(0.06 * side, -0.28 * fall, 0.24 * fall)
-		shield.rotation = Vector3(0.55 * fall, 0.28 * fall * side, 0.42 * fall * side)
+		shield.rotation = Vector3(0.55 * fall, SHIELD_REST_YAW + 0.28 * fall * side, SHIELD_REST_ROLL + 0.42 * fall * side)
 
 
 ## Feldtechniker: kippt wie ein Truppler nach vorn, der Schweißarm knickt zusätzlich ein.
@@ -1190,7 +1203,9 @@ func _update_materials() -> void:
 		mult *= (0.55 + 0.45 * absf(sin(_time * 31.0 + _phase))) * (1.0 - 0.55 * t)
 	_glow_mult = mult
 	if _glow_mat != null:
-		_glow_mat.albedo_color = Color(mult, mult, mult, 1.0)
+		# HDR-Anteil: helle Leuchtstreifen steigen über die Glow-Schwelle und werfen Schein.
+		var hdr := mult * GLOW_HDR_BOOST
+		_glow_mat.albedo_color = Color(hdr, hdr, hdr, 1.0)
 
 
 # --- Kampfsystem-Overhaul: Zustände & Effekte (vom Gegner/Game gesteuert) --------

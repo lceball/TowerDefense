@@ -37,7 +37,7 @@ func _screen() -> GalaxySelection:
 
 
 func _open_overview() -> GalaxySelection:
-	_game.main_menu.get_button("start").pressed.emit()
+	_game._open_campaign()
 	var screen := _screen()
 	screen.complete_transition_now()
 	return screen
@@ -149,6 +149,8 @@ func test_hoth_markers_and_mission_details_match_campaign_data() -> void:
 	check_eq(markers.size(), 6, "sechs Hoth-Marker")
 	check_eq(ids.size(), 6)
 	var dirs: Array[Vector3] = []
+	var front_count := 0
+	var back_count := 0
 	for i in markers.size():
 		var def: Dictionary = markers[i]
 		var id := str(def.get("level_id", ""))
@@ -156,10 +158,32 @@ func test_hoth_markers_and_mission_details_match_campaign_data() -> void:
 		check_eq(int(def.get("level_number", 0)), i + 1)
 		var dir: Vector3 = def.get("surface_dir", Vector3.ZERO)
 		check_almost_eq(dir.length(), 1.0, 0.0001, "%s ist Einheitsvektor" % id)
-		check(dir.z > 0.0, "%s liegt initial auf der Vorderseite" % id)
+		if dir.z > 0.0:
+			front_count += 1
+		else:
+			back_count += 1
+		check(absf(float(def.get("lat", 0.0))) < 60.0, "%s meidet die Pole" % id)
 		for other in dirs:
-			check(dir.angle_to(other) > deg_to_rad(18.0), "Missionspunkte sind verteilt")
+			check(dir.angle_to(other) > deg_to_rad(35.0), "Missionspunkte sind grosszuegig verteilt")
 		dirs.append(dir)
+	check(front_count >= 3, "mindestens drei Missionspunkte initial vorne")
+	check(back_count >= 3, "mindestens drei Missionspunkte auf der Rueckseite")
+	# Kampagnenweg: fuenf Grosskreisbogen, keine Kreuzungen, keine Kollision mit Markern.
+	check_eq(GalaxyPlanetData.route_crossings("hoth").size(), 0, "Kampagnenweg kreuzungsfrei")
+	for i in range(dirs.size() - 1):
+		var arc := GalaxyPlanetData.route_arc_points(dirs[i], dirs[i + 1], 41)
+		check(arc.size() == 41)
+		var arc_total := dirs[i].angle_to(dirs[i + 1])
+		for p in arc:
+			check_almost_eq(p.length(), 1.0, 0.0001, "Wegpunkt liegt auf der Kugeloberflaeche")
+			check_almost_eq(dirs[i].angle_to(p) + p.angle_to(dirs[i + 1]), arc_total, 0.002, "Wegpunkt liegt auf dem Grosskreisbogen")
+		for k in dirs.size():
+			if k == i or k == i + 1:
+				continue
+			for p in arc:
+				check(p.angle_to(dirs[k]) > deg_to_rad(8.0), "Segment %d laeuft nicht durch Marker %d" % [i, k])
+	for i in markers.size():
+		var id := str(markers[i].get("level_id", ""))
 		var details := GalaxyPlanetData.mission_details("hoth", id, CampaignProgress.new())
 		var level := HothLevels.get_level(id)
 		check_eq(str(details.get("name", "")), str(level.get("name", "")))
@@ -204,31 +228,57 @@ func test_carousel_three_bodies_flanks_never_overlap() -> void:
 	check(hoth.position.distance_to(PlanetCarousel.OVERVIEW_ACTIVE_POS) < 0.01, "Hoth zentriert")
 	check(hoth.scale.x > p02.scale.x and hoth.scale.x > p03.scale.x, "aktiver Planet groesser")
 	check_almost_eq(p02.scale.x, float(GalaxyPlanetData.planet_profile("unknown_02").get("overview_scale", 0.74)) * PlanetCarousel.OVERVIEW_FLANK_SCALE, 0.01)
-	check(p02.position.x < -1.0 and p03.position.x > 1.0, "Flanken liegen links und rechts")
+	# Zyklische Reihenfolge: der naechste Koerper steht rechts, der vorherige links.
+	check(p02.position.x > 1.0 and p03.position.x < -1.0, "Hoth aktiv: 02 rechts (naechster), 03 links (vorheriger)")
 	check(absf(p02.position.z - p03.position.z) > 0.01, "Flanken gestaffelt in der Tiefe")
+	check_eq(carousel.direction_to("unknown_02"), 1, "naechster Koerper kommt von rechts")
+	check_eq(carousel.direction_to("unknown_03"), -1, "vorheriger Koerper kommt von links")
 	# Aktiver Platzhalter: die beiden anderen liegen je links/rechts, nie uebereinander.
 	carousel.set_layout("unknown_02", false, 0.0, true)
 	check(hoth.position.x < -1.0 and p03.position.x > 1.0, "Hoth links, 03 rechts bei aktivem 02")
+	check_eq(carousel.slot_of("hoth"), -1)
+	check_eq(carousel.slot_of("unknown_02"), 0)
+	check_eq(carousel.slot_of("unknown_03"), 1)
 	carousel.set_layout("unknown_03", false, 0.0, true)
-	check(hoth.position.x < -1.0 and p02.position.x > 1.0, "Hoth links, 02 rechts bei aktivem 03")
+	check(p02.position.x < -1.0 and hoth.position.x > 1.0, "02 links, Hoth rechts bei aktivem 03")
 	# Fokusansicht: aktiver Planet gross, Flanken klein und getrennt.
 	carousel.set_layout("hoth", true, 0.0, true)
 	check_almost_eq(hoth.scale.x, 1.42, 0.001, "Zoomgroesse Hoth")
-	check(p02.position.x < -1.0 and p03.position.x > 1.0, "Flanken in der Fokusansicht getrennt")
+	check(p02.position.x > 1.0 and p03.position.x < -1.0, "Flanken in der Fokusansicht getrennt")
 	check(p02.scale.x < hoth.scale.x * 0.5 and p03.scale.x < hoth.scale.x * 0.5, "Flanken deutlich kleiner")
 	carousel.set_zoom_display(1.2)
 	check_almost_eq(hoth.scale.x, 1.42 * 1.20, 0.002, "Zoomfaktor skaliert den aktiven Planeten")
 	check(not carousel.is_transitioning())
-	# Weicher Zwischenzustand der Wechselanimation.
-	carousel.set_layout("unknown_03", true, 0.9)
+	# Weicher Zwischenzustand: Wechsel zu 02 dreht die Auswahl nach links (Richtung +1).
+	carousel.set_layout("unknown_02", true, 0.9, false, 1)
 	check(carousel.is_transitioning())
+	check_eq(carousel.last_direction(), 1)
 	var hoth_start := hoth.position
+	var hoth_x0 := hoth.position.x
+	var p02_x0 := p02.position.x
 	carousel.advance(0.3)
 	check(carousel.is_transitioning())
 	check(not hoth.position.is_equal_approx(hoth_start), "alter Planet bewegt sich waehrend des Wechsels")
+	check(hoth.position.x < hoth_x0 - 0.2 and p02.position.x < p02_x0 - 0.2, "Auswahl dreht nach links: 02 rueckt von rechts ins Zentrum, Hoth wandert nach links")
+	carousel.advance(0.12)
+	check(p03.position.z < PlanetCarousel.ZOOM_LEFT_POS.z - 0.2, "03 umlaeuft die Rueckseite (z %.2f)" % p03.position.z)
+	check(p03.position.z < p02.position.z - 0.5, "umlaufender Koerper liegt hinter dem Zentrum")
 	carousel.advance(5.0)
 	check(not carousel.is_transitioning())
-	check(p03.position.distance_to(PlanetCarousel.ZOOM_ACTIVE_POS) < 0.01)
+	check(p02.position.distance_to(PlanetCarousel.ZOOM_ACTIVE_POS) < 0.01)
+	check(hoth.position.x < -1.0 and p03.position.x > 1.0, "Nach Drehung: Hoth links, 03 rechts bei aktivem 02")
+	check_eq(carousel.slot_of("unknown_03"), 1, "umlaufender Koerper auf der rechten Flanke")
+	# Gegenrichtung: Wechsel zu Hoth (Richtung -1) dreht die Auswahl nach rechts.
+	carousel.set_layout("hoth", true, 0.9, false, -1)
+	check_eq(carousel.last_direction(), -1)
+	var hoth_x1 := hoth.position.x
+	var p02_x1 := p02.position.x
+	carousel.advance(0.3)
+	check(hoth.position.x > hoth_x1 + 0.2 and p02.position.x > p02_x1 + 0.2, "Auswahl dreht nach rechts: Hoth kommt von links, 02 wandert nach rechts")
+	check(p03.position.z < PlanetCarousel.ZOOM_RIGHT_POS.z - 0.2, "03 umlaeuft die Rueckseite in Gegenrichtung")
+	carousel.advance(5.0)
+	check(p03.position.x < -1.0 and p02.position.x > 1.0, "Nach Gegenrichtung: 02 links, Hoth rechts")
+	check(hoth.position.distance_to(PlanetCarousel.ZOOM_ACTIVE_POS) < 0.01)
 
 
 func test_zoom_keeps_center_markers_and_connector_consistent() -> void:
@@ -237,7 +287,9 @@ func test_zoom_keeps_center_markers_and_connector_consistent() -> void:
 	check_eq(planet.planet_id, "hoth")
 	check(screen.get_overview_panel().visible == false)
 	check(screen.get_zoom_panel().visible, "Missionskontrolle sichtbar")
-	check_eq(screen.get_visible_marker_ids().size(), 6, "alle sechs Marker sichtbar")
+	check_eq(screen.get_visible_marker_ids().size(), 3, "drei frontseitige Marker sichtbar")
+	for hidden_id in ["abandoned_iceworks", "shattered_ridge", "glacier_fortress"]:
+		check(not screen.get_visible_marker_ids().has(hidden_id), "%s liegt initial auf der Rueckseite" % hidden_id)
 	screen.select_mission("echo_base")
 	_refresh_screen(screen)
 	check(screen.get_card().is_showing())
@@ -283,15 +335,24 @@ func test_quaternion_rotation_axes_stable_after_pitch() -> void:
 	var base := c.base_basis()
 	c.reset()
 	check(c.basis().is_equal_approx(base))
-	# Horizontales Ziehen: reine Yaw-Aenderung, Pitch unveraendert.
+	# Horizontales Ziehen: reine Drehung um die Bild-Hochachse, kein Kippen.
 	c.apply_drag_pixels(Vector2(100.0, 0.0))
 	check_almost_eq(c.yaw, 100.0 * PlanetRotationController.YAW_PER_PIXEL, 0.0001)
 	check_almost_eq(c.pitch, 0.0, 0.0001, "Horizontaldrag kippt nicht")
-	# Vertikales Ziehen: reine Pitch-Aenderung, Yaw unveraendert.
+	var q_h = (c.basis() * base.inverse()).get_rotation_quaternion()
+	check(q_h.get_axis().dot(Vector3.UP) > 0.9999, "Horizontaldrehung um Bild-Hochachse")
+	check_almost_eq(absf(q_h.get_angle()), 100.0 * PlanetRotationController.YAW_PER_PIXEL, 0.001)
+	# Vertikales Ziehen: reine Drehung um die Bild-Rechtsachse, linksmultipliziert.
+	var before_q := (c.basis() * base.inverse()).get_rotation_quaternion()
 	c.apply_drag_pixels(Vector2(0.0, 80.0))
 	check_almost_eq(c.pitch, 80.0 * PlanetRotationController.PITCH_PER_PIXEL, 0.0001)
 	check_almost_eq(c.yaw, 100.0 * PlanetRotationController.YAW_PER_PIXEL, 0.0001, "Vertikaldrag dreht nicht seitlich")
-	# Auch nach starkem Kippen bleibt horizontales Ziehen eine reine Drehung um die Welt-Y-Achse.
+	var after_q := (c.basis() * base.inverse()).get_rotation_quaternion()
+	var q_step: Quaternion = after_q * before_q.inverse()
+	check(q_step.get_axis().dot(Vector3.RIGHT) > 0.9999, "Vertikaldrehung um Bild-Rechtsachse")
+	check_almost_eq(absf(q_step.get_angle()), 80.0 * PlanetRotationController.PITCH_PER_PIXEL, 0.001)
+	check_almost_eq(c.quaternion().length(), 1.0, 0.0001)
+	# Nach starkem Kippen bleibt horizontales Ziehen eine reine Drehung um die Bild-Hochachse.
 	c.set_angles(0.35, 0.85)
 	var before := c.basis()
 	var yaw_before := c.yaw
@@ -299,24 +360,39 @@ func test_quaternion_rotation_axes_stable_after_pitch() -> void:
 	c.apply_drag_pixels(Vector2(60.0, 0.0))
 	check_almost_eq(c.pitch, pitch_before, 0.0001, "Pitch bleibt beim Horizontalzug nach dem Kippen konstant")
 	check_almost_eq(c.yaw, wrapf(yaw_before + 60.0 * PlanetRotationController.YAW_PER_PIXEL, -PI, PI), 0.0001)
-	var expected := Basis(Quaternion(Vector3.UP, c.yaw) * Quaternion(Vector3.RIGHT, c.pitch)) * base
-	check(c.basis().is_equal_approx(expected), "Basis bleibt Qy * Qx * Basis (kein Rollen)")
-	check(c.quaternion().is_equal_approx(expected.get_rotation_quaternion()) or absf(c.quaternion().dot(expected.get_rotation_quaternion())) > 0.9999)
-	check_almost_eq(c.quaternion().length(), 1.0, 0.0001)
-	# Lokale Hochachse kippt nur entsprechend Pitch/Yaw, ohne zusaetzliche Rollkomponente.
 	var q_delta := (c.basis() * before.inverse()).get_rotation_quaternion()
-	check(q_delta.get_axis().dot(Vector3.UP) > 0.9999, "Drehung erfolgt um die senkrechte Weltachse")
+	check(q_delta.get_axis().dot(Vector3.UP) > 0.9999, "Drehung erfolgt um die Bild-Hochachse")
 	check_almost_eq(absf(q_delta.get_angle()), 60.0 * PlanetRotationController.YAW_PER_PIXEL, 0.001)
-	# Pitch ist begrenzt, Yaw laeuft weiter.
-	c.apply_drag_pixels(Vector2(0.0, 100000.0))
-	check_almost_eq(c.pitch, PlanetRotationController.MAX_PITCH, 0.0001, "Kippen nach oben begrenzt")
-	c.apply_drag_pixels(Vector2(0.0, -200000.0))
-	check_almost_eq(c.pitch, PlanetRotationController.MIN_PITCH, 0.0001, "Kippen nach unten begrenzt")
+	# Kein Kippanschlag, kein Singularitaetssprung bei sehr grossem Vertikalzug.
+	for step in [Vector2(0, 100000), Vector2(0, -200000), Vector2(0, 100000)]:
+		var prev_b := c.basis()
+		c.apply_drag_pixels(step)
+		var q_big := (c.basis() * prev_b.inverse()).get_rotation_quaternion()
+		check_almost_eq(c.quaternion().length(), 1.0, 0.0001)
+		check(c.basis().determinant() > 0.999, "Basis bleibt gueltige Drehung")
+		var raw_angle: float = float(step.y) * PlanetRotationController.PITCH_PER_PIXEL
+		check_almost_eq(absf(q_big.get_angle()), absf(wrapf(raw_angle, -PI, PI)), 0.03, "Kein Sprung am alten Anschlag")
 	# Mehrfache Richtungswechsel ohne Achsenfehler.
 	for step in [Vector2(40, 0), Vector2(-90, 30), Vector2(0, -60), Vector2(55, 0), Vector2(0, 25)]:
 		c.apply_drag_pixels(step)
-	var expected_final := Basis(Quaternion(Vector3.UP, c.yaw) * Quaternion(Vector3.RIGHT, c.pitch)) * base
-	check(c.basis().is_equal_approx(expected_final), "Basis nach Richtungswechseln stabil")
+	check_almost_eq(c.quaternion().length(), 1.0, 0.0001)
+	check(c.basis().is_equal_approx(c.basis().orthonormalized()), "Basis bleibt orthonormal")
+	# Kameraausgerichtete Achsen: horizontales Ziehen dreht um die Bild-Hochachse,
+	# auch wenn die Kamera geneigt/geschwenkt ist; kein Rollen um die Blickachse.
+	var view := Basis(Vector3.UP, 0.45) * Basis(Vector3.RIGHT, -0.30)
+	c.set_view_basis(view)
+	c.set_angles(0.0, 0.0)
+	var cam_up := (view * Vector3.UP).normalized()
+	var cam_right := (view * Vector3.RIGHT).normalized()
+	var b0 := c.basis()
+	c.apply_drag_pixels(Vector2(70.0, 0.0))
+	var q_v := (c.basis() * b0.inverse()).get_rotation_quaternion()
+	check(q_v.get_axis().dot(cam_up) > 0.9999, "Horizontaldrehung folgt der Kamera-Hochachse")
+	var b1 := c.basis()
+	c.apply_drag_pixels(Vector2(0.0, 50.0))
+	var q_v2 := (c.basis() * b1.inverse()).get_rotation_quaternion()
+	check(q_v2.get_axis().dot(cam_right) > 0.9999, "Vertikaldrehung folgt der Kamera-Rechtsachse")
+	check(absf(q_v.get_axis().dot((view * Vector3.BACK).normalized())) < 0.01, "keine Rollkomponente um die Blickachse")
 
 
 func test_inertia_is_subtle_bounded_decelerates_and_stops() -> void:
@@ -370,14 +446,17 @@ func test_pointer_drag_threshold_inertia_and_pivot() -> void:
 	screen.pointer_up(center + Vector2(3.0, 2.0))
 	check_almost_eq(planet.yaw(), yaw0, 0.0001, "Klick dreht den Planeten nicht")
 	check_eq(screen.get_state_name(), "ZOOMED")
-	# Horizontaldrag: exakte Winkelzuordnung, kein Kippen, kein Missionsstart.
+	# Greif-Drehung: Rad pro Pixel haengt am sichtbaren Planetenradius (Zoom).
+	var gain := screen._drag_radians_per_pixel()
+	check(gain > 0.003 and gain < 0.012, "Greif-Faktor im plausiblen Bereich (%.4f rad/px)" % gain)
+	# Horizontaldrag: Bewegung ab der Schwelle zaehlt exakt, kein Kippen, kein Missionsstart.
 	screen.pointer_down(center)
 	screen.pointer_move(center + Vector2(40.0, 0.0))
 	check(screen._drag_active, "Ziehen ab Schwelle aktiv")
-	check_almost_eq(planet.yaw(), yaw0 + 40.0 * PlanetRotationController.YAW_PER_PIXEL, 0.0005, "Horizontaldrag folgt exakt der Maus")
+	check_almost_eq(planet.yaw(), yaw0 + (40.0 - GalaxySelection.DRAG_THRESHOLD) * gain, 0.0005, "Horizontaldrag folgt exakt der Maus")
 	check_almost_eq(planet.pitch(), 0.0, 0.0001, "Horizontaldrag kippt nicht")
 	screen.pointer_move(center + Vector2(90.0, 0.0))
-	check_almost_eq(planet.yaw(), yaw0 + 90.0 * PlanetRotationController.YAW_PER_PIXEL, 0.0005)
+	check_almost_eq(planet.yaw(), yaw0 + (90.0 - GalaxySelection.DRAG_THRESHOLD) * gain, 0.0005)
 	check(planet.global_position.distance_to(pivot_world) < 0.0001, "Drehpunkt bleibt der Planetenmittelpunkt")
 	screen.pointer_up(center + Vector2(90.0, 0.0))
 	check(not screen._drag_active)
@@ -408,19 +487,21 @@ func test_pointer_drag_threshold_inertia_and_pivot() -> void:
 	screen.pointer_down(center)
 	screen.pointer_move(center + Vector2(0.0, 30.0))
 	screen.pointer_move(center + Vector2(0.0, 60.0))
-	check_almost_eq(planet.pitch(), 60.0 * PlanetRotationController.PITCH_PER_PIXEL, 0.0005, "Vertikaldrag folgt exakt der Maus")
+	check_almost_eq(planet.pitch(), (60.0 - GalaxySelection.DRAG_THRESHOLD) * screen._drag_radians_per_pixel(), 0.0005, "Vertikaldrag folgt exakt der Maus")
 	check_almost_eq(planet.yaw(), 0.0, 0.0001, "Vertikaldrag dreht nicht seitlich")
 	screen.pointer_up(center + Vector2(0.0, 60.0))
 	planet.controller.velocity = Vector2.ZERO
-	# Neigung begrenzt.
-	center = _free_point_near_center(screen)
-	screen.pointer_down(center)
-	screen.pointer_move(center + Vector2(0.0, 2000.0))
-	check_almost_eq(planet.pitch(), PlanetRotationController.MAX_PITCH, 0.0005)
-	screen.pointer_move(center + Vector2(0.0, -6000.0))
-	check_almost_eq(planet.pitch(), PlanetRotationController.MIN_PITCH, 0.0005)
-	screen.pointer_up(center + Vector2(0.0, -6000.0))
-	planet.controller.velocity = Vector2.ZERO
+	# Kein Kippanschlag: grosse Vertikalzuege bleiben stabil und orthonormal.
+	for target_y in [2000.0, -6000.0, 20000.0]:
+		center = _free_point_near_center(screen)
+		screen.pointer_down(center)
+		screen.pointer_move(center + Vector2(0.0, target_y))
+		check(screen._drag_active, "Grosser Vertikalzug bleibt aktiv")
+		check(planet.controller.quaternion().length() > 0.999, "Quaternion bleibt normiert")
+		check(planet.controller.basis().determinant() > 0.999, "Planetenbasis bleibt gueltig")
+		check(not is_nan(planet.controller.yaw) and not is_nan(planet.controller.pitch), "Winkel bleiben endlich")
+		screen.pointer_up(center + Vector2(0.0, target_y))
+		planet.controller.velocity = Vector2.ZERO
 	# UI-Platten blockieren Rotation; nur freie Leinwand dreht.
 	screen._update_panels_for_state(true)
 	check(screen._pointer_over_ui(screen.get_top_bar().get_global_rect().get_center()), "Top-Bar blockiert")
@@ -435,6 +516,106 @@ func test_pointer_drag_threshold_inertia_and_pivot() -> void:
 	check_eq(screen.get_connector().mouse_filter, Control.MOUSE_FILTER_IGNORE)
 	check_eq(screen.get_hint_bar().mouse_filter, Control.MOUSE_FILTER_IGNORE)
 	check_eq(screen.get_backside_notice().mouse_filter, Control.MOUSE_FILTER_STOP, "Backside-Hinweis ist bedienbar")
+
+
+func test_planet_drag_keeps_markers_route_rigid_and_rings_as_halo() -> void:
+	var screen := _open_overview()
+	var hoth := screen.get_hoth_planet()
+	var route := hoth.get_mission_route()
+	# In der Systemuebersicht sind Marker UND holografischer Weg ausgeblendet.
+	check(not route.visible, "Weg in der Systemansicht ausgeblendet")
+	check(not route.get_segment_node(0).is_visible_in_tree(), "Wegsegment folgt der Marker-Sichtbarkeit")
+	screen._on_overview_action_pressed()
+	screen.complete_transition_now()
+	var planet := screen.get_planet()
+	planet.set_idle_rotation(false)
+	_refresh_screen(screen)
+	check(route.visible, "Weg erscheint mit den Markern in der Fokusansicht")
+	var orientation := planet.get_node("Orientation") as Node3D
+	var ring_a := planet.get_node("OrbitRings/OrbitRingA") as Node3D
+	var ring_b := planet.get_node("OrbitRings/OrbitRingB") as Node3D
+	var activate := planet.get_node("OrbitRings/ActivateRing") as Node3D
+	var marker := planet.get_marker("echo_base")
+	var cam := screen.get_camera()
+	var sc := screen._screen_scale_xy()
+	screen._sync_planet_view_axes()
+	_refresh_screen(screen)
+	var cam_back := cam.global_transform.basis.z.normalized()
+	# Projektionsringe sind ein kamera-zugewandter Halo: Kreis in der Bildebene,
+	# nie auf der Planetenscheibe, unabhaengig von der Planetendrehung.
+	for ring in [ring_a, ring_b, activate]:
+		var rn: Node3D = ring
+		check(absf(rn.global_transform.basis.y.normalized().dot(cam_back)) > 0.999, "Projektionsring %s ist kamera-zugewandt" % rn.name)
+	var probe := Vector3(1.27, 0.0, 0.0)
+	var ring_world_before := ring_a.global_transform * probe
+	var ring_screen_before: Vector2 = screen._view_rect.position + Vector2(cam.unproject_position(ring_world_before).x * sc.x, cam.unproject_position(ring_world_before).y * sc.y)
+	var planet_radius := screen._planet_screen_radius()
+	check(ring_screen_before.distance_to(screen._planet_center_screen()) > planet_radius + 8.0, "Halo-Ring liegt ausserhalb der Planetenscheibe")
+	# Transparente Blase: eigene Schicht, kamera-zugewandt, dreht nicht mit dem inneren Planeten.
+	var holo_shell := planet.get_node("HoloShell") as Node3D
+	check(absf(holo_shell.global_transform.basis.y.normalized().dot(cam_back)) > 0.999, "Hologramm-Blase ist kamera-zugewandt")
+	var shell_xform := holo_shell.transform
+	# Kein Eigenlauf und keine Kopplung an die Planetendrehung.
+	planet._process(0.5)
+	planet._process(0.5)
+	check((ring_a.global_transform * probe).distance_to(ring_world_before) < 0.0005, "Halo-Ring laeuft nicht eigenstaendig")
+	check(holo_shell.transform.is_equal_approx(shell_xform), "Hologramm-Blase laeuft nicht eigenstaendig")
+	planet.rotate_view(0.35, 0.12)
+	_refresh_screen(screen)
+	check((ring_a.global_transform * probe).distance_to(ring_world_before) < 0.002, "Halo-Ring dreht nicht mit dem Planeten ueber die Scheibe")
+	check(holo_shell.transform.is_equal_approx(shell_xform), "Hologramm-Blase bleibt beim Drehen ruhig um den Planeten")
+	for lid in planet.marker_order:
+		check_eq(planet.get_marker(lid).get_parent(), planet.get_node("Orientation/Markers"), "%s haengt fest am inneren Planeten" % lid)
+	planet.reset_orientation()
+	_refresh_screen(screen)
+	ring_world_before = ring_a.global_transform * probe
+	ring_screen_before = screen._view_rect.position + Vector2(cam.unproject_position(ring_world_before).x * sc.x, cam.unproject_position(ring_world_before).y * sc.y)
+	var local_marker := orientation.global_transform.basis.inverse() * (marker.global_position - planet.global_position)
+	var marker_screen_before := screen.get_marker_screen_pos("echo_base")
+	var center := _free_point_near_center(screen)
+	var gain := screen._drag_radians_per_pixel()
+	# Ziehen nach rechts: Oberflaeche und Marker wandern gemeinsam nach rechts,
+	# der Halo-Ring bleibt fest um die Scheibe.
+	screen.pointer_down(center)
+	screen.pointer_move(center + Vector2(70.0, 0.0))
+	check(screen._drag_active)
+	check_almost_eq(planet.yaw(), (70.0 - GalaxySelection.DRAG_THRESHOLD) * gain, 0.0005, "Greif-Drehung folgt 1:1 der Maus")
+	check(planet.yaw() < 0.45, "Greif-Drehung im Zoom nicht ueberdreht (%.3f rad)" % planet.yaw())
+	var marker_screen_after := screen.get_marker_screen_pos("echo_base")
+	var ring_world_after := ring_a.global_transform * probe
+	var ring_screen_after: Vector2 = screen._view_rect.position + Vector2(cam.unproject_position(ring_world_after).x * sc.x, cam.unproject_position(ring_world_after).y * sc.y)
+	check(marker_screen_after.x > marker_screen_before.x + 15.0, "Marker folgt dem Zug nach rechts")
+	check(ring_screen_after.distance_to(ring_screen_before) < 0.75, "Halo-Ring bleibt waehrend der Drehung stehen")
+	check(ring_screen_after.distance_to(screen._planet_center_screen()) > screen._planet_screen_radius() + 8.0, "Halo-Ring ueberstreicht nie die Planetenscheibe")
+	var marker_after := planet.get_marker("echo_base")
+	var local_marker_after := orientation.global_transform.basis.inverse() * (marker_after.global_position - planet.global_position)
+	check(local_marker_after.distance_to(local_marker) < 0.0005, "Marker sitzt starr im Planetenkoordinatensystem")
+	# 2D-Overlay wird im selben Schritt wie die 3D-Drehung aktualisiert.
+	screen.select_mission("echo_base")
+	screen.pointer_move(center + Vector2(95.0, 0.0))
+	check(screen.get_connector().build_path()[0].distance_to(screen.get_marker_screen_pos("echo_base")) < 0.5, "Verbindungslinie folgt der Drehung ohne Nachlauf")
+	screen.pointer_up(center + Vector2(95.0, 0.0))
+	planet.controller.velocity = Vector2.ZERO
+	# Ziehen nach unten: Marker und Planet drehen gemeinsam nach unten.
+	planet.reset_orientation()
+	_refresh_screen(screen)
+	center = _free_point_near_center(screen)
+	var y_before := screen.get_marker_screen_pos("echo_base")
+	screen.pointer_down(center)
+	screen.pointer_move(center + Vector2(0.0, 55.0))
+	check(screen.get_marker_screen_pos("echo_base").y > y_before.y + 10.0, "Marker folgt senkrechtem Zug nach unten")
+	screen.pointer_up(center + Vector2(0.0, 55.0))
+	planet.controller.velocity = Vector2.ZERO
+	planet.reset_orientation()
+	_refresh_screen(screen)
+	# Gegenprobe: der Weg liegt im selben Rahmen wie die Marker.
+	var seg_pt: Vector3 = route.segment_points_world(0, 9)[0]
+	var local_seg := orientation.global_transform.basis.inverse() * (seg_pt - planet.global_position)
+	planet.rotate_view(0.6, 0.2)
+	_refresh_screen(screen)
+	var seg_pt_after: Vector3 = route.segment_points_world(0, 9)[0]
+	var local_seg_after := orientation.global_transform.basis.inverse() * (seg_pt_after - planet.global_position)
+	check(local_seg_after.distance_to(local_seg) < 0.002, "Wegpunkt bleibt starr auf der Oberflaeche")
 
 
 # --- Marker, Karte, Linie ----------------------------------------------------
@@ -452,16 +633,23 @@ func test_marker_picking_click_vs_drag_and_card_close() -> void:
 	var started: Array = []
 	screen.mission_selected.connect(func(pid: String, lid: String) -> void: selected.append("%s/%s" % [pid, lid]))
 	screen.mission_started.connect(func(pid: String, lid: String) -> void: started.append("%s/%s" % [pid, lid]))
-	# Druck auf Marker + Bewegung: keine Drehung, keine Auswahl, kein Start.
+	# Druck auf Marker + Bewegung ueber der Schwelle: Zug dreht, waehlt nicht, startet nicht.
 	var yaw_a := planet.yaw()
 	screen.pointer_down(echo_pos)
-	check(not screen._drag_active and screen._pressed_marker == "echo_base", "Marker-Press startet keinen Dreh-Kandidaten")
+	check(not screen._drag_active and screen._pressed_marker == "echo_base", "Marker-Press ist noch kein Zug")
 	screen.pointer_move(echo_pos + Vector2(45.0, 14.0))
+	check(screen._drag_active, "Zug ab Marker wird zur Drehung")
+	check(screen._pressed_marker.is_empty(), "Zug verwirft den Marker-Klick")
 	screen.pointer_up(echo_pos + Vector2(45.0, 14.0))
-	check_almost_eq(planet.yaw(), yaw_a, 0.0001, "Ziehen ab Marker dreht nicht")
+	check(planet.yaw() > yaw_a + 0.05, "Ziehen ab Marker dreht den Planeten")
 	check_eq(selected.size(), 0, "Ziehen ab Marker waehlt nicht")
 	check_eq(started.size(), 0)
-	# Sauberer Klick waehlt die Mission.
+	planet.controller.velocity = Vector2.ZERO
+	# Sauberer Klick waehlt die Mission (nach Zuruecksetzen der Ausrichtung).
+	planet.set_orientation(0.0, 0.0)
+	_refresh_screen(screen)
+	echo_pos = screen.get_marker_screen_pos("echo_base")
+	yaw_a = planet.yaw()
 	screen.pointer_down(echo_pos)
 	screen.pointer_up(echo_pos)
 	check_eq(selected, ["hoth/echo_base"])
@@ -534,7 +722,7 @@ func test_connector_path_starts_at_marker_and_avoids_planet_disc() -> void:
 	var planet := screen.get_planet()
 	var card := screen.get_card()
 	var connector := screen.get_connector()
-	for level_id in ["echo_base", "frozen_lake", "glacier_fortress"]:
+	for level_id in ["echo_base", "whiteout_canyon", "frozen_lake"]:
 		planet.reset_orientation()
 		planet.controller.velocity = Vector2.ZERO
 		if not screen.get_selected_mission().is_empty():
@@ -570,14 +758,34 @@ func test_connector_path_starts_at_marker_and_avoids_planet_disc() -> void:
 		check(mid.distance_to(center) > radius - 1.0, "Energieimpuls laeuft auf der Aussenschiene")
 
 
+func _face_marker(screen: GalaxySelection, planet: PlanetProjection, level_id: String) -> void:
+	planet.reset_orientation()
+	planet.controller.velocity = Vector2.ZERO
+	var marker := planet.get_marker(level_id)
+	if marker != null:
+		var dir_now := (marker.anchor_world() - planet.global_position).normalized()
+		var dir_target := (screen.get_camera().global_position - planet.global_position).normalized()
+		var angle := dir_now.angle_to(dir_target)
+		if angle > 0.001:
+			var axis := dir_now.cross(dir_target)
+			if axis.length_squared() < 0.000001:
+				axis = screen.get_camera().global_transform.basis.x
+			planet.controller.set_world_extra_quaternion(Quaternion(axis.normalized(), angle))
+			planet._apply_rotation()
+	screen._update_markers_screen()
+
+
 func test_mission_card_content_geometry_lock_and_completed_states() -> void:
 	var screen := _open_zoomed()
+	var planet := screen.get_planet()
 	var card := screen.get_card()
 	var ids := CampaignData.level_ids_for("hoth")
 	var previews: Array = []
 	var view := screen.get_root_control().size
 	for i in ids.size():
 		var id := ids[i]
+		_face_marker(screen, planet, id)
+		check(screen.get_visible_marker_ids().has(id), "%s ist angeflogen sichtbar" % id)
 		screen.select_mission(id)
 		check(card.is_showing(), "%s Karte erscheint" % id)
 		var details := card.get_details()
@@ -624,6 +832,7 @@ func test_mission_card_content_geometry_lock_and_completed_states() -> void:
 		for b in range(a + 1, previews.size()):
 			check(previews[a] != previews[b], "Vorschaubilder %d und %d sind verschieden" % [a, b])
 	# Fortschritt: Level 1 abschliessen -> Karte zeigt Abschluss/Bestwertung, Start bleibt moeglich.
+	_face_marker(screen, planet, "echo_base")
 	_game._progress.complete("hoth", "echo_base", {"best_wave": 10, "lives_left": 14, "medals": 4, "rating": "A", "rating_score": 480, "objectives": {"base_defender": true}})
 	screen.refresh_progress()
 	screen.select_mission("echo_base")
@@ -707,7 +916,17 @@ func test_placeholder_planets_zoom_rotate_and_return_to_hoth() -> void:
 	check_eq(screen.get_state_name(), "ZOOMED")
 	check_eq(screen.get_active_planet_id(), "hoth")
 	check_eq(screen.get_selected_planet(), "hoth")
-	check_eq(screen.get_visible_marker_ids().size(), 6, "alle sechs Hoth-Marker wieder sichtbar")
+	check_eq(screen.get_visible_marker_ids().size(), 3, "drei frontseitige Hoth-Marker wieder sichtbar")
+	# Rueckseitige Marker erscheinen nach einer Halbdrehung.
+	var hoth_p := screen.get_hoth_planet()
+	hoth_p.rotate_view(PI, 0.0)
+	_refresh_screen(screen)
+	check_eq(screen.get_visible_marker_ids().size(), 3, "drei rueckseitige Marker nach Drehung sichtbar")
+	for back_id in ["abandoned_iceworks", "shattered_ridge", "glacier_fortress"]:
+		check(screen.get_visible_marker_ids().has(back_id), "%s auf der Rueckseite erreichbar" % back_id)
+	hoth_p.reset_orientation()
+	hoth_p.controller.velocity = Vector2.ZERO
+	_refresh_screen(screen)
 	check_eq(str(screen.get_marker_meta("echo_base").get("status", "")), "completed", "Freischaltung erhalten")
 	check_eq(str(screen.get_marker_meta("whiteout_canyon").get("status", "")), "available")
 	check_eq(str(screen.get_marker_meta("frozen_lake").get("status", "")), "locked")
@@ -750,7 +969,7 @@ func test_planet_switch_overview_zoom_and_ui_navigation() -> void:
 	check_eq(screen.get_selected_planet(), "hoth")
 	screen.complete_transition_now()
 	check_eq(screen.get_state_name(), "ZOOMED")
-	check_eq(screen.get_visible_marker_ids().size(), 6)
+	check_eq(screen.get_visible_marker_ids().size(), 3)
 	# Pfeiltaste rechts in der Fokusansicht wechselt direkt mit Animation.
 	screen._unhandled_input(_key(KEY_RIGHT))
 	check_eq(screen.get_state_name(), "SWITCHING")
@@ -768,7 +987,7 @@ func test_planet_switch_overview_zoom_and_ui_navigation() -> void:
 	screen.complete_transition_now()
 	check_eq(screen.get_state_name(), "ZOOMED")
 	check_eq(screen.get_active_planet_id(), "hoth")
-	check_eq(screen.get_visible_marker_ids().size(), 6)
+	check_eq(screen.get_visible_marker_ids().size(), 3)
 	# Esc in der Fokusansicht fuehrt in die Systemuebersicht zurueck.
 	screen._unhandled_input(_key(KEY_ESCAPE))
 	check_eq(screen.get_state_name(), "RETURNING")
@@ -782,7 +1001,7 @@ func test_planet_switch_overview_zoom_and_ui_navigation() -> void:
 
 func test_activation_sequence_deactivation_and_panels() -> void:
 	check(not _screen().is_open())
-	_game.main_menu.get_button("start").pressed.emit()
+	_game._open_campaign()
 	var screen := _screen()
 	check_eq(screen.get_state_name(), "ACTIVATING")
 	var projector := screen.get_projector()
@@ -860,14 +1079,17 @@ func test_mission_start_guard_single_start_and_campaign_return() -> void:
 	check(not screen.is_open())
 	card.get_start_button().pressed.emit()
 	check_eq(started.size(), 2, "nach dem Start kein weiteres Signal")
-	# Nach der Partie zurueck zur Planetenauswahl (End-Overlay-Knopf).
+	# Nach der Partie zurueck ins Hauptquartier; der Strategietisch oeffnet die Auswahl erneut (End-Overlay-Knopf).
 	_game._finish_battle(false)
 	check(_game.hud.is_end_overlay_visible())
 	var campaign_button := _game.hud.get_end_campaign_button()
 	check_not_null(campaign_button)
 	campaign_button.pressed.emit()
 	check(_game.is_in_menu() and not _game.is_playing())
-	check(screen.is_open(), "Rueckkehr zur holografischen Auswahl")
+	check(_game.is_headquarters_open(), "Rueckkehr ins Hauptquartier nach der Partie")
+	check(not screen.is_open(), "Auswahl nach der Partie geschlossen")
+	_game.headquarters.activate_station("strategy_table")
+	check(screen.is_open(), "Strategietisch oeffnet die holografische Auswahl")
 	check_eq(screen.get_state_name(), "ACTIVATING")
 	screen.complete_transition_now()
 	check_eq(screen.get_state_name(), "OVERVIEW")
@@ -953,7 +1175,7 @@ func test_scene_structure_meshes_markers_and_projector() -> void:
 	check(viewport.transparent_bg and viewport.own_world_3d)
 	check(viewport.msaa_3d == Viewport.MSAA_4X)
 	check_eq(screen.get_camera().fov, 42.0)
-	# Oberflaeche: 5120 flache Dreiecke, Facettenfarben, Relief, keine Spalten an gemeinsamen Kanten.
+	# Oberflaeche: 1280 flache Dreiecke (Low-Poly-Facetten), Facettenfarben, Relief, keine Spalten an gemeinsamen Kanten.
 	var surface := planet.get_node("Orientation/Surface") as MeshInstance3D
 	check_not_null(surface)
 	var mesh := surface.mesh as ArrayMesh
@@ -961,7 +1183,7 @@ func test_scene_structure_meshes_markers_and_projector() -> void:
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-	check_eq(verts.size(), 5120 * 3, "Hoth hat 5120 Dreiecke")
+	check_eq(verts.size(), 1280 * 3, "Hoth hat 1280 Dreiecke")
 	check_eq(normals.size(), verts.size())
 	check_eq(colors.size(), verts.size())
 	var unique_colors := {}
@@ -992,14 +1214,21 @@ func test_scene_structure_meshes_markers_and_projector() -> void:
 	check(shared > 1000, "Dreiecke teilen Eckpunkte")
 	check_eq(seam_errors, 0, "keine Spalten zwischen benachbarten Dreiecken")
 	# Holografische Schalen: Raster deaktiviert, Wolken und Atmosphaere aktiv.
-	var grid := planet.get_node("Orientation/HoloGrid") as MeshInstance3D
+	# Die transparente Blase (HoloShell: Atmosphere + HoloGrid) ist eine eigene Schicht
+	# ausserhalb des Rotationsrahmens; Wolken liegen auf der Oberflaeche (Orientation).
+	var holo_shell := planet.get_node_or_null("HoloShell") as Node3D
+	check_not_null(holo_shell, "HoloShell (transparente Blase) vorhanden")
+	var grid := planet.get_node("HoloShell/HoloGrid") as MeshInstance3D
 	check_not_null(grid)
 	check(grid.material_override is ShaderMaterial)
 	check(not grid.visible, "flaechendeckendes Holo-Raster ausgeblendet")
-	for shell_name in ["Clouds", "Atmosphere"]:
-		var shell := planet.get_node_or_null("Orientation/%s" % shell_name) as MeshInstance3D
-		check_not_null(shell, "%s vorhanden" % shell_name)
-		check(shell.visible and shell.material_override is ShaderMaterial)
+	var atmo := planet.get_node_or_null("HoloShell/Atmosphere") as MeshInstance3D
+	check_not_null(atmo, "Atmosphere vorhanden")
+	check(atmo.visible and atmo.material_override is ShaderMaterial, "transparente Blase bleibt aktiv")
+	check_almost_eq(PlanetProjection.ATMO_RADIUS, 1.085, 0.0001, "Blase behaelt ihren Abstand")
+	var clouds := planet.get_node_or_null("Orientation/Clouds") as MeshInstance3D
+	check_not_null(clouds, "Clouds vorhanden")
+	check(clouds.visible and clouds.material_override is ShaderMaterial)
 	check_not_null(planet.get_node_or_null("OrbitRings/OrbitRingA"))
 	check_not_null(planet.get_node_or_null("OrbitRings/OrbitRingB"))
 	check_not_null(planet.get_node_or_null("OrbitRings/ActivateRing"))
@@ -1012,6 +1241,12 @@ func test_scene_structure_meshes_markers_and_projector() -> void:
 		var dir_local := marker.position.normalized()
 		check(marker.planet_id == "hoth" and marker.level_id == id)
 		check_almost_eq(marker.position.length(), planet.surface_radius_for_dir(dir_local) + 0.005, 0.002, "%s sitzt auf der Kugel" % id)
+		# Jeder Marker haengt im Rotationsrahmen des inneren Planeten (Orientation/Markers),
+		# nicht an der Hologramm-Blase.
+		check_eq(marker.get_parent().name, "Markers", "%s haengt an der Marker-Gruppe des inneren Planeten" % id)
+		check_eq(marker.get_parent().get_parent(), planet.get_node("Orientation"), "%s haengt am Rotationsknoten des inneren Planeten" % id)
+		check(marker.get_parent().transform.is_equal_approx(Transform3D.IDENTITY), "%s ohne Zusatzversatz in der Gruppe" % id)
+		check(not holo_shell.is_ancestor_of(marker), "%s haengt nicht an der Blase" % id)
 		var outward := (marker.global_position - planet.global_position).normalized()
 		check_almost_eq(marker.global_transform.basis.y.normalized().dot(outward), 1.0, 0.001, "%s zeigt radial nach aussen" % id)
 		check_eq(marker.status, "available" if i == 0 else "locked")
@@ -1024,8 +1259,9 @@ func test_scene_structure_meshes_markers_and_projector() -> void:
 		check_not_null(p)
 		check_eq(p.marker_order.size(), 0, "%s ohne Missionspunkte" % pid)
 		check_not_null(p.get_node_or_null("Orientation/Surface"))
-		check_not_null(p.get_node_or_null("Orientation/Atmosphere"))
-		check(not p.get_node("Orientation/HoloGrid").visible)
+		check_not_null(p.get_node_or_null("Orientation/Markers"))
+		check_not_null(p.get_node_or_null("HoloShell/Atmosphere"))
+		check(not p.get_node("HoloShell/HoloGrid").visible)
 	# Projektor: neue Bausteine, Kern, Strahl, Partikel, Licht.
 	for node_name in ["OuterDais", "DaisTrim", "BaseRing", "StepPlate", "InnerDeck", "EmitterWell", "CoreChamber", "CoreLens",
 			"EnergyRing0", "EnergyRing1", "EnergyRing2", "EnergyRing3", "LensArray", "RadialChannels", "ContactPads", "DeckStuds", "RimTicks",
@@ -1046,3 +1282,86 @@ func test_scene_structure_meshes_markers_and_projector() -> void:
 	check_almost_eq(screen._cam_blend, 1.0, 0.001)
 	check(screen.get_camera().global_position.distance_to(GalaxySelection.CAM_ZOOM_POS) < 0.01)
 	check_almost_eq(screen.get_camera().fov, 42.0, 0.001)
+
+
+# --- Oberflaeche: Wicklung und gemeinsame Rotationsquelle ---------------------
+
+func _surface_front_counts(mesh_instance: MeshInstance3D) -> Dictionary:
+	var mesh := mesh_instance.mesh as ArrayMesh
+	if mesh == null:
+		return {"total": 0, "front_out": 0, "normals_out": 0}
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var total := 0
+	var front_out := 0
+	var normals_out := 0
+	for i in range(0, verts.size(), 3):
+		var a := verts[i]
+		var b := verts[i + 1]
+		var c := verts[i + 2]
+		var centroid := (a + b + c).normalized()
+		# Godot zeichnet die Vorderseite im Uhrzeigersinn von aussen gesehen: die
+		# Frontnormale zeigt entgegen (b-a)x(c-a).
+		var front := -(b - a).cross(c - a)
+		total += 1
+		if front.dot(centroid) > 0.0:
+			front_out += 1
+		if normals.size() == verts.size() and normals[i].dot(centroid) > 0.0:
+			normals_out += 1
+	return {"total": total, "front_out": front_out, "normals_out": normals_out}
+
+
+func test_surface_front_faces_outward_and_rotates_with_markers_and_route() -> void:
+	var screen := _open_zoomed()
+	# 1) Die sichtbare Oberflaeche zeigt mit der Vorderseite nach aussen. Sonst
+	#    verwirft cull_back die Vorderseite und die Kugel wird von innen (Rueckseite)
+	#    gezeichnet: die sichtbare Oberflaeche laeuft dann optisch entgegen den
+	#    Markern und der Route, die mit demselben Knoten drehen.
+	for pid in ["hoth", "unknown_02", "unknown_03"]:
+		var p := screen.get_planet_by_id(pid)
+		var surf := p.get_node("Orientation/Surface") as MeshInstance3D
+		var fc := _surface_front_counts(surf)
+		check(int(fc["total"]) > 1000, "%s: Oberflaechen-Dreiecke vorhanden (%d)" % [pid, int(fc["total"])])
+		check_eq(int(fc["front_out"]), int(fc["total"]), "%s: jedes Oberflaechen-Dreieck zeigt mit der Vorderseite nach aussen" % pid)
+		check_eq(int(fc["normals_out"]), int(fc["total"]), "%s: Flaechennormalen zeigen nach aussen" % pid)
+		check(surf.material_override is ShaderMaterial, "%s: Oberflaechen-Shader aktiv" % pid)
+		var clouds := p.get_node("Orientation/Clouds") as MeshInstance3D
+		var fcc := _surface_front_counts(clouds)
+		check_eq(int(fcc["front_out"]), int(fcc["total"]), "%s: Wolkenhuelle ist aussen-orientiert" % pid)
+	# 2) Oberflaeche, Marker und Route haengen am selben Rotationsknoten; die Blase nicht.
+	var hoth := screen.get_hoth_planet()
+	var orient := hoth.get_node("Orientation") as Node3D
+	var surf := hoth.get_node("Orientation/Surface") as MeshInstance3D
+	var markers_root := hoth.get_node("Orientation/Markers") as Node3D
+	var route := hoth.get_mission_route()
+	check_eq(surf.get_parent(), orient, "Oberflaeche haengt am Rotationsknoten")
+	check_eq(markers_root.get_parent(), orient, "Markergruppe haengt am Rotationsknoten")
+	check_eq(route.get_parent(), orient, "Kampagnenroute haengt am Rotationsknoten")
+	var holo_shell := hoth.get_node("HoloShell") as Node3D
+	check(not orient.is_ancestor_of(holo_shell), "Blase haengt nicht am Rotationsknoten")
+	check(not orient.is_ancestor_of(holo_shell.get_node("Atmosphere")), "Atmosphaere der Blase haengt nicht am Rotationsknoten")
+	hoth.set_idle_rotation(false)
+	_refresh_screen(screen)
+	# Wurzelpunkt des Markers (Sitz auf der Oberflaeche); die Spitze (anchor_world)
+	# skaliert mit der Einblendung, der Fusspunkt nicht.
+	var before := {}
+	for lid in hoth.marker_order:
+		var m := hoth.get_marker(lid)
+		before[lid] = orient.to_local(m.global_position)
+	var seg_local_before := orient.to_local(route.segment_points_world(0, 9)[0])
+	hoth.rotate_view(0.62, 0.18)
+	_refresh_screen(screen)
+	var q_orient := orient.global_transform.basis.get_rotation_quaternion()
+	var q_ctrl := hoth.controller.basis().get_rotation_quaternion()
+	check(q_orient.angle_to(q_ctrl) < 0.001, "Rotation kommt aus dem PlanetRotationController")
+	check(surf.global_transform.basis.get_rotation_quaternion().angle_to(q_orient) < 0.0005, "Oberflaeche erhaelt exakt die Rotation des Orientierungsknotens")
+	for lid in hoth.marker_order:
+		var m2 := hoth.get_marker(lid)
+		var local_now := orient.to_local(m2.global_position)
+		check(local_now.distance_to(before[lid]) < 0.001, "%s bleibt im Rotationsraum an derselben Stelle" % lid)
+		check_eq(m2.get_parent().get_parent(), orient, "%s dreht mit demselben Knoten wie die Oberflaeche" % lid)
+	var seg_local_after := orient.to_local(route.segment_points_world(0, 9)[0])
+	check(seg_local_after.distance_to(seg_local_before) < 0.002, "Wegpunkt bleibt im Rotationsraum an derselben Stelle")
+	hoth.reset_orientation()
+	_refresh_screen(screen)

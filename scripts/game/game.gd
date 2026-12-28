@@ -23,9 +23,13 @@ const ENEMY_SCENE := preload("res://scenes/enemies/enemy_basic.tscn")
 const PAUSE_MENU_SCRIPT := preload("res://scripts/ui/pause_menu.gd")
 const GUIDE_PANEL_SCRIPT := preload("res://scripts/ui/guide_panel.gd")
 const PLACEMENT_PREVIEW_SCRIPT := preload("res://scripts/entities/placement_preview.gd")
+const TOWER_VISUAL_POOL_SCRIPT := preload("res://scripts/entities/tower_visual_pool.gd")
+const VISUAL_WARMUP_SCRIPT := preload("res://scripts/game/visual_warmup.gd")
 const SPACE_BACKDROP_SCRIPT := preload("res://scripts/world/space_backdrop.gd")
 const GALAXY_SELECTION_SCENE := preload("res://scenes/galaxy_selection.tscn")
+const HEADQUARTERS_SCENE := preload("res://scenes/headquarters.tscn")
 const SKILL_PANEL_SCRIPT := preload("res://scripts/ui/skill_tree_panel.gd")
+const SAVE_SLOTS_PANEL_SCRIPT := preload("res://scripts/ui/save_slots_panel.gd")
 ## Dauer der Ionenschwäche nach Ionentreffern (Sekunden, Grundlage für „Kontrollierter Angriff").
 const ION_WEAK_TIME := 3.5
 ## Gegnertypen mit eigenem Ersthinweis (einmal je Schlacht, als Toast in der Warteschlange).
@@ -62,10 +66,21 @@ var guide_panel: CanvasLayer = null
 ## auf dieselbe Instanz erhalten, damit bestehende Prüfungen weiter funktionieren.
 var galaxy_selection: GalaxySelection = null
 var campaign_screen: GalaxySelection = null
+## Phase 3: Interaktives 3D-Hauptquartier (Hub zwischen Hauptmenue, Planetenauswahl und Missionen).
+var headquarters: Headquarters = null
+## True, solange die Planetenauswahl ueber den Strategietisch des Hauptquartiers geoeffnet wurde.
+var _galaxy_from_hq: bool = false
+## Gewaehltes Level fuer den naechsten HQ-Besuch (z. B. nach einer Mission).
+var _hq_selected_level_hint: String = ""
 
 var _enemy_pool: NodePool
 var _combat_fx: CombatFX = null
 var _placement_preview: Node3D = null
+## Vorrat fertig gebauter Turmmodelle (verhindert Bau-Ruckler beim Auswählen/Platzieren).
+var _tower_visual_pool: TowerVisualPool = null
+## Hält nach Grafikwechseln die Render-Pipelines der Turm-/Gegnermodelle warm.
+var _visual_warmup: VisualWarmup = null
+var _warmup_graphics_signature: String = ""
 var _space_backdrop: Node3D = null
 var _space_mode: bool = false
 var _trooper_spawn_counter: int = 0
@@ -125,6 +140,19 @@ var _repair_fx_timers: Dictionary = {}
 var _ability_ready_flags: Dictionary = {}
 var _refreshing_auras: bool = false
 
+# --- Phase 2: Kampagnen-Speichersystem (drei Speicherplätze, Autosave, Checkpoints) ------
+var save_manager: SaveManager = null
+var save_slots_panel: SaveSlotsPanel = null
+## Aktiver Speicherplatz 1..3 (0 = keiner; im Legacy-Testmodus oder ohne Speicherrecht).
+var active_slot: int = 0
+var _playtime_base: float = 0.0
+var _playtime_session: float = 0.0
+var _manual_save_pending: bool = false
+var _last_save_ok: bool = true
+var _last_checkpoint_wave: int = -1
+var _last_checkpoint_level: String = ""
+var _last_checkpoint_saved_at: String = ""
+
 # --- Phase 2: Routen, dynamische Ereignisse, Vorbereitungsfenster, Missionsziele ------
 var dynamic_events: DynamicEventManager = null
 var objectives: MissionObjectives = null
@@ -157,10 +185,19 @@ func _ready() -> void:
 	_combat_fx = CombatFX.new()
 	_combat_fx.name = "CombatFX"
 	add_child(_combat_fx)
+	_tower_visual_pool = TOWER_VISUAL_POOL_SCRIPT.new()
+	_tower_visual_pool.name = "TowerVisualPool"
+	add_child(_tower_visual_pool)
+	# Vorlagen aller Turmmodelle einmal beim Laden bauen, nicht erst beim Grafikwechsel/Warm-up.
+	_tower_visual_pool.prewarm()
 	_placement_preview = PLACEMENT_PREVIEW_SCRIPT.new()
 	_placement_preview.name = "PlacementPreview"
 	_placement_preview.visible = false
 	add_child(_placement_preview)
+	_visual_warmup = VISUAL_WARMUP_SCRIPT.new()
+	_visual_warmup.name = "VisualWarmup"
+	add_child(_visual_warmup)
+	_visual_warmup.setup(self, _tower_visual_pool, _placement_preview as PlacementPreview, camera as Camera3D)
 	_space_backdrop = SPACE_BACKDROP_SCRIPT.new()
 	_space_backdrop.name = "SpaceBackdrop"
 	_space_backdrop.visible = false
@@ -170,7 +207,7 @@ func _ready() -> void:
 	# Zentraler Schadensauflöser: Schildträger-Aura, Energieschilde, Bossphasen-Schild,
 	# Synergie-Markierungen und Ionen-Effekte laufen für alle Projektile über _apply_damage.
 	projectile_pool.damage_resolver = Callable(self, "_resolve_projectile_damage")
-	_progress = CampaignProgress.load_default()
+	_init_save_system()
 
 	# Phase 2: zentrale Manager für dynamische Ereignisse und Missionsziele.
 	dynamic_events = DynamicEventManager.new()
@@ -209,10 +246,15 @@ func _ready() -> void:
 	hud.ability_pressed.connect(_on_ability_pressed)
 	hud.skill_tree_pressed.connect(_on_skill_tree_pressed)
 
-	main_menu.start_pressed.connect(_open_campaign)
+	main_menu.start_pressed.connect(_on_menu_start_pressed)
+	main_menu.continue_pressed.connect(_on_continue_pressed)
+	main_menu.slots_pressed.connect(func() -> void: _on_save_slots_pressed())
 	main_menu.settings_pressed.connect(func() -> void: open_settings())
 	main_menu.help_pressed.connect(func() -> void: open_guide_from_menu())
 	main_menu.quit_pressed.connect(_on_quit_pressed)
+	main_menu.slot_continue_requested.connect(_on_slot_continue_requested)
+	main_menu.slot_new_campaign_requested.connect(_on_slot_new_campaign_requested)
+	main_menu.ui_sound_requested.connect(_on_menu_ui_sound_requested)
 
 	pause_menu = PAUSE_MENU_SCRIPT.new()
 	pause_menu.name = "PauseMenu"
@@ -220,6 +262,7 @@ func _ready() -> void:
 	pause_menu.resume_pressed.connect(close_pause_menu)
 	pause_menu.settings_pressed.connect(_on_pause_settings)
 	pause_menu.guide_pressed.connect(func() -> void: open_guide(false, true))
+	pause_menu.save_pressed.connect(_on_save_pressed)
 	pause_menu.new_game_pressed.connect(func() -> void: _on_restart_pressed())
 	pause_menu.main_menu_pressed.connect(_return_to_menu)
 	pause_menu.quit_pressed.connect(_on_quit_pressed)
@@ -238,12 +281,30 @@ func _ready() -> void:
 	galaxy_selection.set_progress(_progress)
 	_apply_galaxy_settings()
 
+	headquarters = HEADQUARTERS_SCENE.instantiate() as Headquarters
+	headquarters.name = "Headquarters"
+	add_child(headquarters)
+	headquarters.strategy_table_requested.connect(_on_hq_strategy_table_requested)
+	headquarters.mission_start_requested.connect(_on_hq_mission_start_requested)
+	headquarters.resume_checkpoint_requested.connect(_on_hq_resume_checkpoint_requested)
+	headquarters.main_menu_requested.connect(_on_hq_main_menu_requested)
+	headquarters.settings_requested.connect(_on_hq_settings_requested)
+	headquarters.ui_sound_requested.connect(_on_hq_ui_sound_requested)
+	_apply_hq_settings()
+
 	_skill_panel = SKILL_PANEL_SCRIPT.new()
 	_skill_panel.name = "SkillTreePanel"
 	add_child(_skill_panel)
 	_skill_panel.unlock_requested.connect(_on_skill_unlock_requested)
 	_skill_panel.reset_requested.connect(_on_skill_reset_requested)
 	_skill_panel.closed.connect(_on_skill_tree_closed)
+
+	save_slots_panel = SAVE_SLOTS_PANEL_SCRIPT.new()
+	save_slots_panel.name = "SaveSlotsPanel"
+	add_child(save_slots_panel)
+	save_slots_panel.continue_requested.connect(_on_slot_continue_requested)
+	save_slots_panel.new_campaign_requested.connect(_on_slot_new_campaign_requested)
+	save_slots_panel.close_requested.connect(_on_save_slots_closed)
 
 	settings_panel.applied.connect(_on_settings_applied)
 	settings_panel.cancelled.connect(_on_settings_cancelled)
@@ -284,19 +345,420 @@ func is_victory() -> bool:
 	return _victory
 
 
-## Öffnet nach „Spiel starten“ die holografische Planetenauswahl über dem Hauptmenü.
-func _open_campaign() -> void:
+## „Spiel starten“ im Hauptmenü: richtet den Speicherplatz ein und öffnet das Hauptquartier.
+func _on_menu_start_pressed() -> void:
+	if mode != Mode.MENU:
+		return
+	if settings_panel.is_open() or is_guide_open() or (save_slots_panel != null and save_slots_panel.is_open()):
+		return
+	if galaxy_selection != null and galaxy_selection.is_open():
+		return
+	if headquarters != null and headquarters.is_open():
+		return
+	if not _ensure_slot_for_campaign_start():
+		return
+	_open_headquarters()
+
+
+## Öffnet das 3D-Hauptquartier über dem Hauptmenü (Hub zwischen Menü und Kampagne).
+func _open_headquarters(selected_level_id: String = "") -> bool:
+	if mode != Mode.MENU or headquarters == null:
+		return false
+	if settings_panel.is_open() or is_guide_open() or (save_slots_panel != null and save_slots_panel.is_open()):
+		return false
+	if galaxy_selection != null and galaxy_selection.is_open():
+		return false
+	if active_slot <= 0 and save_manager != null and save_manager.storage_allowed() and not SaveManager.legacy_compat_mode():
+		if not _ensure_slot_for_campaign_start():
+			return false
+	_galaxy_from_hq = false
+	if galaxy_selection != null:
+		galaxy_selection.close_instant()
+	_apply_hq_settings()
+	var suggested := selected_level_id
+	if not HothLevels.has_level(suggested):
+		suggested = _hq_selected_level_hint if HothLevels.has_level(_hq_selected_level_hint) else _hq_suggested_level_id()
+	main_menu.close_instant()
+	headquarters.open(_progress, _hq_context(suggested))
+	if audio != null:
+		audio.play("ui_open")
+		audio.set_ambience_state("hq")
+		audio.play_music("campaign")
+	return true
+
+
+## Naechste sinnvolle Mission: erste freigeschaltete, noch offene Mission; sonst die letzte freie.
+func _hq_suggested_level_id() -> String:
+	if _progress != null:
+		for lid in HothLevels.ORDER:
+			if _progress.is_unlocked("hoth", lid) and not _progress.is_completed("hoth", lid):
+				return lid
+		for i in range(HothLevels.ORDER.size() - 1, -1, -1):
+			var lid2 := HothLevels.ORDER[i]
+			if _progress.is_unlocked("hoth", lid2):
+				return lid2
+	return HothLevels.DEFAULT_LEVEL_ID
+
+
+## Kontext fuer das Hauptquartier: Speicherplatz, Checkpoint und Missionsvorschlag.
+## Alle Werte kommen aus SaveManager/CampaignProgress; das HQ speichert nichts selbst.
+func _hq_context(suggested: String = "") -> Dictionary:
+	var ctx := {
+		"slot_label": "Lokaler Fortschritt",
+		"has_checkpoint": false,
+		"checkpoint_level_id": "",
+		"checkpoint_level_name": "",
+		"checkpoint_wave": 0,
+		"suggested_level_id": suggested if HothLevels.has_level(suggested) else _hq_suggested_level_id(),
+	}
+	if active_slot > 0 and save_manager != null and save_manager.storage_allowed():
+		ctx["slot_label"] = "Speicherplatz %d" % active_slot
+		var info := save_manager.slot_info(active_slot)
+		if bool(info.get("has_checkpoint", false)):
+			ctx["has_checkpoint"] = true
+			ctx["checkpoint_level_id"] = str(info.get("checkpoint_level_id", ""))
+			ctx["checkpoint_level_name"] = str(info.get("checkpoint_level_name", ""))
+			ctx["checkpoint_wave"] = int(info.get("checkpoint_wave", 0))
+	return ctx
+
+
+func get_headquarters() -> Headquarters:
+	return headquarters
+
+
+func is_headquarters_open() -> bool:
+	return headquarters != null and headquarters.is_open()
+
+
+## Strategietisch: oeffnet die bestehende 3D-Planetenauswahl ueber dem Hauptquartier.
+func _on_hq_strategy_table_requested() -> void:
+	if mode != Mode.MENU or headquarters == null or not headquarters.is_open():
+		return
+	_open_campaign(true)
+
+
+## Missionsstart aus der Besprechung: nutzt die bestehende Freischaltungspruefung und
+## die bestehende Startlogik (start_new_game).
+func _on_hq_mission_start_requested(level_id: String) -> void:
+	if mode != Mode.MENU or headquarters == null or not headquarters.is_open():
+		return
+	if not HothLevels.has_level(level_id):
+		return
+	if _progress != null and not _progress.is_unlocked("hoth", level_id):
+		if audio != null:
+			audio.play("ui_error")
+		return
+	_hq_selected_level_hint = level_id
+	start_new_game(level_id)
+
+
+## „Einsatz fortsetzen“ im Hauptquartier: laedt den Checkpoint aus dem aktiven Slot
+## und nimmt die Schlacht ueber die bestehende Checkpoint-Wiederaufnahme wieder auf.
+func _on_hq_resume_checkpoint_requested() -> void:
+	if mode != Mode.MENU or headquarters == null or not headquarters.is_open():
+		return
+	if save_manager == null or active_slot <= 0 or not save_manager.storage_allowed() or SaveManager.legacy_compat_mode():
+		headquarters.refresh(_progress, _hq_context(_hq_selected_level_hint))
+		return
+	var res := save_manager.load_slot(active_slot)
+	if not bool(res.get("ok", false)):
+		headquarters.refresh(_progress, _hq_context(_hq_selected_level_hint))
+		return
+	var data: Dictionary = res["data"]
+	_apply_save_data(data, active_slot, false)
+	var checkpoint: Dictionary = data.get("active_checkpoint", {}) if data.get("active_checkpoint") is Dictionary else {}
+	if checkpoint.is_empty() or not HothLevels.has_level(str(checkpoint.get("level_id", ""))):
+		headquarters.refresh(_progress, _hq_context(_hq_selected_level_hint))
+		return
+	_start_checkpoint_battle(checkpoint)
+
+
+func _on_hq_main_menu_requested() -> void:
+	if mode != Mode.MENU:
+		return
+	if audio != null:
+		audio.play("ui_back")
+	_enter_menu(false)
+
+
+func _on_hq_settings_requested() -> void:
+	if mode != Mode.MENU or headquarters == null or not headquarters.is_open():
+		return
+	headquarters.set_input_enabled(false)
+	open_settings()
+
+
+func _on_hq_ui_sound_requested(event_name: String) -> void:
+	if audio != null and not event_name.is_empty() and AudioDefs.events().has(event_name):
+		audio.play(event_name)
+
+
+## Hover-/Klicklaute des Hauptmenüs über dieselbe UI-Sound-Architektur wie im HQ.
+func _on_menu_ui_sound_requested(event_name: String) -> void:
+	if audio != null and not event_name.is_empty() and AudioDefs.events().has(event_name):
+		audio.play(event_name)
+
+
+## Öffnet die bestehende holografische Planetenauswahl. `from_hq` = über den
+## Strategietisch des Hauptquartiers (Zurück führt dann wieder ins HQ statt ins Menü).
+## Ohne aktiven Speicherplatz wird im Normalbetrieb automatisch eine neue Kampagne im
+## ersten freien Speicherplatz begonnen; sind alle drei belegt, öffnet sich die Auswahl.
+func _open_campaign(from_hq: bool = false) -> void:
 	if mode != Mode.MENU or galaxy_selection == null or galaxy_selection.is_open():
 		return
-	if settings_panel.is_open() or is_guide_open():
+	if settings_panel.is_open() or is_guide_open() or (save_slots_panel != null and save_slots_panel.is_open()):
+		return
+	if not _ensure_slot_for_campaign_start():
+		if from_hq and headquarters != null and headquarters.is_open():
+			headquarters.set_galaxy_open(false)
 		return
 	_apply_galaxy_settings()
 	galaxy_selection.set_progress(_progress)
-	main_menu.close_animated()
+	if from_hq and headquarters != null and headquarters.is_open():
+		_galaxy_from_hq = true
+		headquarters.set_galaxy_open(true)
+	else:
+		_galaxy_from_hq = false
+		if headquarters != null:
+			headquarters.close_instant()
+		main_menu.close_animated()
 	galaxy_selection.open()
 	if audio != null:
 		audio.play("ui_open")
 		audio.play_music("campaign")
+
+
+# =====================================================================================
+#  Phase 2: Speichersystem – Initialisierung, Speicherplätze, Autosave, Checkpoints
+# =====================================================================================
+
+## Lädt beim Start den letzten gültigen Speicherplatz (bzw. migriert die alte
+## CampaignProgress-Datei) und bindet den Kampagnenfortschritt an das Spiel.
+func _init_save_system() -> void:
+	_progress = CampaignProgress.new()
+	save_manager = SaveManager.new()
+	active_slot = 0
+	_playtime_base = 0.0
+	_playtime_session = 0.0
+	if not save_manager.storage_allowed():
+		_progress = CampaignProgress.new()
+		return
+	if not SaveManager.legacy_compat_mode():
+		save_manager.migrate_legacy_if_needed()
+	var slot_id := save_manager.last_slot()
+	if slot_id > 0:
+		var res := save_manager.load_slot(slot_id)
+		if bool(res.get("ok", false)):
+			_apply_save_data(res["data"] as Dictionary, slot_id, false)
+			return
+	if SaveManager.legacy_compat_mode():
+		# Bisheriges Verhalten für Tests/QA mit EB_PROGRESS_PATH (ohne Speicherordner):
+		# Fortschritt wie früher direkt laden, aber keine echten Speicherplätze anzeigen.
+		active_slot = 0
+		_progress = CampaignProgress.load_default()
+
+
+## Bindet einen geladenen Spielstand an das laufende Spiel, ohne die CampaignProgress-
+## Instanz auszutauschen (laufende Referenzen, z. B. Tests, bleiben gültig).
+func _apply_save_data(data: Dictionary, slot_id: int, keep_session_time: bool = false) -> void:
+	if _progress == null:
+		_progress = CampaignProgress.new()
+	if data.get("campaign_data") is Dictionary:
+		_progress.from_dict(data["campaign_data"] as Dictionary)
+	if data.get("mission_records") is Dictionary:
+		_progress.apply_mission_records(data["mission_records"] as Dictionary)
+	active_slot = slot_id
+	var lp: Dictionary = data.get("level_progress", {}) if data.get("level_progress") is Dictionary else {}
+	_playtime_base = maxf(0.0, float(lp.get("playtime_seconds", 0.0)))
+	if not keep_session_time:
+		_playtime_session = 0.0
+	if galaxy_selection != null:
+		galaxy_selection.set_progress(_progress)
+	_refresh_menu_save_state()
+
+
+## Aktualisiert „Fortsetzen" und die Speicherplatz-Zeile im Hauptmenü nach echtem Zustand.
+func _refresh_menu_save_state() -> void:
+	if main_menu == null or save_manager == null:
+		return
+	var occupied := 0
+	if SaveManager.legacy_compat_mode():
+		occupied = 0
+	elif save_manager.storage_allowed():
+		for s in range(1, SaveManager.SLOT_COUNT + 1):
+			if FileAccess.file_exists(save_manager.slot_path(s)):
+				occupied += 1
+	var slots_sub := "%d von %d Speicherplätzen belegt" % [occupied, SaveManager.SLOT_COUNT]
+	var has_continue := false
+	var continue_sub := ""
+	var last := save_manager.last_slot()
+	if last > 0:
+		var info := save_manager.slot_info(last)
+		if bool(info.get("occupied", false)):
+			has_continue = true
+			if bool(info.get("has_checkpoint", false)):
+				continue_sub = "Platz %d · %s · Welle %d" % [last, _short_level_name(str(info.get("checkpoint_level_id", ""))), int(info.get("checkpoint_wave", 0))]
+			else:
+				continue_sub = "Platz %d · %s · %s" % [last, str(info.get("planet_name", "Hoth")), str(info.get("last_level_name", ""))]
+		elif bool(info.get("corrupt", false)):
+			slots_sub = "Platz %d beschädigt · Sicherung prüfen" % last
+	main_menu.set_save_state(has_continue, continue_sub, slots_sub)
+	if save_manager != null:
+		main_menu.set_slot_summaries(save_manager.list_slots())
+
+
+func _short_level_name(level_id: String) -> String:
+	var def := CampaignData.get_level("hoth", level_id)
+	return str(def.get("name", level_id))
+
+
+## „Spiel starten": ohne aktiven Speicherplatz wird eine neue Kampagne im ersten freien
+## Platz begonnen. Sind alle Plätze belegt oder beschädigt, öffnet sich die Speicherplatzwahl.
+func _ensure_slot_for_campaign_start() -> bool:
+	if active_slot > 0 and _progress != null:
+		return true
+	if save_manager == null or not save_manager.storage_allowed():
+		return true
+	if SaveManager.legacy_compat_mode():
+		if active_slot == 0:
+			active_slot = 1
+		return true
+	if save_manager.last_slot() > 0:
+		var last_res := save_manager.load_slot(save_manager.last_slot())
+		if bool(last_res.get("ok", false)):
+			_apply_save_data(last_res["data"] as Dictionary, save_manager.last_slot(), false)
+			return true
+	var infos := save_manager.list_slots()
+	for info in infos:
+		if bool(info.get("empty", false)) and not bool(info.get("backup_available", false)):
+			var slot_id := int(info.get("slot_id", 0))
+			var res := save_manager.create_new_campaign(slot_id, false)
+			if bool(res.get("ok", false)):
+				_apply_save_data(res["data"] as Dictionary, slot_id, false)
+				return true
+	_on_save_slots_pressed("Alle Speicherplätze sind belegt. Wähle einen Platz zum Fortsetzen oder überschreibe ihn.", true)
+	return false
+
+
+## „Fortsetzen": lädt den zuletzt verwendeten gültigen Speicherplatz und stellt entweder
+## den sicheren Checkpoint oder die Kampagnenkarte wieder her.
+func _on_continue_pressed() -> void:
+	if mode != Mode.MENU or save_manager == null or galaxy_selection == null:
+		return
+	if galaxy_selection.is_open() or settings_panel.is_open() or is_guide_open() or (save_slots_panel != null and save_slots_panel.is_open()):
+		return
+	if headquarters != null and headquarters.is_open():
+		return
+	var slot_id := save_manager.continue_slot()
+	if slot_id <= 0:
+		var last := save_manager.last_slot()
+		if last > 0:
+			var info := save_manager.slot_info(last)
+			var msg := "Spielstand auf Speicherplatz %d konnte nicht geladen werden. %s" % [last, "Eine Sicherung ist vorhanden und kann wiederhergestellt werden." if bool(info.get("backup_available", false)) else "Der Spielstand ist beschädigt."]
+			_on_save_slots_pressed(msg, false)
+		else:
+			_on_save_slots_pressed("Keine gespeicherten Kampagnen vorhanden.", false)
+		_refresh_menu_save_state()
+		return
+	_load_and_resume_slot(slot_id)
+
+
+func _load_and_resume_slot(slot_id: int) -> bool:
+	var res := save_manager.load_slot(slot_id)
+	if not bool(res.get("ok", false)):
+		if save_slots_panel != null:
+			save_slots_panel.open(save_manager, active_slot, str(res.get("message", "Spielstand konnte nicht geladen werden.")), false)
+		return false
+	var data: Dictionary = res["data"]
+	_apply_save_data(data, slot_id, false)
+	if save_slots_panel != null:
+		save_slots_panel.close()
+	if audio != null:
+		audio.play("ui_confirm")
+	# Phase 3: Fortsetzen oeffnet immer das Hauptquartier. Ein vorhandener Checkpoint
+	# wird dort in der Missionsbesprechung angezeigt und ueber „Einsatz fortsetzen“
+	# ueber die bestehende Checkpoint-Wiederaufnahme geladen.
+	_hq_selected_level_hint = ""
+	_open_headquarters()
+	return true
+
+
+## Öffnet die Speicherplatz-Auswahl aus dem Hauptmenü (Kampagne laden / Fehlerfall).
+func _on_save_slots_pressed(message: String = "", ok: bool = true) -> void:
+	if mode != Mode.MENU or save_slots_panel == null:
+		return
+	if settings_panel.is_open() or is_guide_open():
+		return
+	if headquarters != null and headquarters.is_open():
+		return
+	# Hauptmenü bleibt als Brückenkulisse stehen; die Kamera steht an der Datenkonsole.
+	if main_menu.is_open():
+		main_menu.enter_station_view("archive", false)
+	else:
+		main_menu.close_instant()
+	if galaxy_selection != null and galaxy_selection.is_open():
+		galaxy_selection.close_instant()
+	save_slots_panel.open(save_manager, active_slot, message, ok)
+	if audio != null:
+		audio.play("ui_open")
+
+
+func _on_save_slots_closed() -> void:
+	if save_slots_panel != null:
+		save_slots_panel.close()
+	# Wurde der aktive Speicherplatz im Menü gelöscht, beginnt „Spiel starten" wieder frisch.
+	if mode == Mode.MENU and active_slot > 0 and save_manager != null and save_manager.storage_allowed() and not SaveManager.legacy_compat_mode():
+		var info := save_manager.slot_info(active_slot)
+		if not bool(info.get("occupied", false)):
+			active_slot = 0
+			_playtime_base = 0.0
+			_playtime_session = 0.0
+			if _progress != null:
+				_progress.from_dict(CampaignProgress.new().to_dict())
+			if galaxy_selection != null:
+				galaxy_selection.set_progress(_progress)
+	if mode == Mode.MENU and galaxy_selection != null and not galaxy_selection.is_open():
+		_refresh_menu_save_state()
+		main_menu.open(true)
+		if audio != null:
+			audio.play("ui_back")
+			audio.play_music("menu")
+
+
+func _on_slot_continue_requested(slot_id: int) -> void:
+	if save_manager == null:
+		return
+	_load_and_resume_slot(slot_id)
+
+
+func _on_slot_new_campaign_requested(slot_id: int) -> void:
+	if save_manager == null:
+		return
+	var res := save_manager.create_new_campaign(slot_id, true)
+	if not bool(res.get("ok", false)):
+		if save_slots_panel != null:
+			save_slots_panel.refresh()
+			save_slots_panel.set_banner(str(res.get("message", "Neue Kampagne konnte nicht angelegt werden.")), false)
+		return
+	_apply_save_data(res["data"] as Dictionary, slot_id, false)
+	if save_slots_panel != null:
+		save_slots_panel.close()
+	if audio != null:
+		audio.play("ui_confirm")
+	_hq_selected_level_hint = ""
+	_open_headquarters()
+
+
+func get_save_manager() -> SaveManager:
+	return save_manager
+
+
+func get_active_slot() -> int:
+	return active_slot
+
+
+func get_save_slots_panel() -> SaveSlotsPanel:
+	return save_slots_panel
 
 
 ## Reicht die relevanten Anzeige-Optionen an die Hologramm-Auswahl weiter.
@@ -329,30 +791,51 @@ func _on_campaign_map_selected(planet_id: String, map_id: String) -> void:
 	_on_campaign_mission_started(planet_id, map_id)
 
 
-## Zurück aus der Hologramm-Auswahl ins Hauptmenü.
+## Zurück aus der Hologramm-Auswahl: aus dem Strategietisch zurueck ins Hauptquartier,
+## sonst wie bisher ins Hauptmenue.
 func _on_campaign_back() -> void:
 	if galaxy_selection != null:
 		galaxy_selection.close_instant()
+	if _galaxy_from_hq:
+		_galaxy_from_hq = false
+		if mode == Mode.MENU and headquarters != null and headquarters.is_open():
+			headquarters.refresh(_progress, _hq_context(_hq_selected_level_hint))
+			headquarters.set_galaxy_open(false)
+			if audio != null:
+				audio.play("ui_back")
+				audio.set_ambience_state("hq")
+				audio.play_music("campaign")
+			return
 	if mode == Mode.MENU:
+		_refresh_menu_save_state()
 		main_menu.open(true)
 		if audio != null:
 			audio.play("ui_back")
 			audio.play_music("menu")
 
 
-## Siegbildschirm: kehrt in den Menuezustand zurueck und oeffnet die Kampagnenkarte.
+## Ergebnisbildschirm: kehrt in den Menuezustand zurueck und oeffnet das Hauptquartier.
+## Die Missionsbesprechung zeigt dort den aktualisierten Kampagnenstand (Rekorde,
+## Freischaltungen) direkt aus CampaignProgress/SaveManager.
 func _on_end_campaign_pressed() -> void:
 	if mode != Mode.PLAYING:
 		return
 	if audio != null:
 		audio.play("ui_back")
+	# Nach der Partie schlaegt die Besprechung die naechste offene Mission vor.
+	_hq_selected_level_hint = ""
 	_enter_menu(false)
-	_open_campaign()
+	_open_headquarters()
 
 
 ## True, solange die Hologramm-Planetenauswahl sichtbar ist.
 func is_campaign_open() -> bool:
 	return galaxy_selection != null and galaxy_selection.is_open()
+
+
+## True, solange die bestehende Planetenauswahl ueber den Strategietisch geoeffnet ist.
+func is_galaxy_from_hq() -> bool:
+	return _galaxy_from_hq
 
 
 ## Startet eine neue Schlacht (aus dem Hauptmenü oder vom End-Overlay).
@@ -362,6 +845,9 @@ func start_new_game(level_id: String = "") -> void:
 		return
 	if not level_id.is_empty() and HothLevels.has_level(level_id):
 		current_level_id = level_id
+	if headquarters != null:
+		headquarters.close_instant()
+	_galaxy_from_hq = false
 	_clear_transient_state()
 	_reset_world()
 	_set_space_mode(false)
@@ -385,6 +871,9 @@ func start_new_game(level_id: String = "") -> void:
 	_update_music_state()
 	if hud != null and not current_level.is_empty():
 		hud.toast_queued("%s · %s" % [str(current_level.get("name", current_level_id)), str(current_level.get("difficulty", ""))])
+	# Modelle und Pipelines für die neue Schlacht vorwärmen (Fraktion kann wechseln).
+	if _visual_warmup != null:
+		_visual_warmup.request_warmup("battle")
 
 
 ## Neustart aus Pausenmenü oder End-Overlay: startet das aktuelle Level neu.
@@ -396,10 +885,14 @@ func _on_restart_pressed() -> void:
 
 func _enter_menu(initial: bool = false) -> void:
 	mode = Mode.MENU
+	if headquarters != null:
+		headquarters.close_instant()
+	_galaxy_from_hq = false
 	_clear_transient_state()
 	_reset_world()
 	_set_space_mode(true)
 	hud.hide_immediately()
+	_refresh_menu_save_state()
 	main_menu.open(not initial)
 	camera.go_to_menu(not initial)
 	_update_time_scale()
@@ -437,6 +930,8 @@ func get_space_backdrop() -> Node3D:
 
 func _return_to_menu() -> void:
 	if mode == Mode.MENU:
+		if headquarters != null and headquarters.is_open():
+			_enter_menu(false)
 		return
 	if audio != null:
 		audio.play("ui_back")
@@ -474,6 +969,8 @@ func _clear_transient_state() -> void:
 		pause_menu.close()
 	if guide_panel != null:
 		guide_panel.close()
+	if save_slots_panel != null:
+		save_slots_panel.close()
 	if galaxy_selection != null:
 		galaxy_selection.close_instant()
 
@@ -492,6 +989,10 @@ func _reset_pointer_state() -> void:
 
 func _reset_world() -> void:
 	_last_resources_audio = -1
+	_manual_save_pending = false
+	_last_checkpoint_wave = -1
+	_last_checkpoint_level = ""
+	_last_checkpoint_saved_at = ""
 	_battle_credits_earned = 0
 	_battle_kills = 0
 	_battle_enemy_deaths = 0
@@ -667,6 +1168,8 @@ func apply_graphics_settings(effective: Dictionary) -> void:
 	vp.msaa_3d = msaa
 	vp.screen_space_aa = screen_aa
 	vp.use_taa = use_taa
+	# Banding-Glättung (Dithering gegen Streifen in Himmel- und Nebelverläufen).
+	vp.use_debanding = effective.get("debanding", true) == true
 	vp.scaling_3d_scale = clampf(float(effective.get("scaling", 1.0)), 0.25, 2.0)
 	var scaling_mode := str(effective.get("scaling_mode", "bilinear"))
 	if scaling_mode == "fsr1":
@@ -681,6 +1184,21 @@ func apply_graphics_settings(effective: Dictionary) -> void:
 
 ## Wendet alle Laufzeit-Einstellungen aus einem (auch ungespeicherten Vorschau-)Datenblock an.
 ## Auflösung/Fenstermodus bleiben settings.apply_current() vorbehalten (Bestätigungsdialog).
+func _apply_hq_settings() -> void:
+	if headquarters == null:
+		return
+	var a11y: Dictionary = settings.data.get("a11y", {})
+	var graphics: Dictionary = settings.data.get("graphics", {})
+	var effective := GameSettings.effective_graphics(graphics)
+	headquarters.set_reduce_motion(a11y.get("reduce_motion", false) == true)
+	headquarters.set_glow_enabled(graphics.get("glow", true) == true)
+	# Partikel (Brückenstaub) nur bei mittlerer oder hoeherer Partikelqualitaet.
+	headquarters.set_effects_enabled(str(effective.get("particles", "high")) != "low")
+	if main_menu != null:
+		main_menu.set_reduce_motion(a11y.get("reduce_motion", false) == true)
+		main_menu.set_glow_enabled(graphics.get("glow", true) == true)
+
+
 func _apply_runtime(data: Dictionary) -> void:
 	var graphics: Dictionary = data["graphics"]
 	var camera_data: Dictionary = data["camera"]
@@ -688,6 +1206,7 @@ func _apply_runtime(data: Dictionary) -> void:
 	var a11y: Dictionary = data["a11y"]
 	var effective := GameSettings.effective_graphics(graphics)
 	apply_graphics_settings(effective)
+	_sync_warmup_signature(effective)
 	if audio != null:
 		audio.set_snow_level(str(graphics["snow"]))
 	snow.apply_graphics(graphics)
@@ -713,11 +1232,50 @@ func _apply_runtime(data: Dictionary) -> void:
 	for enemy in get_active_enemies():
 		enemy.set_always_show_health_bar(gameplay["show_all_hp"] == true)
 	_apply_galaxy_settings()
+	_apply_hq_settings()
 	_refresh_build_state()
 
 
 func get_texture_materials_updated() -> int:
 	return _texture_materials_updated
+
+
+## Signatur der Render-Optionen, deren Änderung die Pipelines des Renderers ungültig macht
+## (Kantenglättung/MSAA, Renderauflösung, SSAO/SSR/Glow, Schatten, Nebel, Tonemapping).
+func _pipeline_signature(effective: Dictionary) -> String:
+	return "%s|%.3f|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [
+		str(effective.get("aa", "")),
+		float(effective.get("scaling", 1.0)),
+		str(effective.get("scaling_mode", "")),
+		str(effective.get("ssao", "")),
+		str(effective.get("ssr", "")),
+		str(effective.get("glow", "")),
+		str(effective.get("shadows", "")),
+		str(effective.get("fog", "")),
+		str(effective.get("height_fog", "")),
+		str(effective.get("tonemap", "")),
+		str(effective.get("debanding", "")),
+	]
+
+
+## Startet das Pipeline-Warm-up neu, sobald sich eine pipeline-relevante Grafikoption ändert.
+func _sync_warmup_signature(effective: Dictionary) -> void:
+	var sig := _pipeline_signature(effective)
+	if sig == _warmup_graphics_signature:
+		return
+	_warmup_graphics_signature = sig
+	if _visual_warmup != null:
+		_visual_warmup.request_warmup("graphics")
+
+
+## Vorrat der fertig gebauten Turmmodelle (auch für Tests).
+func get_tower_visual_pool() -> TowerVisualPool:
+	return _tower_visual_pool
+
+
+## Pipeline-Warm-up der Modelle (auch für Tests und Messungen).
+func get_visual_warmup() -> VisualWarmup:
+	return _visual_warmup
 
 
 func _on_settings_changed() -> void:
@@ -752,6 +1310,7 @@ func _on_settings_applied(next: Dictionary) -> void:
 	var next_graphics: Dictionary = clean["graphics"]
 	var display_changed := str(previous_graphics["resolution"]) != str(next_graphics["resolution"]) or str(previous_graphics["display_mode"]) != str(next_graphics["display_mode"])
 	settings_panel.close()
+	_if_menu_return_overview()
 	hud.set_situation_expanded(clean["gameplay"].get("situation_expanded", false) == true)
 	if audio != null:
 		audio.play("ui_confirm")
@@ -773,6 +1332,8 @@ func _on_settings_applied(next: Dictionary) -> void:
 		_display_confirm.open("Auflösung %d × %d, Modus %s. Behalten?" % [size.x, size.y, mode_label])
 		return
 	settings.apply(clean)
+	if headquarters != null and headquarters.is_open():
+		headquarters.set_input_enabled(true)
 	if mode == Mode.PLAYING:
 		hud.toast("Einstellungen übernommen.")
 	_update_time_scale()
@@ -784,6 +1345,8 @@ func _confirm_display_change() -> void:
 		return
 	_pending_display.clear()
 	settings.save_to_disk()
+	if headquarters != null and headquarters.is_open():
+		headquarters.set_input_enabled(true)
 	if mode == Mode.PLAYING:
 		hud.toast("Einstellungen übernommen.")
 
@@ -796,6 +1359,8 @@ func _revert_display_change() -> void:
 	_pending_display.clear()
 	settings.data = GameSettings.sanitize(previous)
 	settings.apply_current()
+	if headquarters != null and headquarters.is_open():
+		headquarters.set_input_enabled(true)
 	if mode == Mode.PLAYING:
 		hud.toast("Anzeige nicht bestätigt – vorherige Einstellungen wiederhergestellt.")
 	_update_time_scale()
@@ -815,8 +1380,16 @@ func _on_settings_cancelled() -> void:
 		audio.play("ui_back")
 	settings.apply_sound_preview(settings.data["sound"])
 	_apply_runtime(settings.data)
+	if headquarters != null and headquarters.is_open():
+		headquarters.set_input_enabled(true)
+	_if_menu_return_overview()
 	_paused_for_settings = false
 	_update_time_scale()
+
+
+func _if_menu_return_overview() -> void:
+	if mode == Mode.MENU and main_menu != null and main_menu.is_open():
+		main_menu.return_to_overview(true)
 
 
 func is_paused_for_settings() -> bool:
@@ -842,6 +1415,7 @@ func open_pause_menu() -> void:
 	_paused_for_menu = true
 	_reset_pointer_state()
 	hud.set_help_visible(false)
+	_refresh_pause_save_status()
 	pause_menu.open()
 	if audio != null:
 		audio.play("ui_pause")
@@ -907,6 +1481,7 @@ func is_guide_open() -> bool:
 func _on_guide_closed() -> void:
 	if audio != null:
 		audio.play("ui_close")
+	_if_menu_return_overview()
 	if _paused_for_guide:
 		_paused_for_guide = false
 		_update_time_scale()
@@ -1022,6 +1597,7 @@ func _process(delta: float) -> void:
 	if _auto_paused:
 		return
 	_battle_time += delta
+	_playtime_session += delta
 	_boss_phase_lock_left = maxf(0.0, _boss_phase_lock_left - delta)
 	_update_audio_loops()
 	# Support-/Technikerlogik in 10-Hz-Schritten (gleiche Raten, weniger Gegnerdurchläufe pro Frame).
@@ -1467,6 +2043,7 @@ func place_tower_at(point: Vector2, type: String) -> bool:
 		AudioManager.play_ui("ui_error")
 		return false
 	var tower := TOWER_SCENE.instantiate() as Tower
+	tower.visual_pool = _tower_visual_pool
 	tower.configure(type)
 	tower.set_event_range_mult(_current_event_range_mult())
 	towers_root.add_child(tower)
@@ -1856,6 +2433,8 @@ func _on_wave_completed(wave: int) -> void:
 	_start_prep_window()
 	_refresh_wave_ready_texts()
 	_refresh_route_display()
+	# Sicherer Speicherpunkt zwischen zwei Wellen (Autosave; vormerkt manuelles Speichern ein).
+	_save_checkpoint_after_wave(wave)
 
 
 func _on_tower_fired(origin: Vector3, target: Enemy, damage: float, tower: Tower) -> void:
@@ -2273,22 +2852,54 @@ func _finish_battle(victory: bool) -> void:
 	var medals := objectives.medals() if objectives != null else 0
 	var rating := objectives.get_rating() if objectives != null else ""
 	var rating_score := objectives.rating_score() if objectives != null else 0
-	if victory and _progress != null:
-		# Levelabschluss dauerhaft vermerken (Speichern nur, wenn erlaubt).
-		var achieved := {}
-		if objectives != null:
-			for state in objectives.get_all_states():
-				if str((state as Dictionary).get("status", "")) == MissionObjectives.STATUS_COMPLETED:
-					achieved[str((state as Dictionary)["id"])] = true
-		_progress.complete("hoth", current_level_id, {
-			"best_wave": maxi(1, wave_manager.current_wave),
-			"lives_left": economy.lives,
-			"objectives": achieved,
-			"medals": medals,
-			"rating": rating,
-			"rating_score": rating_score,
-		})
-		_progress.save_default()
+	_manual_save_pending = false
+	var medal_tier := ""
+	var new_record := false
+	var ledger_note := ""
+	if _progress != null:
+		var prev_completed := _progress.is_completed("hoth", current_level_id)
+		var prev_tier_rank := _progress.best_medal_rank("hoth", current_level_id)
+		var prev_lives := _progress.best_lives("hoth", current_level_id)
+		var prev_rating_score := int(((_progress.to_dict().get("levels", {}) as Dictionary).get("hoth/" + current_level_id, {}) as Dictionary).get("rating_score", -1)) if prev_completed else -1
+		var prev_best_time := _progress.best_time_seconds("hoth", current_level_id)
+		if victory:
+			var boss_defeated := objectives == null or objectives.was_boss_defeated()
+			medal_tier = CampaignProgress.medal_tier_for(true, economy.lives, _level_start_lives, objectives_done, objectives_total, boss_defeated)
+			# Levelabschluss dauerhaft vermerken (inkl. Rekorde, Medaillenstufe, Bestzeit).
+			var achieved := {}
+			if objectives != null:
+				for state in objectives.get_all_states():
+					if str((state as Dictionary).get("status", "")) == MissionObjectives.STATUS_COMPLETED:
+						achieved[str((state as Dictionary)["id"])] = true
+			_progress.complete("hoth", current_level_id, {
+				"best_wave": maxi(1, wave_manager.current_wave),
+				"lives_left": economy.lives,
+				"objectives": achieved,
+				"medals": medals,
+				"rating": rating,
+				"rating_score": rating_score,
+				"best_time_seconds": _battle_time,
+				"medal_tier": medal_tier,
+			})
+			var tier_rank_now := _progress.best_medal_rank("hoth", current_level_id)
+			var time_better := _battle_time > 0.0 and (prev_best_time <= 0.0 or _battle_time < prev_best_time - 0.01)
+			new_record = (not prev_completed) or tier_rank_now > prev_tier_rank or economy.lives > prev_lives or rating_score > prev_rating_score or time_better
+			var record_parts: Array[String] = []
+			if not prev_completed:
+				record_parts.append("Erster Abschluss")
+			if tier_rank_now > prev_tier_rank:
+				record_parts.append("Medaillenstufe %s" % CampaignProgress.medal_display_name(medal_tier))
+			if prev_completed and economy.lives > prev_lives:
+				record_parts.append("Bestwert Basis %d Leben" % economy.lives)
+			if time_better:
+				record_parts.append("Bestzeit %s" % format_time(_battle_time))
+			ledger_note = " · ".join(record_parts)
+		else:
+			_progress.record_failure("hoth", current_level_id)
+			ledger_note = "Niederlage vermerkt · Versuche gesamt %d" % _progress.attempt_count("hoth", current_level_id)
+	# Autosave: Sieg/Niederlage, Freischaltung, Rekorde und Medaillen sofort sichern.
+	# Ein aktiver Checkpoint wird mit dem Schlachtende ungültig und geleert.
+	var save_ok := _save_progress("saved_victory" if victory else "saved_defeat", {}, true, false, ledger_note)
 	set_selected_tower(null)
 	_build_type = ""
 	if _placement_preview != null:
@@ -2323,6 +2934,9 @@ func _finish_battle(victory: bool) -> void:
 		"objectives_total": objectives_total,
 		"medals": medals,
 		"rating": rating,
+		"medal_tier": medal_tier,
+		"new_record": new_record,
+		"save_ok": save_ok,
 		"objective_lines": objectives.objective_lines() if objectives != null else [],
 	}
 	hud.show_end_overlay(victory, maxi(1, wave_manager.current_wave), economy.lives, stats)
@@ -3278,6 +3892,323 @@ func _update_ability_ready_audio() -> void:
 #  Phase 2: Vorbereitungsfenster, Routenanzeige, dynamische Ereignisse, Missionsziele
 # =====================================================================================
 
+## Baut den Checkpoint-Datenstand für einen sicheren Zeitpunkt zwischen zwei Wellen.
+## Gibt {} zurück, solange eine Welle läuft oder die Schlacht beendet ist.
+func _build_checkpoint_snapshot(manual: bool) -> Dictionary:
+	if mode != Mode.PLAYING or _game_over:
+		return {}
+	if wave_manager == null or wave_manager.is_wave_active():
+		return {}
+	if not HothLevels.has_level(current_level_id):
+		return {}
+	var towers: Array = []
+	for child in towers_root.get_children():
+		var tower := child as Tower
+		if tower == null or tower.get_progress() == null:
+			continue
+		var p: TowerProgress = tower.get_progress()
+		var entry := p.to_save_dict()
+		entry["pos"] = [tower.global_position.x, tower.global_position.z]
+		entry["rotation_y"] = tower.rotation.y
+		towers.append(entry)
+	var completed := clampi(wave_manager.current_wave, 0, maxi(0, wave_manager.total_waves() - 1))
+	return {
+		"planet_id": "hoth",
+		"level_id": current_level_id,
+		"completed_waves": completed,
+		"next_wave": completed + 1,
+		"credits": economy.resources,
+		"lives": economy.lives,
+		"max_lives": _level_start_lives,
+		"battle_time": _battle_time,
+		"towers": towers,
+		"objectives": objectives.snapshot() if objectives != null else {},
+		"battle_stats": {
+			"credits_earned": _battle_credits_earned,
+			"kills": _battle_kills,
+			"enemy_deaths": _battle_enemy_deaths,
+			"towers_built": _battle_towers_built,
+		},
+		"saved_at": Time.get_datetime_string_from_system(false, true),
+		"manual": manual,
+	}
+
+
+## Speichert den aktiven Speicherplatz (Kampagnenfortschritt + Metadaten + Checkpoint).
+## Aktualisiert den Speicherindikator und – falls offen – den Statustext im Pausenmenü.
+func _save_progress(reason: String, checkpoint: Dictionary, show_indicator: bool = true, manual: bool = false, ledger_note: String = "") -> bool:
+	if save_manager == null or not SaveManager.storage_allowed() or _progress == null:
+		_last_save_ok = false
+		return false
+	if active_slot <= 0:
+		if SaveManager.legacy_compat_mode():
+			active_slot = 1
+		else:
+			_last_save_ok = false
+			if show_indicator and hud != null:
+				hud.show_save_indicator("Speichern fehlgeschlagen – kein Speicherplatz", false)
+			if pause_menu != null:
+				pause_menu.set_save_status("Speichern fehlgeschlagen – kein Speicherplatz aktiv. Bitte im Hauptmenü eine Kampagne wählen.", false)
+			return false
+	var total_time := _playtime_base + _playtime_session
+	var meta := {
+		"last_planet_id": "hoth",
+		"last_level_id": current_level_id if HothLevels.has_level(current_level_id) else "",
+		"playtime_seconds": total_time,
+		"last_played_at": Time.get_datetime_string_from_system(false, true),
+	}
+	var res: Dictionary
+	if SaveManager.legacy_compat_mode():
+		res = save_manager.save_slot(1, _progress, meta, {})
+	else:
+		res = save_manager.save_slot(active_slot, _progress, meta, checkpoint)
+	_last_save_ok = bool(res.get("ok", false))
+	if _last_save_ok:
+		_playtime_base = total_time
+		_playtime_session = 0.0
+		if not checkpoint.is_empty():
+			_last_checkpoint_wave = int(checkpoint.get("completed_waves", 0))
+			_last_checkpoint_level = str(checkpoint.get("level_id", current_level_id))
+			var saved_data: Dictionary = res.get("data", {}) if res.get("data") is Dictionary else {}
+			_last_checkpoint_saved_at = str(saved_data.get("last_saved_at", ""))
+		else:
+			_last_checkpoint_wave = -1
+			_last_checkpoint_level = ""
+			_last_checkpoint_saved_at = ""
+		if mode == Mode.MENU:
+			_refresh_menu_save_state()
+		if show_indicator and hud != null and not SaveManager.legacy_compat_mode():
+			hud.show_save_indicator("Spielstand gespeichert", true)
+		if pause_menu != null and pause_menu.is_open():
+			_set_pause_saved_status(checkpoint, ledger_note)
+	else:
+		var msg := str(res.get("message", "Speichern fehlgeschlagen."))
+		print("Spiel speichern fehlgeschlagen (%s): %s" % [reason, msg])
+		if show_indicator and hud != null:
+			hud.show_save_indicator("Speichern fehlgeschlagen", false)
+		if pause_menu != null:
+			pause_menu.set_save_status("Speichern fehlgeschlagen – erneut versuchen. Der letzte Speicherpunkt bleibt erhalten.", false)
+		if audio != null:
+			AudioManager.play_ui("ui_error")
+	return _last_save_ok
+
+
+func _set_pause_saved_status(checkpoint: Dictionary, ledger_note: String = "") -> void:
+	if pause_menu == null:
+		return
+	var text := "Spielstand gespeichert."
+	if not checkpoint.is_empty():
+		var wave := int(checkpoint.get("completed_waves", 0))
+		if wave <= 0:
+			text = "Spielstand gespeichert (vor Welle 1). Beim Fortsetzen startet Welle 1 erst auf deinen Befehl."
+		else:
+			text = "Spielstand gespeichert · Welle %d abgeschlossen · bereit für Welle %d." % [wave, wave + 1]
+	if not ledger_note.is_empty():
+		text += " " + ledger_note
+	pause_menu.set_save_status(text, true)
+
+
+## Nach jedem Wellenabschluss (Wellen 1..9) entsteht im Vorbereitungsfenster automatisch
+## ein sicherer Speicherpunkt. Eine während der Welle vorgemerkte manuelle Speicherung
+## wird hier ausgeführt und bestätigt.
+func _save_checkpoint_after_wave(wave: int) -> void:
+	var was_manual := _manual_save_pending
+	_manual_save_pending = false
+	if save_manager == null or not SaveManager.storage_allowed():
+		return
+	if active_slot <= 0 and not SaveManager.legacy_compat_mode():
+		return
+	var checkpoint := _build_checkpoint_snapshot(was_manual)
+	if checkpoint.is_empty():
+		return
+	var ok := _save_progress("saved_checkpoint_wave", checkpoint, true, was_manual, "")
+	if ok and was_manual and hud != null and not SaveManager.legacy_compat_mode():
+		hud.show_save_indicator("Spielstand gespeichert · Welle %d" % wave, true)
+
+
+## Manuelles Speichern aus dem Pausenmenü. Läuft eine Welle, wird die Speicherung nur
+## vorgemerkt und nach dem Wellenabschluss am sicheren Speicherpunkt ausgeführt.
+func _on_save_pressed() -> void:
+	if mode != Mode.PLAYING or _game_over:
+		return
+	if not SaveManager.storage_allowed():
+		if pause_menu != null:
+			pause_menu.set_save_status("Speichern ist in diesem Modus nicht verfügbar.", false)
+		return
+	if wave_manager != null and wave_manager.is_wave_active():
+		_manual_save_pending = true
+		if pause_menu != null:
+			pause_menu.set_save_status("Speicherung vorgemerkt – erfolgt automatisch nach Abschluss von Welle %d. Letzter Speicherpunkt: %s." % [wave_manager.current_wave, _checkpoint_summary()], true)
+		if hud != null and not SaveManager.legacy_compat_mode():
+			hud.show_save_indicator("Speicherung vorgemerkt", true, 2.0)
+		if audio != null:
+			audio.play("ui_confirm")
+		return
+	if active_slot <= 0 and not SaveManager.legacy_compat_mode():
+		if pause_menu != null:
+			pause_menu.set_save_status("Kein Speicherplatz aktiv – bitte über das Hauptmenü eine Kampagne wählen.", false)
+		return
+	var checkpoint := _build_checkpoint_snapshot(true)
+	if checkpoint.is_empty():
+		if pause_menu != null:
+			pause_menu.set_save_status("Speichern ist gerade nicht möglich.", false)
+		return
+	_save_progress("saved_manual", checkpoint, true, true, "")
+
+
+func _checkpoint_summary() -> String:
+	if _last_checkpoint_wave < 0:
+		return "noch keiner"
+	var wave_text := "vor Welle 1" if _last_checkpoint_wave == 0 else "Welle %d" % _last_checkpoint_wave
+	return "%s (%s)" % [wave_text, _short_level_name(_last_checkpoint_level)]
+
+
+## Zeigt im Pausenmenü immer den tatsächlichen Speicherzustand – nie ein falsches Versprechen.
+func _refresh_pause_save_status() -> void:
+	if pause_menu == null:
+		return
+	if not SaveManager.storage_allowed():
+		pause_menu.set_save_status("Speichern ist in diesem Modus nicht verfügbar.", false)
+	elif _manual_save_pending:
+		pause_menu.set_save_status("Speicherung vorgemerkt – erfolgt nach Abschluss der laufenden Welle. Letzter Speicherpunkt: %s." % _checkpoint_summary(), true)
+	elif wave_manager != null and wave_manager.is_wave_active():
+		pause_menu.set_save_status("Welle %d läuft – Speichern erst nach Wellenende. Letzter Speicherpunkt: %s." % [wave_manager.current_wave, _checkpoint_summary()], true)
+	elif _prep_active or (wave_manager != null and wave_manager.current_wave == 0):
+		if _last_checkpoint_wave >= 0:
+			pause_menu.set_save_status("Zwischen zwei Wellen – letzter Speicherpunkt: %s. Erneutes Speichern ist sofort möglich." % _checkpoint_summary(), true)
+		else:
+			pause_menu.set_save_status("Zwischen zwei Wellen – Speichern erstellt sofort einen sicheren Speicherpunkt.", true)
+	else:
+		pause_menu.set_save_status("Speicherpunkte entstehen nach jeder Welle.", true)
+
+
+## Lädt einen sicheren Checkpoint: Vorbereitungsfenster zwischen zwei Wellen, alle
+## Einheiten mit individuellem Fortschritt, Credits, Leben und Ziele wiederhergestellt.
+## Keine Welle startet automatisch.
+func _start_checkpoint_battle(checkpoint: Dictionary) -> void:
+	if not is_inside_tree():
+		return
+	var level_id := str(checkpoint.get("level_id", ""))
+	if not HothLevels.has_level(level_id):
+		print("SaveManager: Checkpoint verweist auf unbekanntes Level: %s" % level_id)
+		return
+	current_level_id = level_id
+	if headquarters != null:
+		headquarters.close_instant()
+	_galaxy_from_hq = false
+	_clear_transient_state()
+	_reset_world()
+	_set_space_mode(false)
+	mode = Mode.PLAYING
+	_restore_checkpoint_state(checkpoint)
+	if audio != null:
+		audio.play("ui_start")
+		audio.set_ambience_state("gameplay")
+		audio.set_snow_level(str(settings.data["graphics"]["snow"]))
+		audio.update_camera(camera.global_position)
+	camera.go_to_gameplay(true)
+	# Beim Laden eines Checkpoints startet nie automatisch eine Welle.
+	_autostart = false
+	_auto_timer = 0.0
+	main_menu.close_instant()
+	hud.hide_end_overlay()
+	hud.play_enter()
+	hud.set_situation_expanded(settings.data["gameplay"].get("situation_expanded", false) == true)
+	_speed = _default_speed()
+	hud.set_speed(_speed)
+	hud.set_autostart(false)
+	_refresh_all_hud()
+	_update_time_scale()
+	_update_music_state()
+	_prep_active = true
+	_prep_completed_wave = clampi(int(checkpoint.get("completed_waves", 0)), 0, maxi(0, wave_manager.total_waves() - 1))
+	_prep_clear_bonus = 0
+	# Wellen-Dock rechts oben auf den geladenen Stand bringen (nächste Welle vorbereiten).
+	var loaded_wave := wave_manager.current_wave
+	var next_wave_num := loaded_wave + 1
+	if next_wave_num <= wave_manager.total_waves():
+		hud.set_wave(loaded_wave, _wave_total())
+		hud.set_wave_ready(next_wave_num, wave_manager.enemy_count_for_wave(next_wave_num), wave_manager.get_wave_label(next_wave_num), GameData.wave_start_bonus(next_wave_num))
+	_start_prep_window(true)
+	_refresh_wave_ready_texts()
+	_refresh_route_display()
+	_update_wave_progress()
+	var wave := int(checkpoint.get("completed_waves", 0))
+	var wave_text := "vor Welle 1" if wave <= 0 else "Welle %d abgeschlossen" % wave
+	hud.toast_queued("Checkpoint geladen · %s · %s" % [_short_level_name(current_level_id), wave_text])
+	if _visual_warmup != null:
+		_visual_warmup.request_warmup("battle")
+
+
+func _restore_checkpoint_state(checkpoint: Dictionary) -> void:
+	var credits := int(checkpoint.get("credits", _level_start_credits))
+	var lives := int(checkpoint.get("lives", _level_start_lives))
+	economy.reset(credits, lives)
+	wave_manager.restore_completed_waves(int(checkpoint.get("completed_waves", 0)))
+	var stats: Dictionary = checkpoint.get("battle_stats", {}) if checkpoint.get("battle_stats") is Dictionary else {}
+	_battle_credits_earned = int(stats.get("credits_earned", 0))
+	_battle_kills = int(stats.get("kills", 0))
+	_battle_enemy_deaths = int(stats.get("enemy_deaths", 0))
+	_battle_towers_built = int(stats.get("towers_built", 0))
+	_battle_time = float(checkpoint.get("battle_time", 0.0))
+	var raw_towers: Array = checkpoint.get("towers", []) if checkpoint.get("towers") is Array else []
+	for raw in raw_towers:
+		if raw is Dictionary:
+			_restore_tower_from_checkpoint(raw as Dictionary)
+	_refresh_support_auras()
+	_recompute_synergies()
+	if objectives != null:
+		if checkpoint.get("objectives") is Dictionary and not (checkpoint["objectives"] as Dictionary).is_empty():
+			objectives.restore_snapshot(checkpoint["objectives"] as Dictionary)
+		else:
+			objectives.reset()
+			objectives.on_lives_changed(lives)
+	_last_checkpoint_wave = wave_manager.current_wave
+	_last_checkpoint_level = current_level_id
+	_last_checkpoint_saved_at = str(checkpoint.get("saved_at", ""))
+
+
+## Stellt eine einzelne platzierte Einheit wieder her: Typ, Position, Orientierung,
+## XP/Stufe/Skillpunkte/Knoten. Werte und Modifikatoren werden frisch berechnet.
+func _restore_tower_from_checkpoint(entry: Dictionary) -> bool:
+	var type := str(entry.get("type", ""))
+	if not GameData.is_tower_type(type) or GameData.tower(type).is_empty():
+		return false
+	var pos_raw: Variant = entry.get("pos", [])
+	if not (pos_raw is Array) or (pos_raw as Array).size() != 2:
+		return false
+	var point := Vector2(float((pos_raw as Array)[0]), float((pos_raw as Array)[1]))
+	if not can_place_at(point):
+		print("SaveManager: Einheit %s bei %s kann nicht wiederhergestellt werden (Platzierung ungültig)." % [type, str(point)])
+		return false
+	var tower := TOWER_SCENE.instantiate() as Tower
+	tower.visual_pool = _tower_visual_pool
+	tower.configure(type)
+	tower.set_event_range_mult(1.0)
+	towers_root.add_child(tower)
+	tower.position = Vector3(point.x, 0.0, point.y)
+	tower.rotation.y = float(entry.get("rotation_y", atan2(point.x, point.y)))
+	tower.set_think_phase(float(towers_root.get_child_count() % 6) * 0.017)
+	tower.fire_requested.connect(_on_tower_fired.bind(tower))
+	tower.ability_started.connect(_on_ability_started)
+	tower.ability_tick.connect(_on_ability_tick)
+	tower.ability_finished.connect(_on_ability_finished)
+	tower.progress_changed.connect(_on_tower_progress_changed)
+	tower.skills_changed.connect(_on_tower_skills_changed)
+	tower.level_up.connect(_on_tower_level_up)
+	tower.restore_progress_from_save(entry)
+	_ability_ready_flags[tower.get_instance_id()] = true
+	if audio != null and (type == "ahsoka" or type == "anakin"):
+		var tpos := Vector3(point.x, 0.0, point.y)
+		audio.acquire_loop("tower_%d" % tower.get_instance_id(), "sabre_hum_ahsoka" if type == "ahsoka" else "sabre_hum_anakin", tpos + Vector3(0.0, 1.6, 0.0))
+	return true
+
+
+func format_time(seconds: float) -> String:
+	var total := int(maxf(0.0, seconds))
+	return "%02d:%02d" % [total / 60, total % 60]
+
+
 ## Dauer des Vorbereitungsfensters nach einer Welle (Einstellung gameplay.prep_time).
 func prep_duration() -> float:
 	var value := int(settings.data["gameplay"].get("prep_time", GameSettings.PREP_TIME_DEFAULT))
@@ -3306,7 +4237,7 @@ func get_battle_time() -> float:
 	return _battle_time
 
 
-func _start_prep_window() -> void:
+func _start_prep_window(checkpoint_loaded: bool = false) -> void:
 	if not _prep_active or hud == null:
 		return
 	var next_wave := wave_manager.current_wave + 1
@@ -3320,6 +4251,7 @@ func _start_prep_window() -> void:
 		"lives": economy.lives,
 		"max_lives": _level_start_lives,
 		"kills": _battle_enemy_deaths,
+		"checkpoint_loaded": checkpoint_loaded,
 	}
 	var preview := _build_wave_preview(next_wave)
 	hud.show_prep_window(summary, preview, _auto_timer if _autostart else 0.0, _autostart)

@@ -39,6 +39,9 @@ var shots: int = 0
 var min_range: float = 0.0
 ## Reichweitenfaktor durch dynamische Ereignisse (z. B. Schneesturm 0.8; 1.0 = normal).
 var event_range_mult: float = 1.0
+## Optionaler Modell-Vorrat des Spiels: dann kommen die Turmmodelle fertig aus dem
+## Cache, statt bei jedem Bau, Verkauf oder Stufenwechsel neu erzeugt zu werden.
+var visual_pool: TowerVisualPool = null
 
 var _think_timer: float = 0.0
 var _attack_cooldown: float = 0.0
@@ -128,8 +131,26 @@ func configure(type: String) -> void:
 	ability_cooldown_total = get_ability_cooldown()
 	spent = int(GameData.tower(type)["cost"])
 	if _visual != null:
-		_visual.build(tower_type, level)
-	_head = _visual.get_head() if _visual != null else null
+		_acquire_visual(tower_type, level)
+	_refresh_skill_visual()
+	if _ring_root != null:
+		_refresh_rings()
+
+
+## Stellt den individuellen Fortschritt aus einem Checkpoint her (nach configure()).
+## XP, Stufe und Knoten kommen aus den gespeicherten Daten; alle Kampfwerte werden
+## anschließend frisch aus Basiswerten + Modifikatoren berechnet (keine Doppelanwendung).
+func restore_progress_from_save(data: Dictionary) -> void:
+	if progress == null or tower_type.is_empty():
+		return
+	progress.restore_from_save(data)
+	level = progress.level
+	_apply_level_stats()
+	ability_cooldown_left = 0.0
+	ability_cooldown_total = get_ability_cooldown()
+	if _visual != null:
+		_acquire_visual(tower_type, level)
+	_refresh_visual_tier(false)
 	_refresh_skill_visual()
 	if _ring_root != null:
 		_refresh_rings()
@@ -384,8 +405,7 @@ func _refresh_visual_tier(play_fx: bool = false) -> void:
 	var want := visual_tier()
 	if _visual.level == want:
 		return
-	_visual.build(tower_type, want)
-	_head = _visual.get_head()
+	_acquire_visual(tower_type, want)
 	_visual.set_attack_period(1.0 / maxf(fire_rate, 0.001))
 	if play_fx:
 		_visual.play_upgrade()
@@ -483,12 +503,42 @@ func _refresh_skill_visual() -> void:
 func _ensure_visual() -> void:
 	if _visual != null:
 		return
-	_visual = TowerVisual.new()
-	_visual.name = "Visual"
-	add_child(_visual)
-	_visual.build(tower_type if not tower_type.is_empty() else "clone_trooper", level)
+	_acquire_visual(tower_type if not tower_type.is_empty() else "clone_trooper", level)
 	_visual.set_attack_period(1.0 / maxf(fire_rate, 0.001))
+
+
+## Holt das Modell für Typ und Ausführung: aus dem Vorrat des Spiels (falls vorhanden)
+## oder neu gebaut. Ein bisheriges Modell geht zuvor zurück in den Vorrat.
+func _acquire_visual(type: String, want_level: int) -> void:
+	_release_visual()
+	if visual_pool != null and is_instance_valid(visual_pool):
+		_visual = visual_pool.acquire(type, want_level)
+	else:
+		_visual = TowerVisual.new()
+		_visual.name = "Visual"
+		_visual.build(type, want_level)
+	if _visual.get_parent() != self:
+		if _visual.get_parent() != null:
+			_visual.get_parent().remove_child(_visual)
+		add_child(_visual)
 	_head = _visual.get_head()
+
+
+## Gibt das Modell an den Vorrat zurück (nur mit visual_pool). Ohne Vorrat bleibt das
+## Modell wie bisher am Turm und wird mit ihm freigegeben.
+func _release_visual() -> void:
+	if _visual == null or visual_pool == null or not is_instance_valid(visual_pool):
+		return
+	if _visual.get_parent() == self:
+		remove_child(_visual)
+	visual_pool.release(_visual)
+	_visual = null
+	_head = null
+
+
+## Verkauf, Neustart und Freigeben des Turms geben das Modell in den Vorrat zurück.
+func _exit_tree() -> void:
+	_release_visual()
 
 
 func _ensure_rings() -> void:

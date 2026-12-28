@@ -7,12 +7,12 @@ const MAIN_SCENE := preload("res://scenes/main.tscn")
 const TEST_SETTINGS_PATH := "user://test_synergies_settings.cfg"
 
 # Freie Baufelder in Echo Base mit bekannten Abständen (Meter):
-# PA-PB 3,0 · PB-PC 3,0 · PA-PC 6,0 · PC-PD 5,39 · PA-PE 18,06 · PB-PC 3,0
+# PA-PB 3,0 · PB-PC 3,0 · PA-PC 6,0 · PC-PD 5,39 · PA-PE 13,6 · PB-PC 3,0
 const PA := Vector2(-15.0, 2.0)
 const PB := Vector2(-12.0, 2.0)
 const PC := Vector2(-9.0, 2.0)
 const PD := Vector2(-4.0, 0.0)
-const PE := Vector2(2.0, 4.5)
+const PE := Vector2(-2.0, 5.8)  # frei neben dem neuen L1-Vorfeld (alter Platz lag auf dem Weg)
 
 var _game: Game = null
 
